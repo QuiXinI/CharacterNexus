@@ -39,6 +39,9 @@ class SettingsViewModel(
     private val _masterBlurEnabled = MutableStateFlow(settingsManager.settings.masterBlurEnabled)
     val masterBlurEnabled = _masterBlurEnabled.asStateFlow()
 
+    private val _potatoModeEnabled = MutableStateFlow(settingsManager.settings.potatoModeEnabled)
+    val potatoModeEnabled = _potatoModeEnabled.asStateFlow()
+
     private val _rollInterfaceAlpha = MutableStateFlow(settingsManager.settings.rollInterfaceAlpha)
     val rollInterfaceAlpha = _rollInterfaceAlpha.asStateFlow()
 
@@ -298,6 +301,14 @@ class SettingsViewModel(
         _masterBlurEnabled.value = enabled
         settingsManager.settings.masterBlurEnabled = enabled
         settingsManager.save()
+    }
+
+    fun updatePotatoModeEnabled(enabled: Boolean) {
+        _potatoModeEnabled.value = enabled
+        settingsManager.potatoModeEnabled = enabled
+        if (enabled) {
+            _masterBlurEnabled.value = false
+        }
     }
 
     fun updateRollInterfaceAlpha(alpha: Float) {
@@ -674,6 +685,7 @@ class SettingsViewModel(
         _blurRadius.value = s.blurRadius
         _customBlurRadius.value = s.customBlurRadius
         _masterBlurEnabled.value = s.masterBlurEnabled
+        _potatoModeEnabled.value = s.potatoModeEnabled
         _rollInterfaceAlpha.value = s.rollInterfaceAlpha
         _rollPassThrough.value = s.rollPassThrough
         _rollPosition.value = DiceRollPosition.valueOf(s.rollPosition)

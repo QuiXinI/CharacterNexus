@@ -54,6 +54,7 @@ data class AppSettings(
     var customRollHistorySize: Int = 10,
     var rollInterfaceAlpha: Float = 1.0f,
     var masterBlurEnabled: Boolean = !PlatformUtils.isLowEndDevice,
+    var potatoModeEnabled: Boolean = PlatformUtils.isLowEndDevice,
     var blurRolls: Boolean = true,
     var blurFullscreen: Boolean = true,
     var blurPopups: Boolean = true,
@@ -183,6 +184,15 @@ class SettingsManager {
     var customRollHistorySize: Int get() = settings.customRollHistorySize; set(value) { settings.customRollHistorySize = value; save() }
     var rollInterfaceAlpha: Float get() = settings.rollInterfaceAlpha; set(value) { settings.rollInterfaceAlpha = value; save() }
     var masterBlurEnabled: Boolean get() = settings.masterBlurEnabled; set(value) { settings.masterBlurEnabled = value; save() }
+    var potatoModeEnabled: Boolean
+        get() = settings.potatoModeEnabled
+        set(value) {
+            settings.potatoModeEnabled = value
+            if (value) {
+                settings.masterBlurEnabled = false
+            }
+            save()
+        }
     var blurRolls: Boolean get() = settings.blurRolls; set(value) { settings.blurRolls = value; save() }
     var blurFullscreen: Boolean get() = settings.blurFullscreen; set(value) { settings.blurFullscreen = value; save() }
     var blurPopups: Boolean get() = settings.blurPopups; set(value) { settings.blurPopups = value; save() }

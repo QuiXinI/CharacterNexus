@@ -36,6 +36,7 @@ import kotlin.math.roundToInt
 import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.model.DynamicContentBlock
+import ru.quasaris.characternexus.ui.LocalPotatoMode
 import ru.quasaris.characternexus.ui.outerShadow
 import ru.quasaris.characternexus.ui.theme.hazePopover
 import ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius
@@ -120,7 +121,8 @@ fun FormattingToolbar(
     val density = LocalDensity.current
     val masterBlurEnabled by settingsViewModel?.masterBlurEnabled?.collectAsState() ?: remember { mutableStateOf(true) }
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
-    val useBlur = hazeState != null && !isOled && masterBlurEnabled && blurRadius > 0.dp
+    val isPotato = LocalPotatoMode.current
+    val useBlur = hazeState != null && !isOled && masterBlurEnabled && !isPotato && blurRadius > 0.dp
 
     var myHeightPx by remember { mutableIntStateOf(0) }
     val toolbarHeight = if (myHeightPx > 0) myHeightPx else with(density) { 44.dp.roundToPx() }

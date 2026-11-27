@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Menu
@@ -128,7 +129,48 @@ fun SettingsWindow(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Кнопки перехода в категорийные окна
+            val potatoModeEnabled by settingsViewModel.potatoModeEnabled.collectAsState()
+
+            // Картофельный режим (первая опция в корне настроек)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colorScheme.surfaceContainerLow,
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Картофельный режим",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Отключает размытие, сложные тени и анимации для слабых устройств",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = potatoModeEnabled,
+                        onCheckedChange = { settingsViewModel.updatePotatoModeEnabled(it) }
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant)
+
+            // Разделы настроек (MD3 Expressive Cards)
             Text(
                 text = "Разделы настроек",
                 style = MaterialTheme.typography.titleMedium,
@@ -136,46 +178,30 @@ fun SettingsWindow(
                 fontWeight = FontWeight.Bold
             )
 
-            Button(
-                onClick = { showAppearanceSettings = true },
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.secondaryContainer,
-                    contentColor = colorScheme.onSecondaryContainer
-                ),
-                shape = RoundedCornerShape(12.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Default.Palette, null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Внешний вид", fontWeight = FontWeight.Bold)
-            }
+                SettingsNavigationCard(
+                    title = "Внешний вид",
+                    subtitle = "Темы, цвета, эффекты размытия и интерфейс",
+                    icon = Icons.Default.Palette,
+                    onClick = { showAppearanceSettings = true }
+                )
 
-            Button(
-                onClick = { showAdvancedSettings = true },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.secondaryContainer,
-                    contentColor = colorScheme.onSecondaryContainer
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.Tune, null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Продвинутые настройки", fontWeight = FontWeight.Bold)
-            }
+                SettingsNavigationCard(
+                    title = "Продвинутые настройки",
+                    subtitle = "Производительность, папки, кэш и утилиты",
+                    icon = Icons.Default.Tune,
+                    onClick = { showAdvancedSettings = true }
+                )
 
-            Button(
-                onClick = { showKeybindSettings = true },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colorScheme.secondaryContainer,
-                    contentColor = colorScheme.onSecondaryContainer
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.Keyboard, null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Изменить горячие клавиши", fontWeight = FontWeight.Bold)
+                SettingsNavigationCard(
+                    title = "Горячие клавиши",
+                    subtitle = "Настройка быстрых клавиш управления",
+                    icon = Icons.Default.Keyboard,
+                    onClick = { showKeybindSettings = true }
+                )
             }
 
             HorizontalDivider(color = colorScheme.outlineVariant)
@@ -595,5 +621,66 @@ fun RollHistorySettingsSection(
             label = { Text("Свое количество (активно при 10+)") },
             singleLine = true
         )
+    }
+}
+
+@Composable
+fun SettingsNavigationCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colorScheme.surfaceContainerLow,
+        tonalElevation = 1.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

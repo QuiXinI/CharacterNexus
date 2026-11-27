@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
+import ru.quasaris.characternexus.ui.LocalPotatoMode
 import org.jetbrains.compose.resources.painterResource
 import characternexus.shared.generated.resources.*
 import dev.chrisbanes.haze.HazeState
@@ -138,21 +139,22 @@ fun ExpandingPanelsSection(
     // Icons
     diceIcons: Map<Int, DrawableResource> = emptyMap()
 ) {
-    val panelsSpringSpec = remember {
-        spring<IntSize>(
+    val isPotato = LocalPotatoMode.current
+    val panelsSpringSpec = remember(isPotato) {
+        if (isPotato) tween(0) else spring<IntSize>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
     }
-    val floatSpring = remember {
-        spring<Float>(
+    val floatSpring = remember(isPotato) {
+        if (isPotato) tween(0) else spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
     }
 
-    val enterSpec = expandVertically(animationSpec = panelsSpringSpec) + fadeIn(animationSpec = floatSpring)
-    val exitSpec = shrinkVertically(animationSpec = panelsSpringSpec) + fadeOut(animationSpec = floatSpring)
+    val enterSpec = if (isPotato) fadeIn(animationSpec = tween(50)) else expandVertically(animationSpec = panelsSpringSpec) + fadeIn(animationSpec = floatSpring)
+    val exitSpec = if (isPotato) fadeOut(animationSpec = tween(50)) else shrinkVertically(animationSpec = panelsSpringSpec) + fadeOut(animationSpec = floatSpring)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(isHealthPanelVisible, enter = enterSpec, exit = exitSpec) {

@@ -160,6 +160,8 @@ fun DiceRollerFabStateless(
 ) {
     val density = LocalDensity.current
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
+    val isPotato = LocalPotatoMode.current
+    val effectiveForceBlur = forceBlurEnabled && !isPotato
     val transition = updateTransition(targetState = isExpanded, label = "FabTransition")
 
     val radialRadius by transition.animateDp(
@@ -245,7 +247,7 @@ fun DiceRollerFabStateless(
                         hazeState = hazeState,
                         isOled = isOled,
                         alpha = alpha,
-                        forceBlurEnabled = forceBlurEnabled,
+                        forceBlurEnabled = effectiveForceBlur,
                         blurRadius = blurRadius,
                         onClick = { onDiceClick(dice.sides) },
                         onLongClick = { onDiceLongClick(dice.sides) }
@@ -267,7 +269,7 @@ fun DiceRollerFabStateless(
                 )
                 .clip(CircleShape)
                 .run {
-                    if (forceBlurEnabled && hazeState != null && !isOled) {
+                    if (effectiveForceBlur && hazeState != null && !isOled) {
                         this.background(Color.Transparent)
                     } else {
                         this.background(if (isOled) Color.Black.copy(alpha = alpha) else surfaceColor.copy(alpha = alpha))
@@ -295,7 +297,7 @@ fun DiceRollerFabStateless(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (forceBlurEnabled && hazeState != null && !isOled) {
+            if (effectiveForceBlur && hazeState != null && !isOled) {
                 Box(
                     modifier = Modifier
                         .wrapContentSize(unbounded = true)
@@ -349,6 +351,8 @@ private fun DiceButton(
     onLongClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPotato = LocalPotatoMode.current
+    val effectiveForceBlur = forceBlurEnabled && !isPotato
 
     Box(
         modifier = Modifier.size(52.dp),
@@ -365,7 +369,7 @@ private fun DiceButton(
                 )
                 .clip(CircleShape)
                 .run {
-                    if (forceBlurEnabled && hazeState != null && !isOled) {
+                    if (effectiveForceBlur && hazeState != null && !isOled) {
                         this.background(Color.Transparent)
                     } else {
                         this.background(if (isOled) Color.Black.copy(alpha = alpha) else colorScheme.surface.copy(alpha = alpha))
@@ -388,7 +392,7 @@ private fun DiceButton(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (forceBlurEnabled && hazeState != null && !isOled) {
+            if (effectiveForceBlur && hazeState != null && !isOled) {
                 Box(
                     modifier = Modifier
                         .wrapContentSize(unbounded = true)

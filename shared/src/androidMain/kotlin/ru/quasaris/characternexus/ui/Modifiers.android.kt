@@ -1,5 +1,7 @@
 package ru.quasaris.characternexus.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.ClipOp
@@ -14,44 +16,49 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+@Composable
 actual fun Modifier.outerShadow(
     shape: Shape,
     color: Color,
     blur: Dp,
     offsetY: Dp,
     offsetX: Dp
-): Modifier = this.drawWithCache {
-    if (blur <= 0.dp && offsetY == 0.dp && offsetX == 0.dp) {
-        return@drawWithCache onDrawBehind {}
+): Modifier {
+    val isPotato = LocalPotatoMode.current
+    if (isPotato || blur <= 0.dp) {
+        val effectiveColor = if (color != Color.Unspecified) color else Color.Black.copy(alpha = 0.4f)
+        return this.border(width = 1.dp, color = effectiveColor.copy(alpha = 0.5f), shape = shape)
     }
 
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val path = Path().apply { addOutline(outline) }
-    val androidPath = path.asAndroidPath()
+    return this.drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val path = Path().apply { addOutline(outline) }
+        val androidPath = path.asAndroidPath()
 
-    val blurPx = blur.toPx().coerceAtLeast(0.01f)
-    val offsetXPx = offsetX.toPx()
-    val offsetYPx = offsetY.toPx()
+        val blurPx = blur.toPx().coerceAtLeast(0.01f)
+        val offsetXPx = offsetX.toPx()
+        val offsetYPx = offsetY.toPx()
 
-    val shadowPaint = android.graphics.Paint().apply {
-        isAntiAlias = true
-        this.color = color.toArgb()
-        setShadowLayer(
-            blurPx,
-            offsetXPx,
-            offsetYPx,
-            color.toArgb()
-        )
-    }
+        val shadowPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            this.color = color.toArgb()
+            setShadowLayer(
+                blurPx,
+                offsetXPx,
+                offsetYPx,
+                color.toArgb()
+            )
+        }
 
-    onDrawBehind {
-        drawIntoCanvas { canvas ->
-            canvas.save()
-            try {
-                canvas.clipPath(path, clipOp = ClipOp.Difference)
-                canvas.nativeCanvas.drawPath(androidPath, shadowPaint)
-            } finally {
-                canvas.restore()
+        onDrawBehind {
+            drawIntoCanvas { canvas ->
+                canvas.save()
+                try {
+                    canvas.clipPath(path, clipOp = ClipOp.Difference)
+                    canvas.nativeCanvas.drawPath(androidPath, shadowPaint)
+                } finally {
+                    canvas.restore()
+                }
             }
         }
     }

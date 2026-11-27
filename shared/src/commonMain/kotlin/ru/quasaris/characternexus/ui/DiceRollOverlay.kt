@@ -81,6 +81,10 @@ fun DiceRollOverlay(
 ) {
     if (history.isEmpty()) return
 
+    val isPotato = LocalPotatoMode.current
+    val effectiveForceBlur = forceBlurEnabled && !isPotato
+    val effectiveHazeState = if (isPotato) null else hazeState
+
     val isOled = themeMode == AppThemeMode.OFF
     val latest = remember(history, history.size) { history.firstOrNull() }
     val previous = remember(history, history.size) { history.drop(1).reversed() }
@@ -100,8 +104,8 @@ fun DiceRollOverlay(
                 )
                 .clip(RoundedCornerShape(24.dp))
                 .run {
-                    if (forceBlurEnabled && hazeState != null && !isOled) {
-                        this.hazeEffect(state = hazeState, style = diceRollHazeStyle)
+                    if (effectiveForceBlur && effectiveHazeState != null && !isOled) {
+                        this.hazeEffect(state = effectiveHazeState, style = diceRollHazeStyle)
                             .background(colorScheme.surface.copy(alpha = 0.2f))
                     } else {
                         this.background(
@@ -161,9 +165,9 @@ fun DiceRollOverlay(
                 )
                 .size(32.dp)
                 .run {
-                    if (forceBlurEnabled && hazeState != null && !isOled) {
+                    if (effectiveForceBlur && effectiveHazeState != null && !isOled) {
                         this.clip(RoundedCornerShape(12.dp))
-                            .hazeEffect(state = hazeState, style = diceRollHazeStyle)
+                            .hazeEffect(state = effectiveHazeState, style = diceRollHazeStyle)
                     } else this
                 }
                 .clip(RoundedCornerShape(12.dp))
@@ -450,6 +454,8 @@ fun DiceRollAdvantagePopup(
         val disBrush = Brush.linearGradient(colors = listOf(Color(0xFFFF1100), Color(0xFFE18275)))
 
         val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
+        val isPotato = LocalPotatoMode.current
+        val effectiveHazeState = if (isPotato) null else hazeState
 
         Surface(
             modifier = modifier
@@ -457,12 +463,12 @@ fun DiceRollAdvantagePopup(
                 .outerShadow(if (isCircular) CircleShape else RoundedCornerShape(12.dp), blur = 8.dp)
                 .clip(if (isCircular) CircleShape else RoundedCornerShape(12.dp))
                 .hazePopover(
-                    state = hazeState,
+                    state = effectiveHazeState,
                     blurRadius = blurRadius,
                     isOled = isOled
                 ),
             shape = if (isCircular) CircleShape else RoundedCornerShape(12.dp),
-            color = if (isOled) Color.Black else if (hazeState != null) colorScheme.surface.copy(alpha = 0.4f) else colorScheme.surface,
+            color = if (isOled) Color.Black else if (effectiveHazeState != null) colorScheme.surface.copy(alpha = 0.4f) else colorScheme.surface,
             tonalElevation = 8.dp
         ) {
             if (isCircular) {

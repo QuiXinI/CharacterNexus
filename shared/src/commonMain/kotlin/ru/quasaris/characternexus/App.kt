@@ -134,6 +134,7 @@ fun App(
     val diceFabOffsetY by settingsViewModel.diceFabOffsetY.collectAsState()
     val diceFabAlpha by settingsViewModel.diceFabAlpha.collectAsState()
     val diceFabBlurEnabled by settingsViewModel.diceFabBlurEnabled.collectAsState()
+    val potatoModeEnabled by settingsViewModel.potatoModeEnabled.collectAsState()
 
     val hazeState = remember { HazeState() }
     val overlayHazeState = remember { HazeState() }
@@ -161,7 +162,10 @@ fun App(
     val displayFold = rememberDisplayFold()
 
     AppScaleProvider(scaleFactor = scaleFactor) {
-        CompositionLocalProvider(LocalDisplayFold provides displayFold) {
+        CompositionLocalProvider(
+            LocalPotatoMode provides potatoModeEnabled,
+            LocalDisplayFold provides displayFold
+        ) {
             quasarisTheme(
                 themeBehavior = themeBehavior,
                 themeMode = themeMode,

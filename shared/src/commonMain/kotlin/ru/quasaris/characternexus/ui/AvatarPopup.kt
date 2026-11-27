@@ -47,6 +47,8 @@ fun AvatarPopup(
     val offsetY = with(density) { (40).dp.roundToPx() }
 
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
+    val isPotato = LocalPotatoMode.current
+    val effectiveHazeState = if (isPotato) null else hazeState
 
     Popup(
         onDismissRequest = onDismiss,
@@ -61,12 +63,12 @@ fun AvatarPopup(
                     .width(220.dp)
                     .outerShadow(RoundedCornerShape(12.dp), blur = 8.dp)
                     .hazePopover(
-                        state = hazeState,
+                        state = effectiveHazeState,
                         blurRadius = blurRadius,
                         isOled = isOled
                     ),
                 shape = RoundedCornerShape(12.dp),
-                color = if (isOled) Color.Black else if (hazeState != null) colorScheme.surface.copy(alpha = 0.2f) else colorScheme.surface,
+                color = if (isOled) Color.Black else if (effectiveHazeState != null) colorScheme.surface.copy(alpha = 0.2f) else colorScheme.surface,
                 tonalElevation = 8.dp,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = if (isOled) 0.3f else 0.1f))
             ) {

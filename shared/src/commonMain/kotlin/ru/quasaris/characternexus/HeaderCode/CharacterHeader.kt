@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.rotate
 import ru.quasaris.characternexus.ui.outerShadow
+import ru.quasaris.characternexus.ui.LocalPotatoMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.IntSize
 import ru.quasaris.characternexus.util.HapticType
 import ru.quasaris.characternexus.util.PlatformUtils
@@ -485,21 +487,22 @@ fun ExpandingPanelsSection(
     onSpeedDeleteReq: (String?) -> Unit,
     onAddSpeed: () -> Unit
 ) {
-    val panelsSpringSpec = remember {
-        spring<IntSize>(
+    val isPotato = LocalPotatoMode.current
+    val panelsSpringSpec = remember(isPotato) {
+        if (isPotato) tween(0) else spring<IntSize>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
     }
-    val floatSpring = remember {
-        spring<Float>(
+    val floatSpring = remember(isPotato) {
+        if (isPotato) tween(0) else spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
     }
 
-    val enterSpec = expandVertically(animationSpec = panelsSpringSpec) + fadeIn(animationSpec = floatSpring)
-    val exitSpec = shrinkVertically(animationSpec = panelsSpringSpec) + fadeOut(animationSpec = floatSpring)
+    val enterSpec = if (isPotato) fadeIn(animationSpec = tween(50)) else expandVertically(animationSpec = panelsSpringSpec) + fadeIn(animationSpec = floatSpring)
+    val exitSpec = if (isPotato) fadeOut(animationSpec = tween(50)) else shrinkVertically(animationSpec = panelsSpringSpec) + fadeOut(animationSpec = floatSpring)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(isHealthPanelVisible, enter = enterSpec, exit = exitSpec) {

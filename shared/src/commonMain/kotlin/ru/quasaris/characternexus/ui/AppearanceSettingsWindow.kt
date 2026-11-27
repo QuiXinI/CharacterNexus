@@ -405,6 +405,7 @@ fun BlurSettingsSection(
     settingsViewModel: SettingsViewModel
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val potatoModeEnabled by settingsViewModel.potatoModeEnabled.collectAsState()
     val masterBlurEnabled by settingsViewModel.masterBlurEnabled.collectAsState()
     val blurRolls by settingsViewModel.blurRolls.collectAsState()
     val blurFullscreen by settingsViewModel.blurFullscreen.collectAsState()
@@ -446,6 +447,7 @@ fun BlurSettingsSection(
             )
             Switch(
                 checked = masterBlurEnabled,
+                enabled = !potatoModeEnabled,
                 onCheckedChange = { settingsViewModel.updateMasterBlurEnabled(it) }
             )
         }
