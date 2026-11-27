@@ -262,45 +262,19 @@ fun StatCard(
 
     var cardWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
 
-    val statLabelStyle = TextStyle(
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Black
-    )
-    val fullLabelWidthPx = remember(fullName, statLabelStyle) {
-        textMeasurer.measure(fullName, statLabelStyle).size.width
+    val isCompactCard = remember(cardWidthPx, density) {
+        cardWidthPx > 0 && cardWidthPx < with(density) { 220.dp.roundToPx() }
+    }
+    val isVeryCompactCard = remember(cardWidthPx, density) {
+        cardWidthPx > 0 && cardWidthPx < with(density) { 160.dp.roundToPx() }
     }
 
-    val saveLabelStyle = TextStyle(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold
-    )
-    val fullSaveWidthPx = remember(saveLabelStyle) {
-        textMeasurer.measure("Спасбросок", saveLabelStyle).size.width
-    }
-    val shortSaveWidthPx = remember(saveLabelStyle) {
-        textMeasurer.measure("Спас.", saveLabelStyle).size.width
-    }
-
-    val displayLabel = if (cardWidthPx > 0) {
-        val availableStatWidthPx = cardWidthPx - with(density) { 64.dp.roundToPx() }
-        if (fullLabelWidthPx <= availableStatWidthPx) fullName else shortName
-    } else {
-        fullName
-    }
-
-    val displaySaveLabel = if (cardWidthPx > 0) {
-        val availableSaveWidthPx = cardWidthPx - with(density) { 144.dp.roundToPx() }
-        if (fullSaveWidthPx <= availableSaveWidthPx) {
-            "Спасбросок"
-        } else if (shortSaveWidthPx <= availableSaveWidthPx) {
-            "Спас."
-        } else {
-            ""
-        }
-    } else {
-        "Спасбросок"
+    val displayLabel = if (isCompactCard) shortName else fullName
+    val displaySaveLabel = when {
+        isVeryCompactCard -> ""
+        isCompactCard -> "Спас."
+        else -> "Спасбросок"
     }
 
     Box(modifier = modifier

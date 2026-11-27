@@ -17,6 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,9 +62,25 @@ fun BioTab(
     val colorScheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
 
-    var shortFields by remember(character.bioShortFields) { mutableStateOf(character.bioShortFields) }
-    var longSections by remember(character.bioLongSections) { mutableStateOf(character.bioLongSections) }
-    var imageData by remember(character.imageData) { mutableStateOf(character.imageData) }
+    var shortFields by remember(character.uuid) { mutableStateOf(character.bioShortFields) }
+    var longSections by remember(character.uuid) { mutableStateOf(character.bioLongSections) }
+    var imageData by remember(character.uuid) { mutableStateOf(character.imageData) }
+
+    LaunchedEffect(character.bioShortFields) {
+        if (shortFields != character.bioShortFields) {
+            shortFields = character.bioShortFields
+        }
+    }
+    LaunchedEffect(character.bioLongSections) {
+        if (longSections != character.bioLongSections) {
+            longSections = character.bioLongSections
+        }
+    }
+    LaunchedEffect(character.imageData) {
+        if (imageData != character.imageData) {
+            imageData = character.imageData
+        }
+    }
 
     var showPortraitMenu by remember { mutableStateOf(false) }
     var editingShortField by remember { mutableStateOf<BioShortField?>(null) }
@@ -111,10 +129,23 @@ fun BioTab(
         state = state,
         onRoll = onRoll,
         header = {
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val containerWidth = maxWidth
-                val portraitWidth = maxOf(260.dp, minOf(containerWidth * 0.35f, 600.dp))
-                val isWideLayout = containerWidth >= 520.dp && (containerWidth - portraitWidth >= 240.dp)
+            var containerWidth by remember { mutableStateOf(0.dp) }
+            val density = LocalDensity.current
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        containerWidth = with(density) { size.width.toDp() }
+                    }
+            ) {
+                val effectiveWidth = if (containerWidth > 0.dp) containerWidth else if (isDesktop) 800.dp else 360.dp
+                val portraitWidth = maxOf(260.dp, minOf(effectiveWidth * 0.35f, 600.dp))
+                val isWideLayout = if (containerWidth > 0.dp) {
+                    containerWidth >= 520.dp && (containerWidth - portraitWidth >= 240.dp)
+                } else {
+                    isDesktop
+                }
 
                 Column(
                     modifier = Modifier
@@ -297,7 +328,7 @@ fun BioTab(
                             }
                         }
                     } else {
-                        val mobilePortraitWidth = minOf(containerWidth - 32.dp, 280.dp)
+                        val mobilePortraitWidth = if (containerWidth > 0.dp) minOf(containerWidth - 32.dp, 280.dp) else 280.dp
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center

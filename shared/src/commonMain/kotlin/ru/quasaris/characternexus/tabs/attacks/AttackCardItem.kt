@@ -358,7 +358,7 @@ fun AttackCardItem(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onGloballyPositioned { coords -> damageBtnSize = coords.size }
+                                    .then(if (showDamagePopup) Modifier.onGloballyPositioned { coords -> damageBtnSize = coords.size } else Modifier)
                                     .outerShadow(
                                         shape = RoundedCornerShape(8.dp),
                                         blur = 2.dp,
@@ -489,7 +489,7 @@ fun AttackCardItem(
                             } else if (attack.isMagic || attack.attribute != Attribute.NONE) {
                                 Surface(
                                     modifier = Modifier
-                                        .onGloballyPositioned { coords -> attackBtnSize = coords.size }
+                                        .then(if (showAttackPopup) Modifier.onGloballyPositioned { coords -> attackBtnSize = coords.size } else Modifier)
                                         .outerShadow(
                                             shape = RoundedCornerShape(8.dp),
                                             blur = 2.dp,

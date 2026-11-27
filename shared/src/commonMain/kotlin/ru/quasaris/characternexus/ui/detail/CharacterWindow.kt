@@ -1642,12 +1642,14 @@ fun CharacterDetailMainContent(
                     )
                 }
 
+                val maxPagesToKeep = maxOf(1, currentTabs.size)
+
                 HorizontalPager(
                     state = currentPagerState,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = if (isDesktop) desktopPagerAlpha else mobilePagerAlpha },
-                    beyondViewportPageCount = 0
+                    beyondViewportPageCount = maxPagesToKeep
                 ) { page ->
                     val displayTab = currentTabs[page % currentTabs.size.coerceAtLeast(1)]
                     TabContent(

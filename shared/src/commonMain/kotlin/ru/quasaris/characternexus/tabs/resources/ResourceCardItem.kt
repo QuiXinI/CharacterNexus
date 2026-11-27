@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -143,8 +145,17 @@ fun ResourceBlock(
             )
             .padding(12.dp)
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val isNarrow = maxWidth < 340.dp
+        var blockWidth by remember { mutableStateOf(0.dp) }
+        val density = LocalDensity.current
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    blockWidth = with(density) { size.width.toDp() }
+                }
+        ) {
+            val isNarrow = blockWidth < 340.dp
 
             if (!resource.useSlider) {
                 if (!isNarrow) {

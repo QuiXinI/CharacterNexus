@@ -131,13 +131,17 @@ fun NotionBlockEditor(
     }
     var lastEmittedText by remember(field.id) { mutableStateOf(field.content) }
 
-    LaunchedEffect(effectiveIsPlainText) {
+    LaunchedEffect(effectiveIsPlainText, field.content) {
         if (!effectiveIsPlainText) {
-            val fresh = BlockContentParser.toBlocks(field.content)
-            val reconciled = BlockContentParser.reconcile(blocks, fresh)
-            blocks.clear()
-            blocks.addAll(reconciled)
-            lastEmittedText = field.content
+            if (field.content != lastEmittedText) {
+                val fresh = BlockContentParser.toBlocks(field.content)
+                val reconciled = BlockContentParser.reconcile(blocks, fresh)
+                if (blocks != reconciled) {
+                    blocks.clear()
+                    blocks.addAll(reconciled)
+                }
+                lastEmittedText = field.content
+            }
         } else {
             plainTextValue = TextFieldValue(field.content, TextRange(field.content.length))
         }

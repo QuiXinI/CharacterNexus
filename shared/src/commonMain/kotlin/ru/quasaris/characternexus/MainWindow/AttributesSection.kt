@@ -95,6 +95,37 @@ fun AttributesSection(
     val effWisdom = statsMap["wisdom"] ?: wisdom
     val effCharisma = statsMap["charisma"] ?: charisma
 
+    val saveBonusesMap = remember(statBonuses, statsMap) {
+        Attribute.entries.associateWith { attr ->
+            calculateTotalBonus(statBonuses.filter { it.attribute == attr && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap)
+        }
+    }
+    val checkBonusesMap = remember(statBonuses, statsMap) {
+        Attribute.entries.associateWith { attr ->
+            calculateTotalBonus(statBonuses.filter { it.attribute == attr && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap)
+        }
+    }
+    val skillBonusesMap = remember(statBonuses, skillBonuses, statsMap) {
+        val allSkills = listOf(
+            "Атлетика" to Attribute.STRENGTH, "Акробатика" to Attribute.DEXTERITY,
+            "Ловкость рук" to Attribute.DEXTERITY, "Скрытность" to Attribute.DEXTERITY,
+            "Анализ" to Attribute.INTELLIGENCE, "История" to Attribute.INTELLIGENCE,
+            "Магия" to Attribute.INTELLIGENCE, "Природа" to Attribute.INTELLIGENCE,
+            "Религия" to Attribute.INTELLIGENCE, "Внимательность" to Attribute.WISDOM,
+            "Выживание" to Attribute.WISDOM, "Медицина" to Attribute.WISDOM,
+            "Проницательность" to Attribute.WISDOM, "Уход за животными" to Attribute.WISDOM,
+            "Выступление" to Attribute.CHARISMA, "Запугивание" to Attribute.CHARISMA,
+            "Обман" to Attribute.CHARISMA, "Убеждение" to Attribute.CHARISMA
+        )
+        allSkills.associate { (skill, attr) ->
+            skill to calculateTotalBonus(
+                (skillBonuses.filter { it.skillName == skill } +
+                        statBonuses.filter { it.attribute == attr && it.type == StatBonusType.ABILITY_CHECK && it.applyToSkills }) as List<IBonus>,
+                statsMap
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -137,8 +168,8 @@ fun AttributesSection(
                                 onStatClick(stat.attribute) 
                             },
                                 attribute = stat.attribute,
-                                saveBonus = calculateTotalBonus(statBonuses.filter { it.attribute == stat.attribute && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap),
-                                checkBonus = calculateTotalBonus(statBonuses.filter { it.attribute == stat.attribute && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap),
+                                saveBonus = saveBonusesMap[stat.attribute] ?: 0,
+                                checkBonus = checkBonusesMap[stat.attribute] ?: 0,
                                 isEditable = !stat.hasValueBonus,
                                 onRollSave = { adv ->
                                     val base = attributeModifiers[stat.attribute] ?: calculateModifier(stat.value)
@@ -157,7 +188,7 @@ fun AttributesSection(
                             )
                             stat.skills.forEach { skill ->
                                 SkillSubPlate(skill, stat.attribute, skilledProficiencies.contains(skill), skilledExpertise.contains(skill), evalPB, attributeModifiers, onSkillClick, onLongClick = onSkillLongClick,
-                                    bonus = calculateTotalBonus((skillBonuses.filter { it.skillName == skill } + statBonuses.filter { it.attribute == stat.attribute && it.type == StatBonusType.ABILITY_CHECK && it.applyToSkills }) as List<IBonus>, statsMap),
+                                    bonus = skillBonusesMap[skill] ?: 0,
                                     onRoll = { adv ->
                                         val base = attributeModifiers[stat.attribute] ?: calculateModifier(stat.value)
                                         val totalMod = base + (if (skilledExpertise.contains(skill)) pbVal * 2 else if (skilledProficiencies.contains(skill)) pbVal else if (isJackOfAllTrades) pbVal / 2 else 0)
@@ -189,8 +220,8 @@ fun AttributesSection(
                             focusManager.clearFocus()
                             onStatClick(Attribute.STRENGTH) 
                         },
-                            saveBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.STRENGTH && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap),
-                            checkBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.STRENGTH && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap),
+                            saveBonus = saveBonusesMap[Attribute.STRENGTH] ?: 0,
+                            checkBonus = checkBonusesMap[Attribute.STRENGTH] ?: 0,
                             isEditable = !strHasBonus,
                             onRollSave = { adv ->
                                 val base = attributeModifiers[Attribute.STRENGTH] ?: calculateModifier(effStrength)
@@ -212,8 +243,8 @@ fun AttributesSection(
                             focusManager.clearFocus()
                             onStatClick(Attribute.INTELLIGENCE) 
                         },
-                            saveBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.INTELLIGENCE && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap),
-                            checkBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.INTELLIGENCE && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap),
+                            saveBonus = saveBonusesMap[Attribute.INTELLIGENCE] ?: 0,
+                            checkBonus = checkBonusesMap[Attribute.INTELLIGENCE] ?: 0,
                             isEditable = !intHasBonus,
                             onRollSave = { adv ->
                                 val base = attributeModifiers[Attribute.INTELLIGENCE] ?: calculateModifier(effIntelligence)
@@ -237,8 +268,8 @@ fun AttributesSection(
                             focusManager.clearFocus()
                             onStatClick(Attribute.DEXTERITY) 
                         },
-                            saveBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.DEXTERITY && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap),
-                            checkBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.DEXTERITY && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap),
+                            saveBonus = saveBonusesMap[Attribute.DEXTERITY] ?: 0,
+                            checkBonus = checkBonusesMap[Attribute.DEXTERITY] ?: 0,
                             isEditable = !dexHasBonus,
                             onRollSave = { adv ->
                                 val base = attributeModifiers[Attribute.DEXTERITY] ?: calculateModifier(effDexterity)
@@ -260,8 +291,8 @@ fun AttributesSection(
                             focusManager.clearFocus()
                             onStatClick(Attribute.WISDOM) 
                         },
-                            saveBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.WISDOM && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap),
-                            checkBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.WISDOM && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap),
+                            saveBonus = saveBonusesMap[Attribute.WISDOM] ?: 0,
+                            checkBonus = checkBonusesMap[Attribute.WISDOM] ?: 0,
                             isEditable = !wisHasBonus,
                             onRollSave = { adv ->
                                 val base = attributeModifiers[Attribute.WISDOM] ?: calculateModifier(effWisdom)
@@ -285,8 +316,8 @@ fun AttributesSection(
                             focusManager.clearFocus()
                             onStatClick(Attribute.CONSTITUTION) 
                         },
-                            saveBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.CONSTITUTION && it.type == StatBonusType.SAVING_THROW } as List<IBonus>, statsMap),
-                            checkBonus = calculateTotalBonus(statBonuses.filter { it.attribute == Attribute.CONSTITUTION && it.type == StatBonusType.ABILITY_CHECK } as List<IBonus>, statsMap),
+                            saveBonus = saveBonusesMap[Attribute.CONSTITUTION] ?: 0,
+                            checkBonus = checkBonusesMap[Attribute.CONSTITUTION] ?: 0,
                             isEditable = !conHasBonus,
                             onRollSave = { adv ->
                                 val base = attributeModifiers[Attribute.CONSTITUTION] ?: calculateModifier(effConstitution)
@@ -438,45 +469,19 @@ fun StatCard(
 
     var cardWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
 
-    val statLabelStyle = TextStyle(
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Black
-    )
-    val fullLabelWidthPx = remember(fullName, statLabelStyle) {
-        textMeasurer.measure(fullName, statLabelStyle).size.width
+    val isCompactCard = remember(cardWidthPx, density) {
+        cardWidthPx > 0 && cardWidthPx < with(density) { 220.dp.roundToPx() }
+    }
+    val isVeryCompactCard = remember(cardWidthPx, density) {
+        cardWidthPx > 0 && cardWidthPx < with(density) { 160.dp.roundToPx() }
     }
 
-    val saveLabelStyle = TextStyle(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.SemiBold
-    )
-    val fullSaveWidthPx = remember(saveLabelStyle) {
-        textMeasurer.measure("Спасбросок", saveLabelStyle).size.width
-    }
-    val shortSaveWidthPx = remember(saveLabelStyle) {
-        textMeasurer.measure("Спас.", saveLabelStyle).size.width
-    }
-
-    val displayLabel = if (cardWidthPx > 0) {
-        val availableStatWidthPx = cardWidthPx - with(density) { 64.dp.roundToPx() }
-        if (fullLabelWidthPx <= availableStatWidthPx) fullName else shortName
-    } else {
-        fullName
-    }
-
-    val displaySaveLabel = if (cardWidthPx > 0) {
-        val availableSaveWidthPx = cardWidthPx - with(density) { 144.dp.roundToPx() }
-        if (fullSaveWidthPx <= availableSaveWidthPx) {
-            "Спасбросок"
-        } else if (shortSaveWidthPx <= availableSaveWidthPx) {
-            "Спас."
-        } else {
-            ""
-        }
-    } else {
-        "Спасбросок"
+    val displayLabel = if (isCompactCard) shortName else fullName
+    val displaySaveLabel = when {
+        isVeryCompactCard -> ""
+        isCompactCard -> "Спас."
+        else -> "Спасбросок"
     }
 
     Box(modifier = modifier
@@ -659,10 +664,11 @@ fun ModifierBubble(
     val colorScheme = MaterialTheme.colorScheme
 
     Box(
-        modifier = Modifier
-            .onGloballyPositioned { coords ->
-                bubbleSize = coords.size
-            },
+        modifier = Modifier.then(
+            if (showPopup) {
+                Modifier.onGloballyPositioned { coords -> bubbleSize = coords.size }
+            } else Modifier
+        ),
         contentAlignment = Alignment.Center
     ) {
         Box(

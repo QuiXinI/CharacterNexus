@@ -429,7 +429,7 @@ fun SpellCardItem(
                                 Surface(
                                     modifier = Modifier
                                         .size(actionSize)
-                                        .onGloballyPositioned { coords -> attackBtnSize = coords.size }
+                                        .then(if (showAttackPopup) Modifier.onGloballyPositioned { coords -> attackBtnSize = coords.size } else Modifier)
                                         .outerShadow(
                                             shape = RoundedCornerShape(8.dp),
                                             blur = 2.dp,

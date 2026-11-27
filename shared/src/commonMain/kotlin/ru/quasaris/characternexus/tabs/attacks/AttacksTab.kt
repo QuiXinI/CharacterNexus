@@ -111,12 +111,18 @@ fun AttacksTab(
     var attackToDeleteIndex by remember { mutableStateOf<Int?>(null) }
 
     val gridState = rememberLazyStaggeredGridState()
-    val items = remember(tabAttacks) { mutableStateListOf<AttackEntry>().apply { addAll(tabAttacks) } }
+    val items = remember { mutableStateListOf<AttackEntry>().apply { addAll(tabAttacks) } }
 
     LaunchedEffect(tabAttacks) {
-        if (items != tabAttacks) {
+        if (items.map { it.id } != tabAttacks.map { it.id }) {
             items.clear()
             items.addAll(tabAttacks)
+        } else {
+            tabAttacks.forEachIndexed { index, attack ->
+                if (items[index] != attack) {
+                    items[index] = attack
+                }
+            }
         }
     }
 
