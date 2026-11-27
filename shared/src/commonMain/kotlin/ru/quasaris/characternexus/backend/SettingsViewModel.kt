@@ -306,9 +306,13 @@ class SettingsViewModel(
     fun updatePotatoModeEnabled(enabled: Boolean) {
         _potatoModeEnabled.value = enabled
         settingsManager.potatoModeEnabled = enabled
-        if (enabled) {
-            _masterBlurEnabled.value = false
-        }
+        _masterBlurEnabled.value = settingsManager.masterBlurEnabled
+        _blurRolls.value = settingsManager.settings.blurRolls
+        _blurFullscreen.value = settingsManager.settings.blurFullscreen
+        _blurPopups.value = settingsManager.settings.blurPopups
+        _blurCards.value = settingsManager.settings.blurCards
+        _blurDynamicFields.value = settingsManager.settings.blurDynamicFields
+        _diceFabBlurEnabled.value = settingsManager.settings.diceFabBlurEnabled
     }
 
     fun updateRollInterfaceAlpha(alpha: Float) {

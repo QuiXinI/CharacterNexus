@@ -55,6 +55,13 @@ data class AppSettings(
     var rollInterfaceAlpha: Float = 1.0f,
     var masterBlurEnabled: Boolean = !PlatformUtils.isLowEndDevice,
     var potatoModeEnabled: Boolean = PlatformUtils.isLowEndDevice,
+    var previousMasterBlurEnabled: Boolean = !PlatformUtils.isLowEndDevice,
+    var previousBlurRolls: Boolean = true,
+    var previousBlurFullscreen: Boolean = true,
+    var previousBlurPopups: Boolean = true,
+    var previousBlurCards: Boolean = true,
+    var previousBlurDynamicFields: Boolean = true,
+    var previousDiceFabBlurEnabled: Boolean = true,
     var blurRolls: Boolean = true,
     var blurFullscreen: Boolean = true,
     var blurPopups: Boolean = true,
@@ -187,10 +194,35 @@ class SettingsManager {
     var potatoModeEnabled: Boolean
         get() = settings.potatoModeEnabled
         set(value) {
-            settings.potatoModeEnabled = value
-            if (value) {
+            if (value && !settings.potatoModeEnabled) {
+                // Turning ON: save current blur states
+                settings.previousMasterBlurEnabled = settings.masterBlurEnabled
+                settings.previousBlurRolls = settings.blurRolls
+                settings.previousBlurFullscreen = settings.blurFullscreen
+                settings.previousBlurPopups = settings.blurPopups
+                settings.previousBlurCards = settings.blurCards
+                settings.previousBlurDynamicFields = settings.blurDynamicFields
+                settings.previousDiceFabBlurEnabled = settings.diceFabBlurEnabled
+
+                // Disable all blurs
                 settings.masterBlurEnabled = false
+                settings.blurRolls = false
+                settings.blurFullscreen = false
+                settings.blurPopups = false
+                settings.blurCards = false
+                settings.blurDynamicFields = false
+                settings.diceFabBlurEnabled = false
+            } else if (!value && settings.potatoModeEnabled) {
+                // Turning OFF: restore previous blur states
+                settings.masterBlurEnabled = settings.previousMasterBlurEnabled
+                settings.blurRolls = settings.previousBlurRolls
+                settings.blurFullscreen = settings.previousBlurFullscreen
+                settings.blurPopups = settings.previousBlurPopups
+                settings.blurCards = settings.previousBlurCards
+                settings.blurDynamicFields = settings.previousBlurDynamicFields
+                settings.diceFabBlurEnabled = settings.previousDiceFabBlurEnabled
             }
+            settings.potatoModeEnabled = value
             save()
         }
     var blurRolls: Boolean get() = settings.blurRolls; set(value) { settings.blurRolls = value; save() }

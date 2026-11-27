@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.unit.IntOffset
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.getDynamicColorScheme
 import ru.quasaris.characternexus.model.AppInterfaceMode
@@ -54,6 +56,26 @@ fun AppearanceSettingsWindow(
     settingsViewModel: SettingsViewModel,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        AppearanceSettingsContent(
+            settingsViewModel = settingsViewModel,
+            onBack = onDismiss
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppearanceSettingsContent(
+    settingsViewModel: SettingsViewModel,
+    onBack: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     val themeMode by settingsViewModel.themeMode.collectAsState()
     val colorScheme = MaterialTheme.colorScheme
     val scaleFactor by settingsViewModel.scaleFactor.collectAsState()
@@ -68,38 +90,39 @@ fun AppearanceSettingsWindow(
         )
     }
 
-    BackHandler(onBack = onDismiss)
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("Внешний вид", fontWeight = FontWeight.Bold) },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Внешний вид", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colorScheme.surface,
-                        titleContentColor = colorScheme.onSurface
-                    )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colorScheme.surface,
+                    titleContentColor = colorScheme.onSurface
                 )
-            },
-            containerColor = colorScheme.background
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // 1. Цвета приложения и поведение темы
+            )
+        },
+        containerColor = colorScheme.background,
+        modifier = modifier
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. Цвета приложения и поведение темы
                 Text(
                     text = "Цвета приложения",
                     style = MaterialTheme.typography.titleMedium,
@@ -398,7 +421,6 @@ fun AppearanceSettingsWindow(
             }
         }
     }
-}
 
 @Composable
 fun BlurSettingsSection(
@@ -430,6 +452,8 @@ fun BlurSettingsSection(
         }
     }
 
+    var showSoapPopup by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -445,11 +469,43 @@ fun BlurSettingsSection(
                 color = colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
-            Switch(
-                checked = masterBlurEnabled,
-                enabled = !potatoModeEnabled,
-                onCheckedChange = { settingsViewModel.updateMasterBlurEnabled(it) }
-            )
+            Box {
+                Switch(
+                    checked = masterBlurEnabled,
+                    enabled = !potatoModeEnabled,
+                    onCheckedChange = { settingsViewModel.updateMasterBlurEnabled(it) }
+                )
+                if (potatoModeEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { showSoapPopup = true }
+                    )
+                }
+            }
+        }
+
+        if (showSoapPopup) {
+            Popup(
+                alignment = Alignment.TopEnd,
+                offset = IntOffset(0, -50),
+                onDismissRequest = { showSoapPopup = false }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.inverseSurface,
+                    contentColor = colorScheme.inverseOnSurface,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.padding(8.dp)
+                ) {
+                    Text(
+                        text = "Картошка с мылом это не вкусно",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
 
         if (SHOW_DEBUG_SETTINGS && debugInfoEnabled) {

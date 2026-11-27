@@ -146,7 +146,6 @@ fun App(
         }
     }
 
-    // Reactively update characters list from repository
     LaunchedEffect(characterRepository) {
         characterRepository.charactersSummaryState.collect { newList ->
             characters.clear()
@@ -215,13 +214,11 @@ fun App(
                     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
                     val scope = rememberCoroutineScope()
 
-                    // Global back navigation registration
                     val canPop = navController.previousBackStackEntry != null
                     BackHandler(enabled = drawerState.isOpen) {
                         scope.launch { drawerState.close() }
                     }
 
-                    // Clear focus when destination changes
                     LaunchedEffect(navController) {
                         navController.currentBackStackEntryFlow.collect {
                             focusManager.clearFocus()
@@ -237,7 +234,6 @@ fun App(
                         }
                     }
 
-                    // Register global drawer toggle
                     LaunchedEffect(drawerState) {
                         GlobalActionRegistry.onToggleDrawer = {
                             scope.launch {
@@ -253,7 +249,6 @@ fun App(
                     val navHostOffsetSpec = tween<IntOffset>(durationMillis = animDuration, easing = FastOutSlowInEasing)
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // Layer 1: Global Background Source (for cards)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -261,7 +256,6 @@ fun App(
                                 .hazeSource(state = hazeState)
                         )
 
-                        // Layer 2: Main UI Source (for popups, FAB, dragged items and dice result overlay)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -270,7 +264,7 @@ fun App(
                         ) {
                             ModalNavigationDrawer(
                                 drawerState = drawerState,
-                                gesturesEnabled = true, // Enabled globally
+                                gesturesEnabled = true,
                                 drawerContent = {
                                     ModalDrawerSheet {
                                         val uriHandler = LocalUriHandler.current
@@ -356,7 +350,6 @@ fun App(
                                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                                 )
 
-                                                // GLOSSARY with Hierarchy
                                                 NavigationDrawerItem(
                                                     label = { Text("Глоссарий") },
                                                     selected = currentRoute == "glossary",
@@ -373,28 +366,6 @@ fun App(
                                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                                 )
 
-                                                if (NavigationPathManager.currentSection == "glossary") {
-                                                    val fullPath = NavigationPathManager.path
-                                                    fullPath.dropLast(1).forEach { node ->
-                                                        if (node.level == 0 && (node.id == "hub" || node.id == "modules")) return@forEach
-
-                                                        NavigationDrawerItem(
-                                                            label = { Text(node.label, fontWeight = FontWeight.Normal) },
-                                                            selected = false,
-                                                            onClick = {
-                                                                scope.launch {
-                                                                    drawerState.close()
-                                                                    node.onClick?.invoke()
-                                                                }
-                                                            },
-                                                            modifier = Modifier
-                                                                .padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                                .padding(start = (node.level * 16).dp)
-                                                        )
-                                                    }
-                                                }
-
-                                                // MODULES with Hierarchy
                                                 NavigationDrawerItem(
                                                     label = { Text("Модули") },
                                                     selected = currentRoute == "modules",
@@ -410,30 +381,8 @@ fun App(
                                                     icon = { Icon(Icons.Default.Extension, null) },
                                                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                                                 )
-
-                                                if (NavigationPathManager.currentSection == "modules") {
-                                                    val fullPath = NavigationPathManager.path
-                                                    fullPath.dropLast(1).forEach { node ->
-                                                        if (node.level == 0 && (node.id == "modules" || node.id == "hub")) return@forEach
-
-                                                        NavigationDrawerItem(
-                                                            label = { Text(node.label, fontWeight = FontWeight.Normal) },
-                                                            selected = false,
-                                                            onClick = {
-                                                                scope.launch {
-                                                                    drawerState.close()
-                                                                    node.onClick?.invoke()
-                                                                }
-                                                            },
-                                                            modifier = Modifier
-                                                                .padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                                .padding(start = (node.level * 16).dp)
-                                                        )
-                                                    }
-                                                }
                                             }
 
-                                            // Bottom Social Links Row
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -704,7 +653,6 @@ fun App(
                             }
                         }
 
-                        // OVERLAYS - Moved outside hazeSource for overlayHazeState to avoid StackOverflow loop
                         val density = LocalDensity.current
                         val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
                         val isOnCharacterScreen = currentRoute?.startsWith("edit/") == true

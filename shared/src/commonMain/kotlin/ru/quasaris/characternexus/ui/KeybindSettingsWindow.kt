@@ -35,6 +35,29 @@ fun KeybindSettingsWindow(
     onDismiss: () -> Unit,
     forceBlurEnabled: Boolean = false
 ) {
+    BackHandler(onBack = onDismiss)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        DialogDimStyle(0.6f)
+        KeybindSettingsContent(
+            viewModel = viewModel,
+            onBack = onDismiss,
+            forceBlurEnabled = forceBlurEnabled
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KeybindSettingsContent(
+    viewModel: SettingsViewModel,
+    onBack: (() -> Unit)? = null,
+    forceBlurEnabled: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     val keybinds by viewModel.keybinds.collectAsState()
     val colorScheme = MaterialTheme.colorScheme
     val isOled = colorScheme.background == Color.Black
@@ -48,19 +71,20 @@ fun KeybindSettingsWindow(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        DialogDimStyle(0.6f)
-        
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
                 CenterAlignedTopAppBar(
                     title = { Text("Горячие клавиши", fontWeight = FontWeight.Bold) },
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(

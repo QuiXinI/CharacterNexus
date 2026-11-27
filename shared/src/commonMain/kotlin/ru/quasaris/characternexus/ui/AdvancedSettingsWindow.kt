@@ -43,6 +43,30 @@ fun AdvancedSettingsWindow(
     onCleanupDuplicateFolders: () -> Unit = {},
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {}
 ) {
+    BackHandler(onBack = onDismiss)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        AdvancedSettingsContent(
+            settingsViewModel = settingsViewModel,
+            onBack = onDismiss,
+            onCleanupDuplicateFolders = onCleanupDuplicateFolders,
+            onFullscreenDialogOpenChange = onFullscreenDialogOpenChange
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdvancedSettingsContent(
+    settingsViewModel: SettingsViewModel,
+    onBack: (() -> Unit)? = null,
+    onCleanupDuplicateFolders: () -> Unit = {},
+    onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
     val colorScheme = MaterialTheme.colorScheme
     val debugInfoEnabled by settingsViewModel.debugInfoEnabled.collectAsState()
     var showDebugLogs by remember { mutableStateOf(false) }
@@ -51,22 +75,22 @@ fun AdvancedSettingsWindow(
         onFullscreenDialogOpenChange(showDebugLogs)
     }
 
-    BackHandler(onBack = {
-        if (showDebugLogs) showDebugLogs = false else onDismiss()
-    })
+    if (onBack != null) {
+        BackHandler(onBack = {
+            if (showDebugLogs) showDebugLogs = false else onBack()
+        })
+    }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text("Продвинутые настройки", fontWeight = FontWeight.Bold) },
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -166,7 +190,6 @@ fun AdvancedSettingsWindow(
                         }
                     }
                 }
-            }
             }
 
             AnimatedVisibility(
