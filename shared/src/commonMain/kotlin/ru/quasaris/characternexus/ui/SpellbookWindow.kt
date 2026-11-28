@@ -32,7 +32,7 @@ import ru.quasaris.characternexus.ui.CommonFilePicker
 fun SpellbookWindow(
     spellbookManager: SpellbookManager,
     glossaryImporter: ru.quasaris.characternexus.backend.glossary.GlossaryImporter,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
@@ -164,7 +164,7 @@ fun SpellbookWindow(
                             IconButton(onClick = { isSelectionMode = false; selectedSpellIds = emptySet() }) {
                                 Icon(Icons.Default.Close, null)
                             }
-                        } else {
+                        } else if (onOpenDrawer != null) {
                             IconButton(onClick = onOpenDrawer) {
                                 Icon(Icons.Default.Menu, contentDescription = "Меню")
                             }

@@ -72,7 +72,7 @@ fun CharacterHeader(
     characterUuid: String = "",
     onAvatarClick: () -> Unit,
     onLevelClick: () -> Unit,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     activeACValue: String,
     onACClick: () -> Unit,
     onACLongClick: () -> Unit,
@@ -152,17 +152,19 @@ fun CharacterHeader(
                     onDragEnd = {
                         if (totalDrag > 150) {
                             PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
-                            onOpenDrawer()
+                            onOpenDrawer?.invoke()
                         }
                     }
                 )
             }
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = {
-                performClickHaptic()
-                onOpenDrawer()
-            }) { Icon(Icons.Default.Menu, null, modifier = Modifier.size(32.dp), tint = colorScheme.onSurface) }
+            if (onOpenDrawer != null) {
+                IconButton(onClick = {
+                    performClickHaptic()
+                    onOpenDrawer()
+                }) { Icon(Icons.Default.Menu, null, modifier = Modifier.size(32.dp), tint = colorScheme.onSurface) }
+            }
             
             Box(modifier = Modifier.weight(1f)) {
                 BasicTextField(

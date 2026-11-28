@@ -27,7 +27,7 @@ fun ModulesWindow(
     spellbookManager: SpellbookManager,
     glossaryImporter: GlossaryImporter,
     repository: GlossaryRepository,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     forceBlurEnabled: Boolean = false,
     settingsViewModel: SettingsViewModel? = null,
@@ -115,8 +115,10 @@ fun ModulesWindow(
             CenterAlignedTopAppBar(
                 title = { Text("Модули", fontWeight = FontWeight.Black) },
                 navigationIcon = {
-                    IconButton(onClick = onOpenDrawer) {
-                        Icon(Icons.Default.Menu, contentDescription = "Меню")
+                    if (onOpenDrawer != null) {
+                        IconButton(onClick = onOpenDrawer) {
+                            Icon(Icons.Default.Menu, contentDescription = "Меню")
+                        }
                     }
                 },
                 actions = {

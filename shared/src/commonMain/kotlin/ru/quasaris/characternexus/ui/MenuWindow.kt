@@ -73,7 +73,7 @@ fun MenuWindow(
     onImportCharacter: (Character) -> Unit,
     onDeleteCharacters: (List<String>) -> Unit,
     getFullCharacter: suspend (String) -> Character?,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     onCreateFolder: (String, Int?) -> CharacterFolder = { name, color -> CharacterFolder(name = name, colorArgb = color) },
     onAddFolder: (CharacterFolder) -> Unit = {},
     onUpdateFolder: (CharacterFolder) -> Unit = {},
@@ -476,11 +476,13 @@ fun MenuWindow(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = {
-                            performClickHaptic()
-                            onOpenDrawer()
-                        }) {
-                            Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(32.dp), tint = colorScheme.onSurface)
+                        if (onOpenDrawer != null) {
+                            IconButton(onClick = {
+                                performClickHaptic()
+                                onOpenDrawer()
+                            }) {
+                                Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(32.dp), tint = colorScheme.onSurface)
+                            }
                         }
                         Text(
                             text = "Персонажи",

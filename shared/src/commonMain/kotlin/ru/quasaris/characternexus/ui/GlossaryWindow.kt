@@ -63,7 +63,7 @@ sealed class GlossaryView {
 fun GlossaryWindow(
     spellbookManager: SpellbookManager,
     repository: GlossaryRepository,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     forceBlurEnabled: Boolean = false,
     settingsViewModel: SettingsViewModel? = null,
@@ -118,7 +118,9 @@ fun GlossaryWindow(
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Меню") }
+                        if (onOpenDrawer != null) {
+                            IconButton(onClick = onOpenDrawer) { Icon(Icons.Default.Menu, contentDescription = "Меню") }
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.surface

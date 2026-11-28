@@ -99,7 +99,7 @@ fun CharacterWindow(
     onNavigateBack: () -> Unit,
     onDeleteCharacter: (Character) -> Unit,
     onSaveChanges: (Character) -> Unit,
-    onOpenDrawer: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
     onRoll: (RollResult) -> Unit = {},
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     hazeState: HazeState? = null,
@@ -538,7 +538,7 @@ fun CharacterWindow(
                                     true
                                 }
                                 KeybindAction.OPEN_DRAWER -> {
-                                    onOpenDrawer()
+                                    onOpenDrawer?.invoke()
                                     true
                                 }
                                 KeybindAction.PREV_TAB -> {
@@ -860,7 +860,7 @@ fun CharacterWindow(
 @Composable
 fun CharacterDetailTopBar(
     state: CharacterDetailState,
-    onOpenDrawer: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     onRoll: (RollResult) -> Unit,
     onNavigateBack: () -> Unit,
     hazeState: HazeState?,
@@ -1299,7 +1299,7 @@ fun CharacterDetailMainContent(
     onExportPortraitClick: () -> Unit = {},
     onDebugClick: () -> Unit = {},
     isDesktop: Boolean = false,
-    onOpenDrawer: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
     handleRestoration: (String) -> Unit = {},
     desktopPagerState: PagerState,
     magicItemManager: MagicItemManager? = null,
