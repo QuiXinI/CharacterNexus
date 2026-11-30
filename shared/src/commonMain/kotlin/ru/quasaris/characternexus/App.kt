@@ -250,6 +250,12 @@ fun App(
 
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val useRail = maxWidth >= 600.dp
+                            val isFold = displayFold.isPresent
+                            val isLandscape = maxWidth > maxHeight
+                            val isDesktopOrTablet = !PlatformUtils.isAndroid || maxWidth >= 600.dp
+                            val isNarrow = maxWidth < 600.dp
+                            val isFullWidth =
+                                isNarrow && !isFold && !(isDesktopOrTablet && isLandscape)
                             val openDrawerAction: (() -> Unit)? = if (useRail) null else {
                                 { scope.launch { drawerState.open() } }
                             }
@@ -927,25 +933,39 @@ fun App(
                                 val effectiveForceBlur = effectiveBlurPopups && !isPotato
                                 val effectiveHazeState = if (isPotato) null else topOverlayHazeState
                                 val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
-                                val diceRollHazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
+                                val diceRollHazeStyle =
+                                    rememberEffectiveHazeStyle(blurRadius = blurRadius)
 
                                 BoxWithConstraints(
                                     modifier = Modifier
-                                        .align(Alignment.TopEnd)
+                                        .align(if (isFullWidth) Alignment.TopCenter else Alignment.TopEnd)
+                                        .run { if (isFullWidth) fillMaxWidth() else this }
+                                        .statusBarsPadding()
                                         .padding(16.dp)
                                         .zIndex(999f)
                                 ) {
-                                    val badgeMaxWidth = maxWidth * 0.25f
+                                    val badgeMaxWidth =
+                                        if (isFullWidth) maxWidth else maxWidth * 0.25f
                                     val badgeMaxHeight = maxHeight * 0.05f
 
                                     AnimatedVisibility(
                                         visible = potatoNotificationMessage != null,
                                         enter = fadeIn() + slideInVertically { -it },
-                                        exit = fadeOut() + slideOutVertically { -it }
+                                        exit = fadeOut() + slideOutVertically { -it },
+                                        modifier = Modifier.run { if (isFullWidth) fillMaxWidth() else this }
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .widthIn(min = 160.dp, max = badgeMaxWidth)
+                                                .run {
+                                                    if (isFullWidth) {
+                                                        this.fillMaxWidth()
+                                                    } else {
+                                                        this.widthIn(
+                                                            min = 160.dp,
+                                                            max = badgeMaxWidth
+                                                        )
+                                                    }
+                                                }
                                                 .heightIn(min = 40.dp, max = badgeMaxHeight)
                                                 .outerShadow(
                                                     shape = RoundedCornerShape(24.dp),
@@ -957,15 +977,28 @@ fun App(
                                                 .run {
                                                     if (isPotato) {
                                                         this.background(colorScheme.surface)
-                                                            .border(1.dp, Color.White.copy(alpha = if (isOled) 0.3f else 0.1f), RoundedCornerShape(24.dp))
+                                                            .border(
+                                                                1.dp,
+                                                                Color.White.copy(alpha = if (isOled) 0.3f else 0.1f),
+                                                                RoundedCornerShape(24.dp)
+                                                            )
                                                     } else if (effectiveForceBlur && effectiveHazeState != null && !isOled) {
-                                                        this.hazeEffect(state = effectiveHazeState, style = diceRollHazeStyle)
-                                                            .background(colorScheme.surface.copy(alpha = 0.2f))
+                                                        this.hazeEffect(
+                                                            state = effectiveHazeState,
+                                                            style = diceRollHazeStyle
+                                                        )
+                                                            .background(
+                                                                colorScheme.surface.copy(
+                                                                    alpha = 0.2f
+                                                                )
+                                                            )
                                                     } else {
                                                         this.background(
                                                             color = when {
                                                                 isOled -> Color.Black
-                                                                else -> colorScheme.surface.copy(alpha = 0.9f)
+                                                                else -> colorScheme.surface.copy(
+                                                                    alpha = 0.9f
+                                                                )
                                                             }
                                                         )
                                                     }
@@ -974,7 +1007,10 @@ fun App(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 8.dp
+                                                ),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
@@ -996,16 +1032,17 @@ fun App(
                                         }
                                     }
                                 }
+
+                                val powerSavingDebugOverlayEnabled by settingsViewModel.powerSavingDebugOverlayEnabled.collectAsState()
+                                if (powerSavingDebugOverlayEnabled) {
+                                    PowerSavingDebugOverlay()
+                                }
                             }
                         }
-                    }
-
-                    val powerSavingDebugOverlayEnabled by settingsViewModel.powerSavingDebugOverlayEnabled.collectAsState()
-                    if (powerSavingDebugOverlayEnabled) {
-                        PowerSavingDebugOverlay()
                     }
                 }
             }
         }
     }
 }
+
