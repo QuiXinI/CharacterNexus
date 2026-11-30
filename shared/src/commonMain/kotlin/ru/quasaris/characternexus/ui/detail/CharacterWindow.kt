@@ -485,13 +485,6 @@ fun CharacterWindow(
                 .onFocusChanged {
                     isRootFocused = it.isFocused
                     isRootHasFocus = it.hasFocus
-                    if (!it.isFocused && !it.hasFocus && !isAnyFullscreenDialogOpen && !isDisposed) {
-                        try {
-                            rootFocusRequester.requestFocus()
-                        } catch (e: Exception) {
-                            // Ignore focus errors during transitions
-                        }
-                    }
                 }
                 .focusable()
                 .onPreviewKeyEvent { event ->
