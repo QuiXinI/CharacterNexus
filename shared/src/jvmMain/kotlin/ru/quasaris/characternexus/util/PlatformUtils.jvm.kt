@@ -160,3 +160,122 @@ actual object ImageProcessor {
 }
 
 actual fun generateUuid(): String = java.util.UUID.randomUUID().toString()
+
+interface Kernel32Power : com.sun.jna.Library {
+    class SystemPowerStatus : com.sun.jna.Structure() {
+        @JvmField var ACLineStatus: Byte = 0
+        @JvmField var BatteryFlag: Byte = 0
+        @JvmField var BatteryLifePercent: Byte = 0
+        @JvmField var SystemStatusFlag: Byte = 0
+        @JvmField var BatteryLifeTime: Int = 0
+        @JvmField var BatteryFullLifeTime: Int = 0
+
+        override fun getFieldOrder(): List<String> = listOf(
+            "ACLineStatus", "BatteryFlag", "BatteryLifePercent",
+            "SystemStatusFlag", "BatteryLifeTime", "BatteryFullLifeTime"
+        )
+    }
+
+    fun GetSystemPowerStatus(status: SystemPowerStatus): Boolean
+
+    companion object {
+        val INSTANCE: Kernel32Power by lazy { com.sun.jna.Native.load("kernel32", Kernel32Power::class.java) }
+    }
+}
+
+interface PowrProf : com.sun.jna.Library {
+    class OverlayGuid : com.sun.jna.Structure() {
+        @JvmField var data: ByteArray = ByteArray(16)
+        override fun getFieldOrder(): List<String> = listOf("data")
+    }
+
+    fun PowerGetEffectiveOverlayScheme(guid: OverlayGuid): Int
+
+    companion object {
+        val INSTANCE: PowrProf by lazy { com.sun.jna.Native.load("powrprof", PowrProf::class.java) }
+    }
+}
+
+// GUID 961CC777-2547-4F9D-8174-7D86181B8A7A: «Лучшая энергоэффективность» (в little-endian)
+private val EFFICIENCY_OVERLAY = byteArrayOf(
+    0x77, 0xC7.toByte(), 0x1C, 0x96.toByte(),
+    0x47, 0x25,
+    0x9D.toByte(), 0x4F,
+    0x81.toByte(), 0x74, 0x7D, 0x86.toByte(), 0x18, 0x1B, 0x8A.toByte(), 0x7A
+)
+
+@Volatile private var power_jnaWarned = false
+
+private fun isWindowsBatterySaverActive(): Boolean {
+    var saver = false
+    try {
+        val status = Kernel32Power.SystemPowerStatus()
+        saver = Kernel32Power.INSTANCE.GetSystemPowerStatus(status) && status.SystemStatusFlag.toInt() == 1
+    } catch (t: Throwable) {
+        if (!power_jnaWarned) {
+            power_jnaWarned = true
+            PlatformUtils.logError("PowerSaving", "GetSystemPowerStatus failed", t)
+        }
+    }
+
+    var efficiency = false
+    var overlayHex = "n/a"
+    try {
+        val overlay = PowrProf.OverlayGuid()
+        val rc = PowrProf.INSTANCE.PowerGetEffectiveOverlayScheme(overlay)
+        overlayHex = "rc=$rc " + overlay.data.joinToString("") { "%02x".format(it) }
+        efficiency = rc == 0 && overlay.data.contentEquals(EFFICIENCY_OVERLAY)
+    } catch (_: Throwable) { /* старая Windows без overlay-схем */ }
+
+    println("[PowerSaving] win saver=$saver overlay=$overlayHex efficiency=$efficiency")
+    return saver || efficiency
+}
+
+private fun runCommandForOutput(vararg cmd: String, timeoutMs: Long = 1500L): String? {
+    return try {
+        val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+        if (!p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly()
+            null
+        } else {
+            p.inputStream.bufferedReader().readText()
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun isLinuxPowerSaverActive(): Boolean {
+    // 1) xdg-desktop-portal (GNOME/KDE и др., если запущен power-profiles-daemon)
+    runCommandForOutput(
+        "dbus-send", "--session", "--print-reply",
+        "--dest=org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.DBus.Properties.Get",
+        "string:org.freedesktop.portal.PowerProfileMonitor",
+        "string:power-saver-enabled"
+    )?.let { out ->
+        if (out.contains("boolean true", ignoreCase = true)) return true
+        if (out.contains("boolean false", ignoreCase = true)) return false
+    }
+    // 2) power-profiles-daemon напрямую
+    runCommandForOutput("powerprofilesctl", "get")?.trim()?.let { profile ->
+        if (profile.isNotEmpty()) return profile == "power-saver"
+    }
+    return false
+}
+
+actual fun isSystemPowerSavingModeEnabled(): Boolean {
+    return try {
+        val os = System.getProperty("os.name").lowercase()
+        if (os.contains("win")) {
+            isWindowsBatterySaverActive()
+        } else if (os.contains("nix") || os.contains("nux")) {
+            isLinuxPowerSaverActive()
+        } else {
+            false
+        }
+    } catch (_: Throwable) {
+        false
+    }
+}

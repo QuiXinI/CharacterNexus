@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Keyboard
@@ -30,6 +31,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.chrisbanes.haze.HazeState
 import org.jetbrains.compose.resources.painterResource
 import characternexus.shared.generated.resources.Res
@@ -38,12 +41,14 @@ import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.generated.BuildConstants
 import ru.quasaris.characternexus.model.ExportFormat
 import ru.quasaris.characternexus.ui.util.rememberDisplayFold
+import ru.quasaris.characternexus.util.PlatformUtils
 import kotlin.math.roundToInt
 
 enum class SettingsSubScreen {
     APPEARANCE,
     ADVANCED,
-    KEYBINDS
+    KEYBINDS,
+    POTATO_MODE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,13 +73,21 @@ fun SettingsWindow(
     var showKeybindSettingsMobile by remember { mutableStateOf(false) }
     var showAppearanceSettingsMobile by remember { mutableStateOf(false) }
     var showAdvancedSettingsMobile by remember { mutableStateOf(false) }
+    var showPotatoModeSettingsMobile by remember { mutableStateOf(false) }
 
     val forceBlurEnabled by settingsViewModel.blurFullscreen.collectAsState()
     val masterBlurEnabled by settingsViewModel.masterBlurEnabled.collectAsState()
     val effectiveBlurFullscreen = masterBlurEnabled && forceBlurEnabled
 
-    LaunchedEffect(showKeybindSettingsMobile, showAppearanceSettingsMobile, showAdvancedSettingsMobile) {
-        onFullscreenDialogOpenChange(showKeybindSettingsMobile || showAppearanceSettingsMobile || showAdvancedSettingsMobile)
+    LaunchedEffect(showKeybindSettingsMobile, showAppearanceSettingsMobile, showAdvancedSettingsMobile, showPotatoModeSettingsMobile) {
+        onFullscreenDialogOpenChange(showKeybindSettingsMobile || showAppearanceSettingsMobile || showAdvancedSettingsMobile || showPotatoModeSettingsMobile)
+    }
+
+    if (showPotatoModeSettingsMobile) {
+        PotatoModeSettingsWindow(
+            settingsViewModel = settingsViewModel,
+            onDismiss = { showPotatoModeSettingsMobile = false }
+        )
     }
 
     if (showAppearanceSettingsMobile) {
@@ -172,7 +185,11 @@ fun SettingsWindow(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            PotatoModeSection(settingsViewModel = settingsViewModel)
+                            PotatoModeSection(
+                                selected = selectedSubScreen == SettingsSubScreen.POTATO_MODE,
+                                settingsViewModel = settingsViewModel,
+                                onClick = { selectedSubScreen = SettingsSubScreen.POTATO_MODE }
+                            )
 
                             HorizontalDivider(color = colorScheme.outlineVariant)
 
@@ -262,7 +279,13 @@ fun SettingsWindow(
                                     forceBlurEnabled = effectiveBlurFullscreen
                                 )
                             }
-                            null -> {}
+                            SettingsSubScreen.POTATO_MODE -> {
+                                PotatoModeSettingsContent(
+                                    settingsViewModel = settingsViewModel,
+                                    onBack = { selectedSubScreen = null }
+                                )
+                            }
+                            else -> {}
                         }
                     } else {
                         Box(
@@ -308,7 +331,11 @@ fun SettingsWindow(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    PotatoModeSection(settingsViewModel = settingsViewModel)
+                    PotatoModeSection(
+                        selected = false,
+                        settingsViewModel = settingsViewModel,
+                        onClick = { showPotatoModeSettingsMobile = true }
+                    )
 
                     HorizontalDivider(color = colorScheme.outlineVariant)
 
@@ -319,6 +346,7 @@ fun SettingsWindow(
                                 SettingsSubScreen.APPEARANCE -> showAppearanceSettingsMobile = true
                                 SettingsSubScreen.ADVANCED -> showAdvancedSettingsMobile = true
                                 SettingsSubScreen.KEYBINDS -> showKeybindSettingsMobile = true
+                                SettingsSubScreen.POTATO_MODE -> showPotatoModeSettingsMobile = true
                             }
                         }
                     )
@@ -370,63 +398,287 @@ fun SettingsWindow(
 }
 
 @Composable
-fun PotatoModeSection(settingsViewModel: SettingsViewModel) {
+fun PotatoModeSection(
+    selected: Boolean = false,
+    settingsViewModel: SettingsViewModel,
+    onClick: () -> Unit
+) {
     val colorScheme = MaterialTheme.colorScheme
     val potatoModeEnabled by settingsViewModel.potatoModeEnabled.collectAsState()
+    val containerColor = if (selected) colorScheme.secondaryContainer else colorScheme.surfaceContainerLow
+    val borderStroke = if (selected) BorderStroke(1.5.dp, colorScheme.primary) else null
 
     Surface(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp
+        color = containerColor,
+        border = borderStroke,
+        tonalElevation = if (selected) 3.dp else 1.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                modifier = Modifier.weight(1f).padding(end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) colorScheme.primary else colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colorScheme.primaryContainer,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Image(
-                            painter = painterResource(Res.drawable.potato),
-                            contentDescription = "Potato Mode",
-                            modifier = Modifier.size(28.dp),
-                            colorFilter = ColorFilter.tint(colorScheme.onPrimaryContainer)
-                        )
-                    }
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Картофельный режим",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Отключает размытие, сложные тени и анимации для слабых устройств",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant
+                Box(contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(Res.drawable.potato),
+                        contentDescription = "Potato Mode",
+                        modifier = Modifier.size(28.dp),
+                        colorFilter = ColorFilter.tint(if (selected) colorScheme.onPrimary else colorScheme.onPrimaryContainer)
                     )
                 }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Картофельный режим",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onSurface,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                )
+                Text(
+                    text = if (potatoModeEnabled) "Включен (производительный)" else "Выключен",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
             }
             Switch(
                 checked = potatoModeEnabled,
                 onCheckedChange = { settingsViewModel.updatePotatoModeEnabled(it) }
             )
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant
+            )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PotatoModeSettingsContent(
+    settingsViewModel: SettingsViewModel,
+    onBack: (() -> Unit)? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val potatoModeEnabled by settingsViewModel.potatoModeEnabled.collectAsState()
+    val potatoBlurRolls by settingsViewModel.potatoBlurRolls.collectAsState()
+    val potatoBlurDiceFab by settingsViewModel.potatoBlurDiceFab.collectAsState()
+    val potatoBlurFullscreen by settingsViewModel.potatoBlurFullscreen.collectAsState()
+    val potatoBlurPopups by settingsViewModel.potatoBlurPopups.collectAsState()
+    val potatoBlurCards by settingsViewModel.potatoBlurCards.collectAsState()
+    val potatoBlurDynamicFields by settingsViewModel.potatoBlurDynamicFields.collectAsState()
+    val potatoDisableShadows by settingsViewModel.potatoDisableShadows.collectAsState()
+    val potatoDisableAnimations by settingsViewModel.potatoDisableAnimations.collectAsState()
+    val potatoDisableGradients by settingsViewModel.potatoDisableGradients.collectAsState()
+    val respectPowerSavingMode by settingsViewModel.respectPowerSavingMode.collectAsState()
+
+    val showPowerSaving = PlatformUtils.isAndroid || !PlatformUtils.isAndroid
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+            .verticalScroll(rememberScrollState())
+    ) {
+        if (onBack != null) {
+            TopAppBar(
+                title = { Text("Картофельный режим") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colorScheme.surface,
+                    titleContentColor = colorScheme.onSurface
+                )
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colorScheme.surfaceContainerLow,
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            text = "Картофельный режим",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Глобальный мастер-переключатель оптимизации производительности",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = potatoModeEnabled,
+                        onCheckedChange = { settingsViewModel.updatePotatoModeEnabled(it) }
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant)
+
+            Text(
+                text = "Зависимость размытия",
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Выберите, какие элементы теряют размытие при включении картофельного режима:",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
+
+            BlurSwitchRow(
+                label = "Интерфейс броска",
+                checked = potatoBlurRolls,
+                onCheckedChange = { settingsViewModel.updatePotatoBlurRolls(it) }
+            )
+            BlurSwitchRow(
+                label = "Кнопка броска (к20)",
+                checked = potatoBlurDiceFab,
+                onCheckedChange = { settingsViewModel.updatePotatoBlurDiceFab(it) }
+            )
+            BlurSwitchRow(
+                label = "Полноэкранные окна",
+                checked = potatoBlurFullscreen,
+                onCheckedChange = { settingsViewModel.updatePotatoBlurFullscreen(it) }
+            )
+            BlurSwitchRow(
+                label = "Всплывающие окна",
+                checked = potatoBlurPopups,
+                onCheckedChange = { settingsViewModel.updatePotatoBlurPopups(it) }
+            )
+            BlurSwitchRow(
+                label = "Карточки",
+                checked = potatoBlurCards,
+                onCheckedChange = { settingsViewModel.updatePotatoBlurCards(it) }
+            )
+            BlurSwitchRow(
+                label = "Большие поля",
+                checked = potatoBlurDynamicFields,
+                onCheckedChange = { settingsViewModel.updatePotatoBlurDynamicFields(it) }
+            )
+
+            HorizontalDivider(color = colorScheme.outlineVariant)
+
+            Text(
+                text = "Оптимизация элементов",
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Отключать сложные тени", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                    Text("Убирает тяжелые внешние тени для ускорения рендеринга", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = potatoDisableShadows, onCheckedChange = { settingsViewModel.updatePotatoDisableShadows(it) })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Упрощать анимации", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                    Text("Заменяет плавные пружинные анимации на мгновенные переходы", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = potatoDisableAnimations, onCheckedChange = { settingsViewModel.updatePotatoDisableAnimations(it) })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Упрощать градиенты", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                    Text("Заменяет сложные градиенты на сплошные цвета", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = potatoDisableGradients, onCheckedChange = { settingsViewModel.updatePotatoDisableGradients(it) })
+            }
+
+            if (showPowerSaving) {
+                HorizontalDivider(color = colorScheme.outlineVariant)
+
+                Text(
+                    text = "Энергосбережение",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Уважать системный режим экономии энергии", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                        Text("Автоматически включать картофельный режим при активации энергосбережения в системе (Android, Windows, Linux)", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = respectPowerSavingMode, onCheckedChange = { settingsViewModel.updateRespectPowerSavingMode(it) })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PotatoModeSettingsWindow(
+    settingsViewModel: SettingsViewModel,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        PotatoModeSettingsContent(
+            settingsViewModel = settingsViewModel,
+            onBack = onDismiss
+        )
     }
 }
 

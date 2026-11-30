@@ -40,3 +40,5 @@ actual object ImageProcessor {
 }
 
 actual fun generateUuid(): String = ""
+
+actual fun isSystemPowerSavingModeEnabled(): Boolean = false

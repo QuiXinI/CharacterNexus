@@ -116,7 +116,13 @@ fun DiceRollOverlay(
                         )
                     }
                 }
-                .border(1.dp, Color.White.copy(alpha = if (isOled) 0.3f else 0.1f), RoundedCornerShape(24.dp))
+                .run {
+                    if (isPotato) {
+                        this.border(1.dp, Color.White.copy(alpha = if (isOled) 0.3f else 0.1f), RoundedCornerShape(24.dp))
+                    } else {
+                        this
+                    }
+                }
                 .then(
                     if (isPassThrough) Modifier 
                     else Modifier.pointerInput(Unit) { detectTapGestures { } } // Блокируем клики, если НЕ пропуск

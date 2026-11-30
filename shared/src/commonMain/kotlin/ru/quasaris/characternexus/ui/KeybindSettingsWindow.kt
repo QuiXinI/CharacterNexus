@@ -88,11 +88,11 @@ fun KeybindSettingsContent(
                         }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = if (forceBlurEnabled && !isOled) Color.Transparent.copy(alpha = 0.0f) else colorScheme.surface
+                        containerColor = colorScheme.surface
                     )
                 )
             },
-            containerColor = if (forceBlurEnabled && !isOled) Color.Transparent.copy(alpha = 0.0f) else colorScheme.background,
+            containerColor = colorScheme.background,
             modifier = Modifier
                 .fillMaxSize()
                 .onKeyEvent { event ->

@@ -201,3 +201,12 @@ actual object ImageProcessor {
 }
 
 actual fun generateUuid(): String = java.util.UUID.randomUUID().toString()
+
+actual fun isSystemPowerSavingModeEnabled(): Boolean {
+    return try {
+        val pm = PlatformUtils.androidContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return false
+        pm.isPowerSaveMode
+    } catch (_: Exception) {
+        false
+    }
+}

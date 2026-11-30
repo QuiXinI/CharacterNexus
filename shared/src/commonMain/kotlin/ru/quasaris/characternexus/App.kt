@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalUriHandler
@@ -25,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -40,8 +42,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.savedstate.read
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius
+import ru.quasaris.characternexus.ui.theme.rememberEffectiveHazeStyle
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import ru.quasaris.characternexus.ui.*
@@ -135,6 +146,7 @@ fun App(
     val diceFabAlpha by settingsViewModel.diceFabAlpha.collectAsState()
     val diceFabBlurEnabled by settingsViewModel.diceFabBlurEnabled.collectAsState()
     val potatoModeEnabled by settingsViewModel.potatoModeEnabled.collectAsState()
+    val potatoNotificationMessage by settingsViewModel.potatoNotificationMessage.collectAsState()
 
     val hazeState = remember { HazeState() }
     val overlayHazeState = remember { HazeState() }
@@ -195,559 +207,805 @@ fun App(
                 val colorScheme = MaterialTheme.colorScheme
                 val isOled = colorScheme.background == Color.Black
 
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onKeyEvent {
-                            if (it.type == KeyEventType.KeyDown && it.key == Key.Tab) {
-                                GlobalActionRegistry.toggleDrawer()
-                                true
-                            } else {
-                                false
-                            }
-                        },
-                    color = colorScheme.background,
-                    contentColor = colorScheme.onBackground
-                ) {
-                    val navController = rememberNavController()
-                    val focusManager = LocalFocusManager.current
-                    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-                    val scope = rememberCoroutineScope()
-                    var toggleRailPin by remember { mutableStateOf<(() -> Unit)?>(null) }
-
-                    val canPop = navController.previousBackStackEntry != null
-                    BackHandler(enabled = drawerState.isOpen) {
-                        scope.launch { drawerState.close() }
-                    }
-
-                    LaunchedEffect(navController) {
-                        navController.currentBackStackEntryFlow.collect {
-                            focusManager.clearFocus()
-                        }
-                    }
-
-                    var fullscreenDialogCount by remember { mutableIntStateOf(0) }
-                    val isFullscreenDialogOpen = fullscreenDialogCount > 0
-                    val onFullscreenDialogOpenChange: (Boolean) -> Unit = remember {
-                        { opened ->
-                            if (opened) fullscreenDialogCount++
-                            else fullscreenDialogCount = maxOf(0, fullscreenDialogCount - 1)
-                        }
-                    }
-
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val useRail = maxWidth >= 600.dp
-                        val openDrawerAction: (() -> Unit)? = if (useRail) null else { { scope.launch { drawerState.open() } } }
-
-                        LaunchedEffect(useRail, drawerState, toggleRailPin) {
-                            GlobalActionRegistry.onToggleDrawer = {
-                                scope.launch {
-                                    if (drawerState.isOpen) {
-                                        drawerState.close()
-                                    } else if (useRail) {
-                                        toggleRailPin?.invoke()
-                                    } else {
-                                        drawerState.open()
-                                    }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onKeyEvent {
+                                if (it.type == KeyEventType.KeyDown && it.key == Key.Tab) {
+                                    GlobalActionRegistry.toggleDrawer()
+                                    true
+                                } else {
+                                    false
                                 }
+                            },
+                        color = colorScheme.background,
+                        contentColor = colorScheme.onBackground
+                    ) {
+                        val navController = rememberNavController()
+                        val focusManager = LocalFocusManager.current
+                        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+                        val scope = rememberCoroutineScope()
+                        var toggleRailPin by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+                        val canPop = navController.previousBackStackEntry != null
+                        BackHandler(enabled = drawerState.isOpen) {
+                            scope.launch { drawerState.close() }
+                        }
+
+                        LaunchedEffect(navController) {
+                            navController.currentBackStackEntryFlow.collect {
+                                focusManager.clearFocus()
                             }
                         }
 
-                    val navBackStackEntry by navController.currentBackStackEntryAsState()
-                    val currentRoute = navBackStackEntry?.destination?.route
+                        var fullscreenDialogCount by remember { mutableIntStateOf(0) }
+                        val isFullscreenDialogOpen = fullscreenDialogCount > 0
+                        val onFullscreenDialogOpenChange: (Boolean) -> Unit = remember {
+                            { opened ->
+                                if (opened) fullscreenDialogCount++
+                                else fullscreenDialogCount = maxOf(0, fullscreenDialogCount - 1)
+                            }
+                        }
 
-                    val animDuration = 550
-                    val navHostOffsetSpec = tween<IntOffset>(durationMillis = animDuration, easing = FastOutSlowInEasing)
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val useRail = maxWidth >= 600.dp
+                            val openDrawerAction: (() -> Unit)? = if (useRail) null else {
+                                { scope.launch { drawerState.open() } }
+                            }
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                                .hazeSource(state = hazeState)
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .hazeSource(state = topOverlayHazeState, zIndex = 0f)
-                                .hazeSource(state = overlayHazeState, zIndex = 0f)
-                        ) {
-                        val navHostContent: @Composable () -> Unit = {
-                            NavHost(
-                                navController = navController,
-                                startDestination = "menu",
-                                enterTransition = {
-                                    slideInHorizontally(initialOffsetX = { it }, animationSpec = navHostOffsetSpec)
-                                },
-                                exitTransition = {
-                                    slideOutHorizontally(targetOffsetX = { -it }, animationSpec = navHostOffsetSpec)
-                                },
-                                popEnterTransition = {
-                                    slideInHorizontally(initialOffsetX = { -it }, animationSpec = navHostOffsetSpec)
-                                },
-                                popExitTransition = {
-                                    slideOutHorizontally(targetOffsetX = { it }, animationSpec = navHostOffsetSpec)
-                                }
-                            ) {
-                                composable("menu") {
-                                    val folders by characterRepository.foldersState.collectAsState()
-                                    val globalOrder by characterRepository.globalOrderState.collectAsState()
-
-                                    MenuWindow(
-                                        characters = characters,
-                                        folders = folders,
-                                        globalOrder = globalOrder,
-                                        onNavigateToCreate = { navController.navigate("create_setup") },
-                                        onCharacterClick = { characterUuid ->
-                                            val char = characters.find { it.uuid == characterUuid }
-                                            if (char != null) {
-                                                lastCharacterUuid = char.uuid
-                                                onCharacterUuidChange(char.uuid)
-                                                onSeedColorChange(char.themeSeedColorArgb)
-                                                navController.navigate("edit/${char.uuid}")
-                                            }
-                                        },
-                                        onImportCharacter = { importedCharacter ->
-                                            updateCharacter(importedCharacter)
-                                            characters.clear()
-                                            characters.addAll(loadCharacters())
-                                        },
-                                        onDeleteCharacters = { uuidsToDelete ->
-                                            uuidsToDelete.forEach { deleteCharacter(it) }
-                                            characters.removeAll { it.uuid in uuidsToDelete }
-                                            if (characters.none { it.uuid == lastCharacterUuid }) {
-                                                lastCharacterUuid = null
-                                                onCharacterUuidChange(null)
-                                            }
-                                        },
-                                        getFullCharacter = getFullCharacter,
-                                        onOpenDrawer = openDrawerAction,
-                                        onCreateFolder = { name, color -> characterRepository.createFolder(name, color) },
-                                        onAddFolder = { folder -> characterRepository.addFolder(folder) },
-                                        onUpdateFolder = { folder -> characterRepository.updateFolder(folder) },
-                                        onDeleteFolder = { uuid, delChars -> characterRepository.deleteFolder(uuid, delChars) },
-                                        onMoveCharactersToFolder = { uuids, folderUuid, afterUuid ->
-                                            characterRepository.moveCharactersToFolder(uuids, folderUuid, afterUuid)
-                                        },
-                                        onMoveFolderToFolder = { uuid, folderUuid, afterUuid ->
-                                            characterRepository.moveFolderToFolder(uuid, folderUuid, afterUuid)
-                                        },
-                                        onToggleFolderExpansion = { uuid -> characterRepository.toggleFolderExpansion(uuid) },
-                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                        settingsViewModel = settingsViewModel,
-                                        hazeState = hazeState,
-                                        popupHazeState = overlayHazeState,
-                                        forceBlurEnabled = effectiveBlurFullscreen,
-                                        blurPopups = effectiveBlurPopups
-                                    )
-                                }
-
-                                composable("settings") {
-                                    SettingsWindow(
-                                        onOpenDrawer = openDrawerAction,
-                                        settingsViewModel = settingsViewModel,
-                                        hazeState = hazeState,
-                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                        onCleanupDuplicateFolders = { characterRepository.cleanupDuplicateFolders() }
-                                    )
-                                }
-
-                                composable("formula_info") {
-                                    FormulaInfoWindow(
-                                        onNavigateBack = { navController.popBackStack() }
-                                    )
-                                }
-
-                                composable("spellbook") {
-                                    if (spellbookManager != null && glossaryImporter != null) {
-                                        SpellbookWindow(
-                                            spellbookManager = spellbookManager,
-                                            glossaryImporter = glossaryImporter,
-                                            onOpenDrawer = openDrawerAction,
-                                            onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                            forceBlurEnabled = effectiveBlurFullscreen,
-                                            settingsViewModel = settingsViewModel
-                                        )
+                            LaunchedEffect(useRail, drawerState, toggleRailPin) {
+                                GlobalActionRegistry.onToggleDrawer = {
+                                    scope.launch {
+                                        if (drawerState.isOpen) {
+                                            drawerState.close()
+                                        } else if (useRail) {
+                                            toggleRailPin?.invoke()
+                                        } else {
+                                            drawerState.open()
+                                        }
                                     }
                                 }
+                            }
 
-                                composable("glossary") {
-                                    if (spellbookManager != null) {
-                                        val glossaryRepository = remember(spellbookManager) { ru.quasaris.characternexus.backend.glossary.GlossaryRepository(spellbookManager) }
-                                        GlossaryWindow(
-                                            spellbookManager = spellbookManager,
-                                            repository = glossaryRepository,
-                                            onOpenDrawer = openDrawerAction,
-                                            onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                            forceBlurEnabled = effectiveBlurFullscreen,
-                                            settingsViewModel = settingsViewModel
-                                        )
-                                    }
-                                }
+                            val navBackStackEntry by navController.currentBackStackEntryAsState()
+                            val currentRoute = navBackStackEntry?.destination?.route
 
-                                composable("modules") {
-                                    if (moduleManager != null && glossaryImporter != null && spellbookManager != null) {
-                                        val glossaryRepository = remember(spellbookManager) { ru.quasaris.characternexus.backend.glossary.GlossaryRepository(spellbookManager) }
-                                        ModulesWindow(
-                                            moduleManager = moduleManager,
-                                            spellbookManager = spellbookManager,
-                                            glossaryImporter = glossaryImporter,
-                                            repository = glossaryRepository,
-                                            onOpenDrawer = openDrawerAction,
-                                            onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                            forceBlurEnabled = effectiveBlurFullscreen,
-                                            settingsViewModel = settingsViewModel
-                                        )
-                                    }
-                                }
+                            val animDuration = 550
+                            val navHostOffsetSpec = tween<IntOffset>(
+                                durationMillis = animDuration,
+                                easing = FastOutSlowInEasing
+                            )
 
-                                composable("create_setup") {
-                                    CharacterCreationWindow(
-                                        onNavigateBack = { navController.popBackStack() },
-                                        onCharacterCreate = { newChar ->
-                                            updateCharacter(newChar)
-                                            characters.clear()
-                                            characters.addAll(loadCharacters())
-                                            lastCharacterUuid = newChar.uuid
-                                            onCharacterUuidChange(newChar.uuid)
-                                            onSeedColorChange(newChar.themeSeedColorArgb)
-                                            navController.navigate("edit/${newChar.uuid}") {
-                                                popUpTo("menu")
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .hazeSource(state = hazeState)
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .hazeSource(state = topOverlayHazeState, zIndex = 0f)
+                                        .hazeSource(state = overlayHazeState, zIndex = 0f)
+                                ) {
+                                    val navHostContent: @Composable () -> Unit = {
+                                        NavHost(
+                                            navController = navController,
+                                            startDestination = "menu",
+                                            enterTransition = {
+                                                slideInHorizontally(
+                                                    initialOffsetX = { it },
+                                                    animationSpec = navHostOffsetSpec
+                                                )
+                                            },
+                                            exitTransition = {
+                                                slideOutHorizontally(
+                                                    targetOffsetX = { -it },
+                                                    animationSpec = navHostOffsetSpec
+                                                )
+                                            },
+                                            popEnterTransition = {
+                                                slideInHorizontally(
+                                                    initialOffsetX = { -it },
+                                                    animationSpec = navHostOffsetSpec
+                                                )
+                                            },
+                                            popExitTransition = {
+                                                slideOutHorizontally(
+                                                    targetOffsetX = { it },
+                                                    animationSpec = navHostOffsetSpec
+                                                )
                                             }
-                                        },
-                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                        hazeState = hazeState,
-                                        popupHazeState = overlayHazeState,
-                                        forceBlurEnabled = effectiveBlurFullscreen,
-                                        blurPopups = effectiveBlurPopups
-                                    )
-                                }
+                                        ) {
+                                            composable("menu") {
+                                                val folders by characterRepository.foldersState.collectAsState()
+                                                val globalOrder by characterRepository.globalOrderState.collectAsState()
 
-                                composable(
-                                    route = "edit/{characterUuid}",
-                                    arguments = listOf(navArgument("characterUuid") { type = NavType.StringType })
-                                ) { backStackEntry ->
-                                    val characterUuid = backStackEntry.arguments?.read { getString("characterUuid") }
-                                    var character by remember { mutableStateOf<Character?>(null) }
+                                                MenuWindow(
+                                                    characters = characters,
+                                                    folders = folders,
+                                                    globalOrder = globalOrder,
+                                                    onNavigateToCreate = { navController.navigate("create_setup") },
+                                                    onCharacterClick = { characterUuid ->
+                                                        val char =
+                                                            characters.find { it.uuid == characterUuid }
+                                                        if (char != null) {
+                                                            lastCharacterUuid = char.uuid
+                                                            onCharacterUuidChange(char.uuid)
+                                                            onSeedColorChange(char.themeSeedColorArgb)
+                                                            navController.navigate("edit/${char.uuid}")
+                                                        }
+                                                    },
+                                                    onImportCharacter = { importedCharacter ->
+                                                        updateCharacter(importedCharacter)
+                                                        characters.clear()
+                                                        characters.addAll(loadCharacters())
+                                                    },
+                                                    onDeleteCharacters = { uuidsToDelete ->
+                                                        uuidsToDelete.forEach { deleteCharacter(it) }
+                                                        characters.removeAll { it.uuid in uuidsToDelete }
+                                                        if (characters.none { it.uuid == lastCharacterUuid }) {
+                                                            lastCharacterUuid = null
+                                                            onCharacterUuidChange(null)
+                                                        }
+                                                    },
+                                                    getFullCharacter = getFullCharacter,
+                                                    onOpenDrawer = openDrawerAction,
+                                                    onCreateFolder = { name, color ->
+                                                        characterRepository.createFolder(
+                                                            name,
+                                                            color
+                                                        )
+                                                    },
+                                                    onAddFolder = { folder ->
+                                                        characterRepository.addFolder(
+                                                            folder
+                                                        )
+                                                    },
+                                                    onUpdateFolder = { folder ->
+                                                        characterRepository.updateFolder(
+                                                            folder
+                                                        )
+                                                    },
+                                                    onDeleteFolder = { uuid, delChars ->
+                                                        characterRepository.deleteFolder(
+                                                            uuid,
+                                                            delChars
+                                                        )
+                                                    },
+                                                    onMoveCharactersToFolder = { uuids, folderUuid, afterUuid ->
+                                                        characterRepository.moveCharactersToFolder(
+                                                            uuids,
+                                                            folderUuid,
+                                                            afterUuid
+                                                        )
+                                                    },
+                                                    onMoveFolderToFolder = { uuid, folderUuid, afterUuid ->
+                                                        characterRepository.moveFolderToFolder(
+                                                            uuid,
+                                                            folderUuid,
+                                                            afterUuid
+                                                        )
+                                                    },
+                                                    onToggleFolderExpansion = { uuid ->
+                                                        characterRepository.toggleFolderExpansion(
+                                                            uuid
+                                                        )
+                                                    },
+                                                    onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                    settingsViewModel = settingsViewModel,
+                                                    hazeState = hazeState,
+                                                    popupHazeState = overlayHazeState,
+                                                    forceBlurEnabled = effectiveBlurFullscreen,
+                                                    blurPopups = effectiveBlurPopups
+                                                )
+                                            }
 
-                                    LaunchedEffect(characterUuid) {
-                                        if (characterUuid != null) {
-                                            character = getFullCharacter(characterUuid)
+                                            composable("settings") {
+                                                SettingsWindow(
+                                                    onOpenDrawer = openDrawerAction,
+                                                    settingsViewModel = settingsViewModel,
+                                                    hazeState = hazeState,
+                                                    onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                    onCleanupDuplicateFolders = { characterRepository.cleanupDuplicateFolders() }
+                                                )
+                                            }
+
+                                            composable("formula_info") {
+                                                FormulaInfoWindow(
+                                                    onNavigateBack = { navController.popBackStack() }
+                                                )
+                                            }
+
+                                            composable("spellbook") {
+                                                if (spellbookManager != null && glossaryImporter != null) {
+                                                    SpellbookWindow(
+                                                        spellbookManager = spellbookManager,
+                                                        glossaryImporter = glossaryImporter,
+                                                        onOpenDrawer = openDrawerAction,
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
+                                            }
+
+                                            composable("glossary") {
+                                                if (spellbookManager != null) {
+                                                    val glossaryRepository =
+                                                        remember(spellbookManager) {
+                                                            ru.quasaris.characternexus.backend.glossary.GlossaryRepository(
+                                                                spellbookManager
+                                                            )
+                                                        }
+                                                    GlossaryWindow(
+                                                        spellbookManager = spellbookManager,
+                                                        repository = glossaryRepository,
+                                                        onOpenDrawer = openDrawerAction,
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
+                                            }
+
+                                            composable("modules") {
+                                                if (moduleManager != null && glossaryImporter != null && spellbookManager != null) {
+                                                    val glossaryRepository =
+                                                        remember(spellbookManager) {
+                                                            ru.quasaris.characternexus.backend.glossary.GlossaryRepository(
+                                                                spellbookManager
+                                                            )
+                                                        }
+                                                    ModulesWindow(
+                                                        moduleManager = moduleManager,
+                                                        spellbookManager = spellbookManager,
+                                                        glossaryImporter = glossaryImporter,
+                                                        repository = glossaryRepository,
+                                                        onOpenDrawer = openDrawerAction,
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
+                                            }
+
+                                            composable("create_setup") {
+                                                CharacterCreationWindow(
+                                                    onNavigateBack = { navController.popBackStack() },
+                                                    onCharacterCreate = { newChar ->
+                                                        updateCharacter(newChar)
+                                                        characters.clear()
+                                                        characters.addAll(loadCharacters())
+                                                        lastCharacterUuid = newChar.uuid
+                                                        onCharacterUuidChange(newChar.uuid)
+                                                        onSeedColorChange(newChar.themeSeedColorArgb)
+                                                        navController.navigate("edit/${newChar.uuid}") {
+                                                            popUpTo("menu")
+                                                        }
+                                                    },
+                                                    onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                    hazeState = hazeState,
+                                                    popupHazeState = overlayHazeState,
+                                                    forceBlurEnabled = effectiveBlurFullscreen,
+                                                    blurPopups = effectiveBlurPopups
+                                                )
+                                            }
+
+                                            composable(
+                                                route = "edit/{characterUuid}",
+                                                arguments = listOf(navArgument("characterUuid") {
+                                                    type = NavType.StringType
+                                                })
+                                            ) { backStackEntry ->
+                                                val characterUuid =
+                                                    backStackEntry.arguments?.read { getString("characterUuid") }
+                                                var character by remember {
+                                                    mutableStateOf<Character?>(
+                                                        null
+                                                    )
+                                                }
+
+                                                LaunchedEffect(characterUuid) {
+                                                    if (characterUuid != null) {
+                                                        character = getFullCharacter(characterUuid)
+                                                    }
+                                                }
+
+                                                CharacterWindow(
+                                                    character = character,
+                                                    onNavigateBack = {
+                                                        characterRepository.flush()
+                                                        navController.popBackStack()
+                                                    },
+                                                    onOpenDrawer = openDrawerAction,
+                                                    onDeleteCharacter = { charToDelete ->
+                                                        deleteCharacter(charToDelete.uuid)
+                                                        characters.removeAll { it.uuid == charToDelete.uuid }
+                                                        if (lastCharacterUuid == charToDelete.uuid) {
+                                                            lastCharacterUuid = null
+                                                            onCharacterUuidChange(null)
+                                                        }
+                                                        navController.popBackStack()
+                                                    },
+                                                    onSaveChanges = { updatedCharacter ->
+                                                        updateCharacter(updatedCharacter)
+                                                        if (character?.uuid == updatedCharacter.uuid) {
+                                                            character = updatedCharacter
+                                                        }
+                                                        val index =
+                                                            characters.indexOfFirst { it.uuid == updatedCharacter.uuid }
+                                                        if (index != -1) {
+                                                            val newSummary =
+                                                                updatedCharacter.toSummary(
+                                                                    characters[index].folderUuid
+                                                                )
+                                                            if (characters[index] != newSummary) {
+                                                                characters[index] = newSummary
+                                                            }
+                                                            if (updatedCharacter.uuid == lastCharacterUuid) {
+                                                                onSeedColorChange(updatedCharacter.themeSeedColorArgb)
+                                                            }
+                                                        }
+                                                    },
+                                                    onRoll = { res ->
+                                                        val hapticType = when {
+                                                            res.isCriticalSuccess -> HapticType.SUCCESS
+                                                            res.isCriticalFailure -> HapticType.ERROR
+                                                            else -> HapticType.CLICK
+                                                        }
+                                                        PlatformUtils.performHapticFeedback(
+                                                            hapticType
+                                                        )
+                                                        rollHistory =
+                                                            (listOf(res) + rollHistory).take(
+                                                                maxOf(
+                                                                    1,
+                                                                    historyLimit
+                                                                )
+                                                            )
+                                                    },
+                                                    onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                    hazeState = hazeState,
+                                                    popupHazeState = overlayHazeState,
+                                                    forceBlurEnabled = effectiveBlurFullscreen,
+                                                    blurPopups = effectiveBlurPopups,
+                                                    settingsViewModel = settingsViewModel,
+                                                    spellbookManager = spellbookManager,
+                                                    magicItemManager = safeMagicItemManager
+                                                )
+                                            }
                                         }
                                     }
 
-                                    CharacterWindow(
-                                        character = character,
-                                        onNavigateBack = {
-                                            characterRepository.flush()
-                                            navController.popBackStack()
-                                        },
-                                        onOpenDrawer = openDrawerAction,
-                                        onDeleteCharacter = { charToDelete ->
-                                            deleteCharacter(charToDelete.uuid)
-                                            characters.removeAll { it.uuid == charToDelete.uuid }
-                                            if (lastCharacterUuid == charToDelete.uuid) {
-                                                lastCharacterUuid = null
-                                                onCharacterUuidChange(null)
+                                    val mainContent: @Composable () -> Unit = {
+                                        PredictiveBackBox(
+                                            enabled = canPop && !drawerState.isOpen,
+                                            onBack = { navController.popBackStack() },
+                                            modifier = Modifier.fillMaxSize()
+                                        ) { _ ->
+                                            Surface(
+                                                modifier = Modifier.fillMaxSize(),
+                                                color = Color.Transparent,
+                                            ) {
+                                                navHostContent()
                                             }
-                                            navController.popBackStack()
-                                        },
-                                        onSaveChanges = { updatedCharacter ->
-                                            updateCharacter(updatedCharacter)
-                                            if (character?.uuid == updatedCharacter.uuid) {
-                                                character = updatedCharacter
-                                            }
-                                            val index = characters.indexOfFirst { it.uuid == updatedCharacter.uuid }
-                                            if (index != -1) {
-                                                val newSummary = updatedCharacter.toSummary(characters[index].folderUuid)
-                                                if (characters[index] != newSummary) {
-                                                    characters[index] = newSummary
+                                        }
+                                    }
+
+                                    if (useRail) {
+                                        DesktopNavigationRail(
+                                            currentRoute = currentRoute,
+                                            onNavigate = { route ->
+                                                if (currentRoute != route) {
+                                                    if (route == "menu") NavigationPathManager.clear()
+                                                    navController.navigate(route) {
+                                                        if (route == "menu") popUpTo("menu") {
+                                                            inclusive = true
+                                                        }
+                                                    }
                                                 }
-                                                if (updatedCharacter.uuid == lastCharacterUuid) {
-                                                    onSeedColorChange(updatedCharacter.themeSeedColorArgb)
+                                            },
+                                            lastCharacterUuid = lastCharacterUuid,
+                                            characters = characters,
+                                            onRegisterTogglePin = { toggle ->
+                                                toggleRailPin = toggle
+                                            }
+                                        ) { paddingValues ->
+                                            Box(
+                                                modifier = Modifier.fillMaxSize()
+                                                    .padding(paddingValues)
+                                            ) {
+                                                mainContent()
+                                            }
+                                        }
+                                    } else {
+                                        ModalNavigationDrawer(
+                                            drawerState = drawerState,
+                                            gesturesEnabled = true,
+                                            drawerContent = {
+                                                ModalDrawerSheet {
+                                                    val uriHandler = LocalUriHandler.current
+                                                    val colorScheme = MaterialTheme.colorScheme
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxHeight()
+                                                            .padding(vertical = 12.dp),
+                                                        verticalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .verticalScroll(rememberScrollState())
+                                                        ) {
+                                                            Spacer(Modifier.height(4.dp))
+                                                            NavigationDrawerItem(
+                                                                label = { Text("Главный экран") },
+                                                                selected = currentRoute == "menu",
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        drawerState.close()
+                                                                        if (currentRoute != "menu") {
+                                                                            NavigationPathManager.clear()
+                                                                            navController.navigate("menu") {
+                                                                                popUpTo("menu") {
+                                                                                    inclusive = true
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                },
+                                                                icon = {
+                                                                    Icon(
+                                                                        Icons.Default.Person,
+                                                                        null
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.padding(
+                                                                    NavigationDrawerItemDefaults.ItemPadding
+                                                                )
+                                                            )
+
+                                                            if (lastCharacterUuid != null) {
+                                                                NavigationDrawerItem(
+                                                                    label = { Text("Последний персонаж") },
+                                                                    selected = false,
+                                                                    onClick = {
+                                                                        scope.launch {
+                                                                            drawerState.close()
+                                                                            val lastChar =
+                                                                                characters.find { it.uuid == lastCharacterUuid }
+                                                                            if (lastChar != null) {
+                                                                                navController.navigate(
+                                                                                    "edit/${lastChar.uuid}"
+                                                                                )
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    icon = {
+                                                                        Icon(
+                                                                            Icons.Default.History,
+                                                                            null
+                                                                        )
+                                                                    },
+                                                                    modifier = Modifier.padding(
+                                                                        NavigationDrawerItemDefaults.ItemPadding
+                                                                    )
+                                                                )
+                                                            }
+
+                                                            NavigationDrawerItem(
+                                                                label = { Text("Настройки") },
+                                                                selected = currentRoute == "settings",
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        drawerState.close()
+                                                                        if (currentRoute != "settings") {
+                                                                            NavigationPathManager.clear()
+                                                                            navController.navigate("settings")
+                                                                        }
+                                                                    }
+                                                                },
+                                                                icon = {
+                                                                    Icon(
+                                                                        Icons.Default.Settings,
+                                                                        null
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.padding(
+                                                                    NavigationDrawerItemDefaults.ItemPadding
+                                                                )
+                                                            )
+
+                                                            HorizontalDivider(
+                                                                modifier = Modifier.padding(
+                                                                    vertical = 8.dp,
+                                                                    horizontal = 28.dp
+                                                                )
+                                                            )
+
+                                                            NavigationDrawerItem(
+                                                                label = { Text("Справочник формул") },
+                                                                selected = currentRoute == "formula_info",
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        drawerState.close()
+                                                                        if (currentRoute != "formula_info") {
+                                                                            navController.navigate("formula_info")
+                                                                        }
+                                                                    }
+                                                                },
+                                                                icon = {
+                                                                    Icon(
+                                                                        Icons.Default.Functions,
+                                                                        null
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.padding(
+                                                                    NavigationDrawerItemDefaults.ItemPadding
+                                                                )
+                                                            )
+
+                                                            NavigationDrawerItem(
+                                                                label = { Text("Глоссарий") },
+                                                                selected = currentRoute == "glossary",
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        drawerState.close()
+                                                                        NavigationPathManager.clear()
+                                                                        navController.navigate("glossary") {
+                                                                            popUpTo("glossary") {
+                                                                                inclusive = true
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                },
+                                                                icon = {
+                                                                    Icon(
+                                                                        Icons.Default.HistoryEdu,
+                                                                        null
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.padding(
+                                                                    NavigationDrawerItemDefaults.ItemPadding
+                                                                )
+                                                            )
+
+                                                            NavigationDrawerItem(
+                                                                label = { Text("Модули") },
+                                                                selected = currentRoute == "modules",
+                                                                onClick = {
+                                                                    scope.launch {
+                                                                        drawerState.close()
+                                                                        NavigationPathManager.clear()
+                                                                        navController.navigate("modules") {
+                                                                            popUpTo("modules") {
+                                                                                inclusive = true
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                },
+                                                                icon = {
+                                                                    Icon(
+                                                                        Icons.Default.Extension,
+                                                                        null
+                                                                    )
+                                                                },
+                                                                modifier = Modifier.padding(
+                                                                    NavigationDrawerItemDefaults.ItemPadding
+                                                                )
+                                                            )
+                                                        }
+
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(vertical = 12.dp),
+                                                            horizontalArrangement = Arrangement.Center,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Row(
+                                                                horizontalArrangement = Arrangement.spacedBy(
+                                                                    24.dp
+                                                                ),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Image(
+                                                                    painter = painterResource(Res.drawable.ic_github),
+                                                                    contentDescription = "GitHub",
+                                                                    colorFilter = ColorFilter.tint(
+                                                                        colorScheme.primary
+                                                                    ),
+                                                                    modifier = Modifier
+                                                                        .size(28.dp)
+                                                                        .clickable {
+                                                                            uriHandler.openUri(
+                                                                                "https://github.com/QuiXinI/CharacterNexus"
+                                                                            )
+                                                                        }
+                                                                )
+                                                                Image(
+                                                                    painter = painterResource(Res.drawable.ic_reddit),
+                                                                    contentDescription = "Reddit",
+                                                                    colorFilter = ColorFilter.tint(
+                                                                        colorScheme.primary
+                                                                    ),
+                                                                    modifier = Modifier
+                                                                        .size(28.dp)
+                                                                        .clickable {
+                                                                            uriHandler.openUri(
+                                                                                "https://www.reddit.com/r/CharacterNexus/"
+                                                                            )
+                                                                        }
+                                                                )
+                                                                Image(
+                                                                    painter = painterResource(Res.drawable.ic_telegram),
+                                                                    contentDescription = "Telegram",
+                                                                    colorFilter = ColorFilter.tint(
+                                                                        colorScheme.primary
+                                                                    ),
+                                                                    modifier = Modifier
+                                                                        .size(28.dp)
+                                                                        .clickable {
+                                                                            uriHandler.openUri(
+                                                                                "https://t.me/CharacterNexus"
+                                                                            )
+                                                                        }
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
-                                        },
-                                        onRoll = { res ->
+                                        ) {
+                                            mainContent()
+                                        }
+                                    }
+                                }
+
+                                val density = LocalDensity.current
+                                val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
+                                val isOnCharacterScreen = currentRoute?.startsWith("edit/") == true
+
+                                if (!isKeyboardVisible && diceFabEnabled && isOnCharacterScreen && !isFullscreenDialogOpen) {
+                                    DiceRollerFab(
+                                        onRoll = { pool: Map<Int, Int> ->
+                                            val res = DiceRoller.rollPool(pool)
                                             val hapticType = when {
                                                 res.isCriticalSuccess -> HapticType.SUCCESS
                                                 res.isCriticalFailure -> HapticType.ERROR
                                                 else -> HapticType.CLICK
                                             }
                                             PlatformUtils.performHapticFeedback(hapticType)
-                                            rollHistory = (listOf(res) + rollHistory).take(maxOf(1, historyLimit))
+                                            rollHistory = (listOf(res) + rollHistory).take(
+                                                maxOf(
+                                                    1,
+                                                    historyLimit
+                                                )
+                                            )
                                         },
-                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                        hazeState = hazeState,
-                                        popupHazeState = overlayHazeState,
-                                        forceBlurEnabled = effectiveBlurFullscreen,
-                                        blurPopups = effectiveBlurPopups,
-                                        settingsViewModel = settingsViewModel,
-                                        spellbookManager = spellbookManager,
-                                        magicItemManager = safeMagicItemManager
+                                        hazeState = overlayHazeState,
+                                        topHazeState = topOverlayHazeState,
+                                        modifier = Modifier.align(Alignment.BottomEnd),
+                                        isOled = isOled,
+                                        alpha = diceFabAlpha,
+                                        forceBlurEnabled = masterBlurEnabled && diceFabBlurEnabled,
+                                        initialOffsetX = diceFabOffsetX * density.density,
+                                        initialOffsetY = diceFabOffsetY * density.density,
+                                        onPositionChange = { x, y ->
+                                            settingsViewModel.updateDiceFabPosition(
+                                                x / density.density,
+                                                y / density.density
+                                            )
+                                        },
+                                        settingsViewModel = settingsViewModel
                                     )
                                 }
-                            }
-                        }
 
-                        val mainContent: @Composable () -> Unit = {
-                            PredictiveBackBox(
-                                enabled = canPop && !drawerState.isOpen,
-                                onBack = { navController.popBackStack() },
-                                modifier = Modifier.fillMaxSize()
-                            ) { _ ->
-                                Surface(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = Color.Transparent,
+                                if (rollHistory.isNotEmpty() && isOnCharacterScreen && !isKeyboardVisible && !isFullscreenDialogOpen) {
+                                    DiceRollOverlay(
+                                        history = rollHistory,
+                                        onClose = { rollHistory = emptyList() },
+                                        themeMode = themeMode,
+                                        forceBlurEnabled = effectiveBlurRolls,
+                                        hazeState = topOverlayHazeState,
+                                        alpha = if (effectiveBlurRolls) 0f else rollAlpha,
+                                        isPassThrough = rollPassThrough,
+                                        position = rollPosition,
+                                        closeButtonPosition = rollCloseButtonPos,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .navigationBarsPadding(),
+                                        settingsViewModel = settingsViewModel
+                                    )
+                                }
+
+                                val isPotato = LocalPotatoMode.current
+                                val effectiveForceBlur = effectiveBlurPopups && !isPotato
+                                val effectiveHazeState = if (isPotato) null else topOverlayHazeState
+                                val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
+                                val diceRollHazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
+
+                                BoxWithConstraints(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(16.dp)
+                                        .zIndex(999f)
                                 ) {
-                                    navHostContent()
-                                }
-                            }
-                        }
+                                    val badgeMaxWidth = maxWidth * 0.25f
+                                    val badgeMaxHeight = maxHeight * 0.05f
 
-                        if (useRail) {
-                            DesktopNavigationRail(
-                                currentRoute = currentRoute,
-                                onNavigate = { route ->
-                                    if (currentRoute != route) {
-                                        if (route == "menu") NavigationPathManager.clear()
-                                        navController.navigate(route) {
-                                            if (route == "menu") popUpTo("menu") { inclusive = true }
-                                        }
-                                    }
-                                },
-                                lastCharacterUuid = lastCharacterUuid,
-                                characters = characters,
-                                onRegisterTogglePin = { toggle -> toggleRailPin = toggle }
-                            ) { paddingValues ->
-                                Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                                    mainContent()
-                                }
-                            }
-                        } else {
-                            ModalNavigationDrawer(
-                                drawerState = drawerState,
-                                gesturesEnabled = true,
-                                drawerContent = {
-                                    ModalDrawerSheet {
-                                        val uriHandler = LocalUriHandler.current
-                                        val colorScheme = MaterialTheme.colorScheme
-                                        Column(
+                                    AnimatedVisibility(
+                                        visible = potatoNotificationMessage != null,
+                                        enter = fadeIn() + slideInVertically { -it },
+                                        exit = fadeOut() + slideOutVertically { -it }
+                                    ) {
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxHeight()
-                                                .padding(vertical = 12.dp),
-                                            verticalArrangement = Arrangement.SpaceBetween
+                                                .widthIn(min = 160.dp, max = badgeMaxWidth)
+                                                .heightIn(min = 40.dp, max = badgeMaxHeight)
+                                                .outerShadow(
+                                                    shape = RoundedCornerShape(24.dp),
+                                                    color = Color.Black.copy(alpha = if (isOled) 0.6f else 0.25f),
+                                                    blur = 10.dp,
+                                                    offsetY = 4.dp
+                                                )
+                                                .clip(RoundedCornerShape(24.dp))
+                                                .run {
+                                                    if (isPotato) {
+                                                        this.background(colorScheme.surface)
+                                                            .border(1.dp, Color.White.copy(alpha = if (isOled) 0.3f else 0.1f), RoundedCornerShape(24.dp))
+                                                    } else if (effectiveForceBlur && effectiveHazeState != null && !isOled) {
+                                                        this.hazeEffect(state = effectiveHazeState, style = diceRollHazeStyle)
+                                                            .background(colorScheme.surface.copy(alpha = 0.2f))
+                                                    } else {
+                                                        this.background(
+                                                            color = when {
+                                                                isOled -> Color.Black
+                                                                else -> colorScheme.surface.copy(alpha = 0.9f)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                                .pointerInput(Unit) { detectTapGestures { } },
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .verticalScroll(rememberScrollState())
-                                            ) {
-                                                Spacer(Modifier.height(4.dp))
-                                                NavigationDrawerItem(
-                                                    label = { Text("Главный экран") },
-                                                    selected = currentRoute == "menu",
-                                                    onClick = {
-                                                        scope.launch {
-                                                            drawerState.close()
-                                                            if (currentRoute != "menu") {
-                                                                NavigationPathManager.clear()
-                                                                navController.navigate("menu") {
-                                                                    popUpTo("menu") { inclusive = true }
-                                                                }
-                                                            }
-                                                        }
-                                                    },
-                                                    icon = { Icon(Icons.Default.Person, null) },
-                                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                )
-
-                                                if (lastCharacterUuid != null) {
-                                                    NavigationDrawerItem(
-                                                        label = { Text("Последний персонаж") },
-                                                        selected = false,
-                                                        onClick = {
-                                                            scope.launch {
-                                                                drawerState.close()
-                                                                val lastChar = characters.find { it.uuid == lastCharacterUuid }
-                                                                if (lastChar != null) {
-                                                                    navController.navigate("edit/${lastChar.uuid}")
-                                                                }
-                                                            }
-                                                        },
-                                                        icon = { Icon(Icons.Default.History, null) },
-                                                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                    )
-                                                }
-
-                                                NavigationDrawerItem(
-                                                    label = { Text("Настройки") },
-                                                    selected = currentRoute == "settings",
-                                                    onClick = {
-                                                        scope.launch {
-                                                            drawerState.close()
-                                                            if (currentRoute != "settings") {
-                                                                NavigationPathManager.clear()
-                                                                navController.navigate("settings")
-                                                            }
-                                                        }
-                                                    },
-                                                    icon = { Icon(Icons.Default.Settings, null) },
-                                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                )
-
-                                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 28.dp))
-
-                                                NavigationDrawerItem(
-                                                    label = { Text("Справочник формул") },
-                                                    selected = currentRoute == "formula_info",
-                                                    onClick = {
-                                                        scope.launch {
-                                                            drawerState.close()
-                                                            if (currentRoute != "formula_info") {
-                                                                navController.navigate("formula_info")
-                                                            }
-                                                        }
-                                                    },
-                                                    icon = { Icon(Icons.Default.Functions, null) },
-                                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                )
-
-                                                NavigationDrawerItem(
-                                                    label = { Text("Глоссарий") },
-                                                    selected = currentRoute == "glossary",
-                                                    onClick = {
-                                                        scope.launch {
-                                                            drawerState.close()
-                                                            NavigationPathManager.clear()
-                                                            navController.navigate("glossary") {
-                                                                popUpTo("glossary") { inclusive = true }
-                                                            }
-                                                        }
-                                                    },
-                                                    icon = { Icon(Icons.Default.HistoryEdu, null) },
-                                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                )
-
-                                                NavigationDrawerItem(
-                                                    label = { Text("Модули") },
-                                                    selected = currentRoute == "modules",
-                                                    onClick = {
-                                                        scope.launch {
-                                                            drawerState.close()
-                                                            NavigationPathManager.clear()
-                                                            navController.navigate("modules") {
-                                                                popUpTo("modules") { inclusive = true }
-                                                            }
-                                                        }
-                                                    },
-                                                    icon = { Icon(Icons.Default.Extension, null) },
-                                                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                                                )
-                                            }
-
                                             Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 12.dp),
-                                                horizontalArrangement = Arrangement.Center,
-                                                verticalAlignment = Alignment.CenterVertically
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Image(
-                                                        painter = painterResource(Res.drawable.ic_github),
-                                                        contentDescription = "GitHub",
-                                                        colorFilter = ColorFilter.tint(colorScheme.primary),
-                                                        modifier = Modifier
-                                                            .size(28.dp)
-                                                            .clickable { uriHandler.openUri("https://github.com/QuiXinI/CharacterNexus") }
-                                                    )
-                                                    Image(
-                                                        painter = painterResource(Res.drawable.ic_reddit),
-                                                        contentDescription = "Reddit",
-                                                        colorFilter = ColorFilter.tint(colorScheme.primary),
-                                                        modifier = Modifier
-                                                            .size(28.dp)
-                                                            .clickable { uriHandler.openUri("https://www.reddit.com/r/CharacterNexus/") }
-                                                    )
-                                                    Image(
-                                                        painter = painterResource(Res.drawable.ic_telegram),
-                                                        contentDescription = "Telegram",
-                                                        colorFilter = ColorFilter.tint(colorScheme.primary),
-                                                        modifier = Modifier
-                                                            .size(28.dp)
-                                                            .clickable { uriHandler.openUri("https://t.me/CharacterNexus") }
-                                                    )
-                                                }
+                                                Icon(
+                                                    imageVector = Icons.Default.Bolt,
+                                                    contentDescription = null,
+                                                    tint = colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = potatoNotificationMessage ?: "",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
                                     }
                                 }
-                            ) {
-                                mainContent()
                             }
                         }
                     }
 
-                        val density = LocalDensity.current
-                        val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
-                        val isOnCharacterScreen = currentRoute?.startsWith("edit/") == true
-
-                        if (!isKeyboardVisible && diceFabEnabled && isOnCharacterScreen && !isFullscreenDialogOpen) {
-                            DiceRollerFab(
-                                onRoll = { pool: Map<Int, Int> ->
-                                    val res = DiceRoller.rollPool(pool)
-                                    val hapticType = when {
-                                        res.isCriticalSuccess -> HapticType.SUCCESS
-                                        res.isCriticalFailure -> HapticType.ERROR
-                                        else -> HapticType.CLICK
-                                    }
-                                    PlatformUtils.performHapticFeedback(hapticType)
-                                    rollHistory = (listOf(res) + rollHistory).take(maxOf(1, historyLimit))
-                                },
-                                hazeState = overlayHazeState,
-                                topHazeState = topOverlayHazeState,
-                                modifier = Modifier.align(Alignment.BottomEnd),
-                                isOled = isOled,
-                                alpha = diceFabAlpha,
-                                forceBlurEnabled = masterBlurEnabled && diceFabBlurEnabled,
-                                initialOffsetX = diceFabOffsetX * density.density,
-                                initialOffsetY = diceFabOffsetY * density.density,
-                                onPositionChange = { x, y ->
-                                    settingsViewModel.updateDiceFabPosition(
-                                        x / density.density,
-                                        y / density.density
-                                    )
-                                },
-                                settingsViewModel = settingsViewModel
-                            )
-                        }
-
-                        if (rollHistory.isNotEmpty() && isOnCharacterScreen && !isKeyboardVisible && !isFullscreenDialogOpen) {
-                            DiceRollOverlay(
-                                history = rollHistory,
-                                onClose = { rollHistory = emptyList() },
-                                themeMode = themeMode,
-                                forceBlurEnabled = effectiveBlurRolls,
-                                hazeState = topOverlayHazeState,
-                                alpha = if (effectiveBlurRolls) 0f else rollAlpha,
-                                isPassThrough = rollPassThrough,
-                                position = rollPosition,
-                                closeButtonPosition = rollCloseButtonPos,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .navigationBarsPadding(),
-                                settingsViewModel = settingsViewModel
-                            )
-                        }
+                    val powerSavingDebugOverlayEnabled by settingsViewModel.powerSavingDebugOverlayEnabled.collectAsState()
+                    if (powerSavingDebugOverlayEnabled) {
+                        PowerSavingDebugOverlay()
                     }
                 }
             }
         }
     }
-}
 }

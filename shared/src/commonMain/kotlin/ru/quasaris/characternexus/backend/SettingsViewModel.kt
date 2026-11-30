@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.*
+import ru.quasaris.characternexus.util.PlatformUtils
+import ru.quasaris.characternexus.util.PowerSavingController
+import ru.quasaris.characternexus.util.PowerSavingDebug
+import ru.quasaris.characternexus.util.PowerSavingHost
 import kotlin.math.roundToInt
 
 class SettingsViewModel(
@@ -42,6 +46,36 @@ class SettingsViewModel(
     private val _potatoModeEnabled = MutableStateFlow(settingsManager.settings.potatoModeEnabled)
     val potatoModeEnabled = _potatoModeEnabled.asStateFlow()
 
+    private val _potatoBlurRolls = MutableStateFlow(settingsManager.settings.potatoBlurRolls)
+    val potatoBlurRolls = _potatoBlurRolls.asStateFlow()
+
+    private val _potatoBlurDiceFab = MutableStateFlow(settingsManager.settings.potatoBlurDiceFab)
+    val potatoBlurDiceFab = _potatoBlurDiceFab.asStateFlow()
+
+    private val _potatoBlurFullscreen = MutableStateFlow(settingsManager.settings.potatoBlurFullscreen)
+    val potatoBlurFullscreen = _potatoBlurFullscreen.asStateFlow()
+
+    private val _potatoBlurPopups = MutableStateFlow(settingsManager.settings.potatoBlurPopups)
+    val potatoBlurPopups = _potatoBlurPopups.asStateFlow()
+
+    private val _potatoBlurCards = MutableStateFlow(settingsManager.settings.potatoBlurCards)
+    val potatoBlurCards = _potatoBlurCards.asStateFlow()
+
+    private val _potatoBlurDynamicFields = MutableStateFlow(settingsManager.settings.potatoBlurDynamicFields)
+    val potatoBlurDynamicFields = _potatoBlurDynamicFields.asStateFlow()
+
+    private val _potatoDisableShadows = MutableStateFlow(settingsManager.settings.potatoDisableShadows)
+    val potatoDisableShadows = _potatoDisableShadows.asStateFlow()
+
+    private val _potatoDisableAnimations = MutableStateFlow(settingsManager.settings.potatoDisableAnimations)
+    val potatoDisableAnimations = _potatoDisableAnimations.asStateFlow()
+
+    private val _potatoDisableGradients = MutableStateFlow(settingsManager.settings.potatoDisableGradients)
+    val potatoDisableGradients = _potatoDisableGradients.asStateFlow()
+
+    private val _respectPowerSavingMode = MutableStateFlow(settingsManager.settings.respectPowerSavingMode)
+    val respectPowerSavingMode = _respectPowerSavingMode.asStateFlow()
+
     private val _rollInterfaceAlpha = MutableStateFlow(settingsManager.settings.rollInterfaceAlpha)
     val rollInterfaceAlpha = _rollInterfaceAlpha.asStateFlow()
 
@@ -56,6 +90,9 @@ class SettingsViewModel(
 
     private val _debugInfoEnabled = MutableStateFlow(settingsManager.settings.debugInfoEnabled)
     val debugInfoEnabled = _debugInfoEnabled.asStateFlow()
+
+    private val _powerSavingDebugOverlayEnabled = MutableStateFlow(settingsManager.settings.powerSavingDebugOverlayEnabled)
+    val powerSavingDebugOverlayEnabled = _powerSavingDebugOverlayEnabled.asStateFlow()
 
     private val _deletionWarningEnabled = MutableStateFlow(settingsManager.settings.deletionWarningEnabled)
     val deletionWarningEnabled = _deletionWarningEnabled.asStateFlow()
@@ -303,7 +340,49 @@ class SettingsViewModel(
         settingsManager.save()
     }
 
-    fun updatePotatoModeEnabled(enabled: Boolean) {
+    private val _potatoNotificationMessage = MutableStateFlow<String?>(null)
+    val potatoNotificationMessage = _potatoNotificationMessage.asStateFlow()
+
+    fun showPotatoNotification(enabled: Boolean) {
+        _potatoNotificationMessage.value = if (enabled) "Картофельный режим включен (энергосбережение)" else "Картофельный режим выключен"
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(3000L)
+            if (_potatoNotificationMessage.value?.contains(if (enabled) "включен" else "выключен") == true) {
+                _potatoNotificationMessage.value = null
+            }
+        }
+    }
+
+    private val powerSavingHost = object : PowerSavingHost {
+        override val respectPowerSaving: Boolean get() = _respectPowerSavingMode.value
+        override val potatoEnabled: Boolean get() = _potatoModeEnabled.value
+        override var autoPotatoActive: Boolean
+            get() = settingsManager.autoPotatoByPowerSaving
+            set(value) { settingsManager.autoPotatoByPowerSaving = value }
+
+        override fun setPotatoFromPowerSaving(enabled: Boolean) {
+            PowerSavingDebug.log("APPLY potato=$enabled (from power saving)")
+            applyPotatoMode(enabled)
+            settingsManager.autoPotatoByPowerSaving = enabled
+            showPotatoNotification(enabled)
+        }
+    }
+
+    private val powerSavingController = PowerSavingController(viewModelScope, powerSavingHost)
+
+    /** Сырое состояние энергосбережения системы (для debug-инфо, опционально). */
+    val systemPowerSaving = powerSavingController.systemPowerSaving
+
+    init {
+        powerSavingController.start()
+    }
+
+    override fun onCleared() {
+        powerSavingController.stop()
+        super.onCleared()
+    }
+
+    private fun applyPotatoMode(enabled: Boolean) {
         _potatoModeEnabled.value = enabled
         settingsManager.potatoModeEnabled = enabled
         _masterBlurEnabled.value = settingsManager.masterBlurEnabled
@@ -313,6 +392,54 @@ class SettingsViewModel(
         _blurCards.value = settingsManager.settings.blurCards
         _blurDynamicFields.value = settingsManager.settings.blurDynamicFields
         _diceFabBlurEnabled.value = settingsManager.settings.diceFabBlurEnabled
+    }
+
+    /** Ручное переключение пользователем: сбрасывает признак «включено энергосбережением». */
+    fun updatePotatoModeEnabled(enabled: Boolean) {
+        applyPotatoMode(enabled)
+        settingsManager.autoPotatoByPowerSaving = false
+    }
+
+    fun updatePotatoBlurRolls(enabled: Boolean) {
+        _potatoBlurRolls.value = enabled
+        settingsManager.potatoBlurRolls = enabled
+    }
+    fun updatePotatoBlurDiceFab(enabled: Boolean) {
+        _potatoBlurDiceFab.value = enabled
+        settingsManager.potatoBlurDiceFab = enabled
+    }
+    fun updatePotatoBlurFullscreen(enabled: Boolean) {
+        _potatoBlurFullscreen.value = enabled
+        settingsManager.potatoBlurFullscreen = enabled
+    }
+    fun updatePotatoBlurPopups(enabled: Boolean) {
+        _potatoBlurPopups.value = enabled
+        settingsManager.potatoBlurPopups = enabled
+    }
+    fun updatePotatoBlurCards(enabled: Boolean) {
+        _potatoBlurCards.value = enabled
+        settingsManager.potatoBlurCards = enabled
+    }
+    fun updatePotatoBlurDynamicFields(enabled: Boolean) {
+        _potatoBlurDynamicFields.value = enabled
+        settingsManager.potatoBlurDynamicFields = enabled
+    }
+    fun updatePotatoDisableShadows(enabled: Boolean) {
+        _potatoDisableShadows.value = enabled
+        settingsManager.potatoDisableShadows = enabled
+    }
+    fun updatePotatoDisableAnimations(enabled: Boolean) {
+        _potatoDisableAnimations.value = enabled
+        settingsManager.potatoDisableAnimations = enabled
+    }
+    fun updatePotatoDisableGradients(enabled: Boolean) {
+        _potatoDisableGradients.value = enabled
+        settingsManager.potatoDisableGradients = enabled
+    }
+    fun updateRespectPowerSavingMode(enabled: Boolean) {
+        _respectPowerSavingMode.value = enabled
+        settingsManager.respectPowerSavingMode = enabled
+        powerSavingController.refresh()
     }
 
     fun updateRollInterfaceAlpha(alpha: Float) {
@@ -342,6 +469,12 @@ class SettingsViewModel(
     fun updateDebugInfoEnabled(enabled: Boolean) {
         _debugInfoEnabled.value = enabled
         settingsManager.settings.debugInfoEnabled = enabled
+        settingsManager.save()
+    }
+
+    fun updatePowerSavingDebugOverlayEnabled(enabled: Boolean) {
+        _powerSavingDebugOverlayEnabled.value = enabled
+        settingsManager.settings.powerSavingDebugOverlayEnabled = enabled
         settingsManager.save()
     }
 
@@ -690,6 +823,7 @@ class SettingsViewModel(
         _customBlurRadius.value = s.customBlurRadius
         _masterBlurEnabled.value = s.masterBlurEnabled
         _potatoModeEnabled.value = s.potatoModeEnabled
+        _respectPowerSavingMode.value = s.respectPowerSavingMode
         _rollInterfaceAlpha.value = s.rollInterfaceAlpha
         _rollPassThrough.value = s.rollPassThrough
         _rollPosition.value = DiceRollPosition.valueOf(s.rollPosition)

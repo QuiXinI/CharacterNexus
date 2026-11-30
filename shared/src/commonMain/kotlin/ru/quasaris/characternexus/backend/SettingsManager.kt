@@ -55,6 +55,17 @@ data class AppSettings(
     var rollInterfaceAlpha: Float = 1.0f,
     var masterBlurEnabled: Boolean = !PlatformUtils.isLowEndDevice,
     var potatoModeEnabled: Boolean = PlatformUtils.isLowEndDevice,
+    var potatoBlurRolls: Boolean = true,
+    var potatoBlurDiceFab: Boolean = true,
+    var potatoBlurFullscreen: Boolean = true,
+    var potatoBlurPopups: Boolean = true,
+    var potatoBlurCards: Boolean = true,
+    var potatoBlurDynamicFields: Boolean = true,
+    var potatoDisableShadows: Boolean = true,
+    var potatoDisableAnimations: Boolean = true,
+    var potatoDisableGradients: Boolean = true,
+    var respectPowerSavingMode: Boolean = false,
+    var autoPotatoByPowerSaving: Boolean = false,
     var previousMasterBlurEnabled: Boolean = !PlatformUtils.isLowEndDevice,
     var previousBlurRolls: Boolean = true,
     var previousBlurFullscreen: Boolean = true,
@@ -71,6 +82,7 @@ data class AppSettings(
     var rollPosition: String = DiceRollPosition.BOTTOM_LEFT.name,
     var rollCloseButtonPosition: String = DiceRollPosition.TOP_RIGHT.name,
     var debugInfoEnabled: Boolean = false,
+    var powerSavingDebugOverlayEnabled: Boolean = false,
     var deletionWarningEnabled: Boolean = true,
     var fullscreenEditingOnly: Boolean = false,
     var topMarginStep: Int = 2,
@@ -228,10 +240,22 @@ class SettingsManager {
     var blurRolls: Boolean get() = settings.blurRolls; set(value) { settings.blurRolls = value; save() }
     var blurFullscreen: Boolean get() = settings.blurFullscreen; set(value) { settings.blurFullscreen = value; save() }
     var blurPopups: Boolean get() = settings.blurPopups; set(value) { settings.blurPopups = value; save() }
+    var potatoBlurRolls: Boolean get() = settings.potatoBlurRolls; set(value) { settings.potatoBlurRolls = value; save() }
+    var potatoBlurDiceFab: Boolean get() = settings.potatoBlurDiceFab; set(value) { settings.potatoBlurDiceFab = value; save() }
+    var potatoBlurFullscreen: Boolean get() = settings.potatoBlurFullscreen; set(value) { settings.potatoBlurFullscreen = value; save() }
+    var potatoBlurPopups: Boolean get() = settings.potatoBlurPopups; set(value) { settings.potatoBlurPopups = value; save() }
+    var potatoBlurCards: Boolean get() = settings.potatoBlurCards; set(value) { settings.potatoBlurCards = value; save() }
+    var potatoBlurDynamicFields: Boolean get() = settings.potatoBlurDynamicFields; set(value) { settings.potatoBlurDynamicFields = value; save() }
+    var potatoDisableShadows: Boolean get() = settings.potatoDisableShadows; set(value) { settings.potatoDisableShadows = value; save() }
+    var potatoDisableAnimations: Boolean get() = settings.potatoDisableAnimations; set(value) { settings.potatoDisableAnimations = value; save() }
+    var potatoDisableGradients: Boolean get() = settings.potatoDisableGradients; set(value) { settings.potatoDisableGradients = value; save() }
+    var respectPowerSavingMode: Boolean get() = settings.respectPowerSavingMode; set(value) { settings.respectPowerSavingMode = value; save() }
+    var autoPotatoByPowerSaving: Boolean get() = settings.autoPotatoByPowerSaving; set(value) { settings.autoPotatoByPowerSaving = value; save() }
     var rollPassThrough: Boolean get() = settings.rollPassThrough; set(value) { settings.rollPassThrough = value; save() }
     var rollPosition: String get() = settings.rollPosition; set(value) { settings.rollPosition = value; save() }
     var rollCloseButtonPosition: String get() = settings.rollCloseButtonPosition; set(value) { settings.rollCloseButtonPosition = value; save() }
     var debugInfoEnabled: Boolean get() = settings.debugInfoEnabled; set(value) { settings.debugInfoEnabled = value; save() }
+    var powerSavingDebugOverlayEnabled: Boolean get() = settings.powerSavingDebugOverlayEnabled; set(value) { settings.powerSavingDebugOverlayEnabled = value; save() }
     var deletionWarningEnabled: Boolean get() = settings.deletionWarningEnabled; set(value) { settings.deletionWarningEnabled = value; save() }
     var scaleFactor: Float get() = settings.scaleFactor; set(value) { settings.scaleFactor = value; save() }
     var advantageLogic: AdvantageLogic get() = settings.advantageLogic; set(value) { settings.advantageLogic = value; save() }

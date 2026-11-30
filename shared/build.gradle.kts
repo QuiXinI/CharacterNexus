@@ -175,6 +175,8 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.mpfilepicker)
+            implementation("net.java.dev.jna:jna:5.14.0")
+            implementation("net.java.dev.jna:jna-platform:5.14.0")
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

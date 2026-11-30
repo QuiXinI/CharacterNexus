@@ -156,6 +156,30 @@ fun AdvancedSettingsContent(
                     }
 
                     if (debugInfoEnabled) {
+                        val powerSavingDebugOverlayEnabled by settingsViewModel.powerSavingDebugOverlayEnabled.collectAsState()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Оверлей отладки энергосбережения",
+                                    fontSize = 16.sp,
+                                    color = colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Показывать экранный оверлей состояния энергосбережения",
+                                    fontSize = 12.sp,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = powerSavingDebugOverlayEnabled,
+                                onCheckedChange = { settingsViewModel.updatePowerSavingDebugOverlayEnabled(it) }
+                            )
+                        }
+
                         Button(
                             onClick = {
                                 ru.quasaris.characternexus.util.Logger.i("AdvancedSettingsWindow", "View Logs button clicked")

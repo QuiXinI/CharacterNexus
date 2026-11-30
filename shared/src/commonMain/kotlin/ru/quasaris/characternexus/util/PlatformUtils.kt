@@ -23,6 +23,8 @@ expect object PlatformUtils {
     fun getClipboardContent(): ClipboardContent?
 }
 
+expect fun isSystemPowerSavingModeEnabled(): Boolean
+
 expect object ImageProcessor {
     fun generateThumbnail(sourcePath: Path, targetPath: Path)
     fun saveCompressedImage(bytes: ByteArray, targetPath: Path, width: Int? = null, height: Int? = null)

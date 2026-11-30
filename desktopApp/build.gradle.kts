@@ -41,6 +41,8 @@ dependencies {
     implementation(libs.compose.uiToolingPreview)
     implementation(libs.androidx.lifecycle.viewmodelCompose)
     implementation(libs.compose.material3)
+    implementation("net.java.dev.jna:jna:5.14.0")
+    implementation("net.java.dev.jna:jna-platform:5.14.0")
 }
 
 tasks.withType<KotlinCompile>().configureEach {
