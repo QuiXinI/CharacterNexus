@@ -1,0 +1,106 @@
+package ru.quasaris.characternexus.tabs.notion
+
+import androidx.compose.runtime.Composable
+import dev.chrisbanes.haze.HazeState
+import ru.quasaris.characternexus.backend.SettingsViewModel
+import ru.quasaris.characternexus.backend.calculateModifier
+import ru.quasaris.characternexus.backend.getProficiencyBonus
+import ru.quasaris.characternexus.model.AdvantageLogic
+import ru.quasaris.characternexus.model.AttackEntry
+import ru.quasaris.characternexus.model.Attribute
+import ru.quasaris.characternexus.model.DynamicContentBlock
+import ru.quasaris.characternexus.model.RollResult
+import ru.quasaris.characternexus.model.SpellSettings
+import ru.quasaris.characternexus.model.resolve
+import ru.quasaris.characternexus.tabs.attacks.AttackCardItem
+import ru.quasaris.characternexus.ui.CharacterDetailState
+
+@Composable
+internal fun AttackBlockRow(
+    block: DynamicContentBlock.Attack,
+    statsMap: Map<String, String>,
+    hazeState: HazeState?,
+    popupHazeState: HazeState?,
+    forceBlurEnabled: Boolean,
+    settingsViewModel: SettingsViewModel?,
+    state: CharacterDetailState?,
+    absoluteIndex: Int,
+    fieldId: String,
+    onRoll: (RollResult) -> Unit,
+    onDeleteRequest: (Int) -> Unit
+) {
+    val rawAttack = state?.attacks?.find { it.id == block.id }
+        ?: AttackEntry(id = block.id, name = block.name, notes = block.notes)
+    val attack = rawAttack.resolve(state?.attacks ?: emptyList())
+    val profBonus = getProficiencyBonus(statsMap["level"] ?: "1")
+    val attrMods = state?.attributeModifiers ?: Attribute.validAttributes.associateWith { calculateModifier(statsMap[it.name.lowercase()] ?: "10") }
+    AttackCardItem(
+        attack = attack,
+        proficiencyBonus = profBonus,
+        attributeModifiers = attrMods,
+        onEdit = {
+            state?.activeNoteId = fieldId
+            state?.activeResourceIndex = absoluteIndex
+            val resolvedAttack = rawAttack.resolve(state?.attacks ?: emptyList())
+            state?.activeAttackConfigId = resolvedAttack.id
+            state?.editingAttack = resolvedAttack
+            state?.isAttackConfigOpen = true
+        },
+        onDelete = { onDeleteRequest(absoluteIndex) },
+        onRoll = onRoll,
+        stats = statsMap,
+        exhaustion = state?.exhaustion ?: (statsMap["exhaustion"]?.toIntOrNull() ?: 0),
+        hazeState = hazeState,
+        popupHazeState = popupHazeState,
+        forceBlurEnabled = forceBlurEnabled,
+        settingsViewModel = settingsViewModel,
+        spellSettings = state?.spellSettings ?: SpellSettings(),
+        spellbookManager = null,
+        advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL
+    )
+}
+
+@Composable
+internal fun AttackRefBlockRow(
+    block: DynamicContentBlock.AttackRef,
+    statsMap: Map<String, String>,
+    hazeState: HazeState?,
+    popupHazeState: HazeState?,
+    forceBlurEnabled: Boolean,
+    settingsViewModel: SettingsViewModel?,
+    state: CharacterDetailState?,
+    absoluteIndex: Int,
+    fieldId: String,
+    onRoll: (RollResult) -> Unit,
+    onDeleteRequest: (Int) -> Unit
+) {
+    val rawAttack = state?.attacks?.find { it.id == block.id }
+        ?: AttackEntry(id = block.id, name = "Атака")
+    val attack = rawAttack.resolve(state?.attacks ?: emptyList())
+    val profBonus = getProficiencyBonus(statsMap["level"] ?: "1")
+    val attrMods = state?.attributeModifiers ?: Attribute.validAttributes.associateWith { calculateModifier(statsMap[it.name.lowercase()] ?: "10") }
+    AttackCardItem(
+        attack = attack,
+        proficiencyBonus = profBonus,
+        attributeModifiers = attrMods,
+        onEdit = {
+            state?.activeNoteId = fieldId
+            state?.activeResourceIndex = absoluteIndex
+            val resolvedAttack = rawAttack.resolve(state?.attacks ?: emptyList())
+            state?.activeAttackConfigId = resolvedAttack.id
+            state?.editingAttack = resolvedAttack
+            state?.isAttackConfigOpen = true
+        },
+        onDelete = { onDeleteRequest(absoluteIndex) },
+        onRoll = onRoll,
+        stats = statsMap,
+        exhaustion = state?.exhaustion ?: (statsMap["exhaustion"]?.toIntOrNull() ?: 0),
+        hazeState = hazeState,
+        popupHazeState = popupHazeState,
+        forceBlurEnabled = forceBlurEnabled,
+        settingsViewModel = settingsViewModel,
+        spellSettings = state?.spellSettings ?: SpellSettings(),
+        spellbookManager = null,
+        advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL
+    )
+}
