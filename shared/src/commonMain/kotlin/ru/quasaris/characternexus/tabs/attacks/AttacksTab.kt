@@ -182,7 +182,7 @@ fun AttacksTab(
                         }
                     }
                 } else {
-                    itemsIndexed(items, key = { index, attack -> "${attack.id}_$index" }) { index, attack ->
+                    itemsIndexed(items, key = { index, attack -> "${attack.id}_$index" }, contentType = { _, _ -> "attack_item" }) { index, attack ->
                         ReorderableItem(reorderableState, key = "${attack.id}_$index") { isDragging ->
                             val dragModifier = if (isEditMode) Modifier.draggableHandle() else Modifier
 

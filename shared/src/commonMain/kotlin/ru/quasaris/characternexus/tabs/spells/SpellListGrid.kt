@@ -61,7 +61,7 @@ fun SpellListGrid(
                 )
             }
             
-            items(grouped[levelStr] ?: emptyList(), key = { it.id }) { spell ->
+            items(grouped[levelStr] ?: emptyList(), key = { it.id }, contentType = { "spell_card" }) { spell ->
                 val isSelected = remember(spell, selectedIds) {
                     selectedIds.any { idString -> spell.matchesId(idString) }
                 }

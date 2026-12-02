@@ -509,14 +509,12 @@ fun App(
                                             ) { backStackEntry ->
                                                 val characterUuid =
                                                     backStackEntry.arguments?.read { getString("characterUuid") }
-                                                var character by remember {
-                                                    mutableStateOf<Character?>(
-                                                        null
-                                                    )
+                                                var character by remember(characterUuid) {
+                                                    mutableStateOf(characterUuid?.let { characterRepository.getFullCharacterSync(it) })
                                                 }
 
                                                 LaunchedEffect(characterUuid) {
-                                                    if (characterUuid != null) {
+                                                    if (character == null && characterUuid != null) {
                                                         character = getFullCharacter(characterUuid)
                                                     }
                                                 }

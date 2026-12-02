@@ -73,6 +73,7 @@ class CharacterRepository(
         _globalOrderState.value = state.globalOrder
 
         cleanupDuplicateFolders()
+        preloadCharacters()
     }
 
     fun cleanupDuplicateFolders() {
@@ -134,6 +135,25 @@ class CharacterRepository(
         return loaded?.copy(folderUuid = currentFolderUuid ?: loaded.folderUuid)
     }
 
+    fun getFullCharacterSync(uuid: String): Character? {
+        val loaded = fullCharactersCache[uuid] ?: return null
+        val currentFolderUuid = _charactersSummaryState.value.find { it.uuid == uuid }?.folderUuid
+        return loaded.copy(folderUuid = currentFolderUuid ?: loaded.folderUuid)
+    }
+
+    fun preloadCharacters() {
+        appScope.launch(ioDispatcher) {
+            val uuids = storage.listCharacterUuids()
+            uuids.forEach { uuid ->
+                if (!fullCharactersCache.containsKey(uuid)) {
+                    storage.loadCharacter(uuid)?.let { char ->
+                        fullCharactersCache[uuid] = char
+                    }
+                }
+            }
+        }
+    }
+
     fun updateCharacter(character: Character) {
         fullCharactersCache[character.uuid] = character
 
@@ -175,6 +195,7 @@ class CharacterRepository(
         appScope.launch {
             storage.deleteCharacter(uuid)
             fullCharactersCache.remove(uuid)
+            ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(uuid)
             _charactersSummaryState.value = _charactersSummaryState.value.filter { it.uuid != uuid }
             _globalOrderState.value = _globalOrderState.value.filter { it != uuid }
             saveListState()

@@ -305,7 +305,7 @@ fun DynamicFieldsTab(
                 header()
             }
 
-            itemsIndexed(items, key = { _, field -> field.id }) { index, field ->
+            itemsIndexed(items, key = { _, field -> field.id }, contentType = { _, _ -> "dynamic_field" }) { index, field ->
                 val isLifted = liftedKey == field.id
 
                 Box(

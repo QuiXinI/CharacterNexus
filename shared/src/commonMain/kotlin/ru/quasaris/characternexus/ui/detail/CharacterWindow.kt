@@ -69,6 +69,7 @@ import androidx.compose.foundation.text.BasicTextField
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import dev.chrisbanes.haze.*
 
 import ru.quasaris.characternexus.ui.*
@@ -117,11 +118,47 @@ fun CharacterWindow(
         return
     }
 
+    var isFullyLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(character.uuid) {
+        delay(250)
+        isFullyLoaded = true
+    }
+
+    val colorScheme = MaterialTheme.colorScheme
+
+    if (!isFullyLoaded) {
+        Scaffold(
+            containerColor = colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    title = { Text(character.name.ifBlank { "Загрузка..." }) },
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Назад")
+                        }
+                    }
+                )
+            }
+        ) { paddingValues ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(48.dp),
+                    color = colorScheme.primary
+                )
+            }
+        }
+        return
+    }
+
     val state = rememberCharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
     state.CollectSettings()
 
     val scope = rememberCoroutineScope()
-    val colorScheme = MaterialTheme.colorScheme
 
 
 
@@ -422,7 +459,10 @@ fun CharacterWindow(
         state.proficiencies, state.resourceManager.items, state.infoBlockManager.items, state.folderManager.items,
         state.customTabs, state.tabOrder, state.disabledTabs, state.customTabTitles, state.customTabIcons
     ) {
-        onSaveChanges(state.toCharacter(character))
+        val updatedCharacter = state.toCharacter(character)
+        if (updatedCharacter != character) {
+            onSaveChanges(updatedCharacter)
+        }
     }
 
     val handleRestoration = { restType: String ->
@@ -1316,6 +1356,12 @@ fun CharacterDetailMainContent(
     val rightHaze = remember { HazeState() }
     val density = LocalDensity.current
 
+    var isReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(30)
+        isReady = true
+    }
+
     val displayFold = LocalDisplayFold.current
     val isVerticalFold = displayFold.isVerticalFold
     val foldTargetWidthDp = if (isVerticalFold) displayFold.boundsLeftDp else null
@@ -1635,35 +1681,39 @@ fun CharacterDetailMainContent(
                     )
                 }
 
-                val maxPagesToKeep = maxOf(1, currentTabs.size)
-
-                HorizontalPager(
-                    state = currentPagerState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = if (isDesktop) desktopPagerAlpha else mobilePagerAlpha },
-                    beyondViewportPageCount = maxPagesToKeep
-                ) { page ->
-                    val displayTab = currentTabs[page % currentTabs.size.coerceAtLeast(1)]
-                    TabContent(
-                        displayTab = displayTab,
-                        state = state,
-                        character = character,
-                        onRoll = onRoll,
-                        pb = pb,
-                        hazeState = if (isDesktop) rightHaze else hazeState,
-                        popupHazeState = popupHazeState,
-                        forceBlurEnabled = forceBlurEnabled,
-                        blurPopups = blurPopups,
-                        settingsViewModel = settingsViewModel,
-                        spellbookManager = spellbookManager,
-                        allConditions = allConditions,
-                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                        showImagePicker = showImagePicker,
-                        isDesktop = isDesktop,
-                        magicItemManager = magicItemManager,
-                        onExportPortraitClick = onExportPortraitClick
-                    )
+                if (!isReady) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(36.dp), color = colorScheme.primary)
+                    }
+                } else {
+                    HorizontalPager(
+                        state = currentPagerState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = if (isDesktop) desktopPagerAlpha else mobilePagerAlpha },
+                        beyondViewportPageCount = 1
+                    ) { page ->
+                        val displayTab = currentTabs[page % currentTabs.size.coerceAtLeast(1)]
+                        TabContent(
+                            displayTab = displayTab,
+                            state = state,
+                            character = character,
+                            onRoll = onRoll,
+                            pb = pb,
+                            hazeState = if (isDesktop) rightHaze else hazeState,
+                            popupHazeState = popupHazeState,
+                            forceBlurEnabled = forceBlurEnabled,
+                            blurPopups = blurPopups,
+                            settingsViewModel = settingsViewModel,
+                            spellbookManager = spellbookManager,
+                            allConditions = allConditions,
+                            onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                            showImagePicker = showImagePicker,
+                            isDesktop = isDesktop,
+                            magicItemManager = magicItemManager,
+                            onExportPortraitClick = onExportPortraitClick
+                        )
+                    }
                 }
             }
 

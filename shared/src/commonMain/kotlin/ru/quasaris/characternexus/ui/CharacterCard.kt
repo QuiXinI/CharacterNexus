@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,18 +59,18 @@ fun CharacterCard(
         FolderColors.getThemeAdaptedColor(folderColorArgb, isDark)
     }
 
-    val thumbPath = remember(character.imageData, character.uuid) {
-        ImageManager.getThumbnailFile(character.imageData ?: "", character.uuid)
-    }
-    
-    val portraitPath = remember(character.imageData, character.uuid) {
-        ImageManager.getPortraitFile(character.imageData ?: "", character.uuid)
-    }
-
-    val imagePath = remember(thumbPath, portraitPath) {
-        if (platformFileSystem.exists(thumbPath)) thumbPath
-        else if (platformFileSystem.exists(portraitPath)) portraitPath
-        else null
+    val imagePath by produceState<okio.Path?>(initialValue = null, character.imageData, character.uuid) {
+        value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
+            val imageData = character.imageData ?: ""
+            if (imageData.isNotEmpty() && imageData.length < 100) {
+                val thumb = ImageManager.getThumbnailFile(imageData, character.uuid)
+                if (platformFileSystem.exists(thumb)) thumb
+                else {
+                    val portrait = ImageManager.getPortraitFile(imageData, character.uuid)
+                    if (platformFileSystem.exists(portrait)) portrait else null
+                }
+            } else null
+        }
     }
 
     val imageExists = imagePath != null

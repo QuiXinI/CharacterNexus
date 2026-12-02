@@ -261,22 +261,17 @@ fun CharacterHeader(
                                 .background(colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            val thumbFile = remember(characterImageData, characterUuid) {
-                                if (characterImageData != null && characterImageData.length < 100) {
-                                    ImageManager.getThumbnailFile(characterImageData, characterUuid)
-                                } else null
-                            }
-
-                            val portraitFile = remember(characterImageData, characterUuid) {
-                                if (characterImageData != null && characterImageData.length < 100) {
-                                    ImageManager.getPortraitFile(characterImageData, characterUuid)
-                                } else null
-                            }
-
-                            val imageFile = remember(thumbFile, portraitFile) {
-                                if (thumbFile != null && platformFileSystem.exists(thumbFile)) thumbFile
-                                else if (portraitFile != null && platformFileSystem.exists(portraitFile)) portraitFile
-                                else null
+                            val imageFile by produceState<okio.Path?>(initialValue = null, characterImageData, characterUuid) {
+                                value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
+                                    if (characterImageData != null && characterImageData.length < 100) {
+                                        val thumb = ImageManager.getThumbnailFile(characterImageData, characterUuid)
+                                        if (platformFileSystem.exists(thumb)) thumb
+                                        else {
+                                            val portrait = ImageManager.getPortraitFile(characterImageData, characterUuid)
+                                            if (platformFileSystem.exists(portrait)) portrait else null
+                                        }
+                                    } else null
+                                }
                             }
 
                             if (imageFile != null) {

@@ -19,6 +19,34 @@ import ru.quasaris.characternexus.util.generateUuid
 import characternexus.shared.generated.resources.Res
 import characternexus.shared.generated.resources.*
 
+object CharacterDetailStateCache {
+    private val cache = mutableMapOf<String, CharacterDetailState>()
+
+    fun getOrCreate(
+        character: Character?,
+        settingsViewModel: SettingsViewModel?,
+        magicItemManager: MagicItemManager?,
+        spellbookManager: SpellbookManager?
+    ): CharacterDetailState? {
+        if (character == null) return null
+        val existing = cache[character.uuid]
+        if (existing != null) {
+            return existing
+        }
+        val newState = CharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
+        cache[character.uuid] = newState
+        return newState
+    }
+
+    fun remove(uuid: String) {
+        cache.remove(uuid)
+    }
+
+    fun clear() {
+        cache.clear()
+    }
+}
+
 @Composable
 fun rememberCharacterDetailState(
     character: Character?,
@@ -27,7 +55,8 @@ fun rememberCharacterDetailState(
     spellbookManager: SpellbookManager? = null
 ): CharacterDetailState {
     return remember(character?.uuid) {
-        CharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
+        CharacterDetailStateCache.getOrCreate(character, settingsViewModel, magicItemManager, spellbookManager)
+            ?: CharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
     }
 }
 
