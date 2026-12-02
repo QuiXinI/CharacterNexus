@@ -41,6 +41,18 @@ actual object ImageProcessor {
     }
 }
 
-actual fun generateUuid(): String = ""
+actual fun generateUuid(): String {
+    val chars = "0123456789abcdef"
+    val sb = StringBuilder()
+    for (i in 0 until 36) {
+        when (i) {
+            8, 13, 18, 23 -> sb.append('-')
+            14 -> sb.append('4')
+            19 -> sb.append(chars[(kotlin.random.Random.nextInt(4) + 8)])
+            else -> sb.append(chars[kotlin.random.Random.nextInt(16)])
+        }
+    }
+    return sb.toString()
+}
 
 actual fun isSystemPowerSavingModeEnabled(): Boolean = false
