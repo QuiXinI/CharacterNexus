@@ -279,3 +279,5 @@ actual fun isSystemPowerSavingModeEnabled(): Boolean {
         false
     }
 }
+
+actual fun setBrowserTitle(title: String) {}

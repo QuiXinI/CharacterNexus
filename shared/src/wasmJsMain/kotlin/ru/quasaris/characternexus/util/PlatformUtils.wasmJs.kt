@@ -56,3 +56,8 @@ actual fun generateUuid(): String {
 }
 
 actual fun isSystemPowerSavingModeEnabled(): Boolean = false
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+actual fun setBrowserTitle(title: String) {
+    js("document.title = title")
+}

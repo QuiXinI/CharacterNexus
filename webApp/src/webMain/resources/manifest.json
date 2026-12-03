@@ -1,6 +1,6 @@
 {
-  "name": "CharacterNexus (Web App)",
-  "short_name": "Nexus (Web)",
+  "name": "Character Nexus Online",
+  "short_name": "Nexus Online",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#121212",

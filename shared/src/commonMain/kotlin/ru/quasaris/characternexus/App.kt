@@ -327,6 +327,9 @@ fun App(
                                             }
                                         ) {
                                             composable("menu") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Character Nexus Online")
+                                                }
                                                 val folders by characterRepository.foldersState.collectAsState()
                                                 val globalOrder by characterRepository.globalOrderState.collectAsState()
 
@@ -411,6 +414,9 @@ fun App(
                                             }
 
                                             composable("settings") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Character Nexus Online")
+                                                }
                                                 SettingsWindow(
                                                     onOpenDrawer = openDrawerAction,
                                                     settingsViewModel = settingsViewModel,
@@ -421,12 +427,18 @@ fun App(
                                             }
 
                                             composable("formula_info") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Character Nexus Online")
+                                                }
                                                 FormulaInfoWindow(
                                                     onNavigateBack = { navController.popBackStack() }
                                                 )
                                             }
 
                                             composable("spellbook") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Character Nexus Online")
+                                                }
                                                 if (spellbookManager != null && glossaryImporter != null) {
                                                     SpellbookWindow(
                                                         spellbookManager = spellbookManager,
@@ -440,6 +452,9 @@ fun App(
                                             }
 
                                             composable("glossary") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Глоссарий - Character Nexus Online")
+                                                }
                                                 if (spellbookManager != null) {
                                                     val glossaryRepository =
                                                         remember(spellbookManager) {
@@ -459,6 +474,9 @@ fun App(
                                             }
 
                                             composable("modules") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Character Nexus Online")
+                                                }
                                                 if (moduleManager != null && glossaryImporter != null && spellbookManager != null) {
                                                     val glossaryRepository =
                                                         remember(spellbookManager) {
@@ -480,6 +498,9 @@ fun App(
                                             }
 
                                             composable("create_setup") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Character Nexus Online")
+                                                }
                                                 CharacterCreationWindow(
                                                     onNavigateBack = { navController.popBackStack() },
                                                     onCharacterCreate = { newChar ->
@@ -517,6 +538,11 @@ fun App(
                                                     if (character == null && characterUuid != null) {
                                                         character = getFullCharacter(characterUuid)
                                                     }
+                                                }
+
+                                                LaunchedEffect(character?.name) {
+                                                    val charName = character?.name?.ifBlank { "Персонаж" } ?: "Персонаж"
+                                                    setBrowserTitle("$charName - Character Nexus Online")
                                                 }
 
                                                 CharacterWindow(

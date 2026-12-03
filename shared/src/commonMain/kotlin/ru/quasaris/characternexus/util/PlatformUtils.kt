@@ -31,3 +31,5 @@ expect object ImageProcessor {
     suspend fun encodeToByteArray(bitmap: ImageBitmap): ByteArray
     fun crop(bitmap: ImageBitmap, state: ImageCropState): ImageBitmap
 }
+
+expect fun setBrowserTitle(title: String)
