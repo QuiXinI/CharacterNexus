@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 interface ImageCropState {
     var matrix: Matrix3x3
@@ -16,13 +17,20 @@ interface ImageCropState {
     var imageSize: IntSize
     
     val viewportRect: Rect
+    
+    val zoom: Float
+    val minZoom: Float
+    val maxZoom: Float
+    
+    fun setZoom(zoom: Float, center: Offset = viewportRect.center)
+    fun zoomBy(zoomFactor: Float, center: Offset = viewportRect.center)
 
     fun rotateCW()
     fun rotateCCW()
     fun flipHorizontal()
     fun flipVertical()
     
-    fun onTransform(pan: Offset, zoom: Float)
+    fun onTransform(pan: Offset, zoom: Float, centroid: Offset = viewportRect.center)
     
     fun reset()
 }
@@ -37,6 +45,18 @@ class ImageCropStateImpl(
     override var containerSize by mutableStateOf(Size.Zero)
     override var imageSize by mutableStateOf(IntSize.Zero)
 
+    private var baseScale = 1.0f
+
+    override val minZoom: Float = 1.0f
+    override val maxZoom: Float = 5.0f
+
+    override val zoom: Float
+        get() {
+            if (baseScale == 0f) return 1f
+            val currentScale = sqrt(matrix.values[0] * matrix.values[0] + matrix.values[3] * matrix.values[3])
+            return currentScale / baseScale
+        }
+
     override val viewportRect: Rect
         get() {
             if (containerSize == Size.Zero) return Rect.Zero
@@ -46,6 +66,22 @@ class ImageCropStateImpl(
                 size = Size(side, side)
             )
         }
+
+    override fun setZoom(zoom: Float, center: Offset) {
+        if (baseScale == 0f) return
+        val clampedZoom = zoom.coerceIn(minZoom, maxZoom)
+        val currentZoom = this.zoom
+        if (currentZoom == 0f) return
+        val scaleFactor = clampedZoom / currentZoom
+        val newMatrix = Matrix3x3(matrix)
+        newMatrix.postScale(scaleFactor, scaleFactor, center.x, center.y)
+        matrix = newMatrix
+        clamp()
+    }
+
+    override fun zoomBy(zoomFactor: Float, center: Offset) {
+        setZoom(zoom * zoomFactor, center)
+    }
 
     override fun rotateCW() {
         val newMatrix = Matrix3x3(matrix)
@@ -75,10 +111,14 @@ class ImageCropStateImpl(
         clamp()
     }
 
-    override fun onTransform(pan: Offset, zoom: Float) {
+    override fun onTransform(pan: Offset, zoom: Float, centroid: Offset) {
         val newMatrix = Matrix3x3(matrix)
-        val center = viewportRect.center
-        newMatrix.postScale(zoom, zoom, center.x, center.y)
+        val currentZoom = this.zoom
+        val targetZoom = currentZoom * zoom
+        val clampedZoom = targetZoom.coerceIn(minZoom, maxZoom)
+        val effectiveZoom = if (currentZoom > 0f) clampedZoom / currentZoom else 1f
+
+        newMatrix.postScale(effectiveZoom, effectiveZoom, centroid.x, centroid.y)
         newMatrix.postTranslate(pan.x, pan.y)
         matrix = newMatrix
         clamp()
@@ -94,7 +134,8 @@ class ImageCropStateImpl(
         val newMatrix = Matrix3x3()
         
         // 1. Initial scale to cover viewport
-        val scale = max(viewport.width / imgW, viewport.height / imgH)
+        baseScale = max(viewport.width / imgW, viewport.height / imgH)
+        val scale = baseScale
         newMatrix.postScale(scale, scale)
         
         // 2. Initial translation to center
