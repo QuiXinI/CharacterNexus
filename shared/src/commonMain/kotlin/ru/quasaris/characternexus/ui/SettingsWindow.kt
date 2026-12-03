@@ -36,7 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.chrisbanes.haze.HazeState
 import org.jetbrains.compose.resources.painterResource
 import characternexus.shared.generated.resources.Res
-import characternexus.shared.generated.resources.potato
+import characternexus.shared.generated.resources.*
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.generated.BuildConstants
 import ru.quasaris.characternexus.model.ExportFormat
