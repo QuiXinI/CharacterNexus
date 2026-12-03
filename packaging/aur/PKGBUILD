@@ -1,0 +1,30 @@
+# Maintainer: Quasaris <support@quasaris.ru>
+pkgname=characternexus-bin
+pkgver=13.12.2
+pkgrel=1
+pkgpkgname="Character Nexus"
+pkgdesc="Character Nexus Desktop Application for D&D and Tabletop RPGs"
+arch=('x86_64')
+url="https://github.com/quasaris/Character-Nexus"
+license=('MIT')
+depends=('java-runtime>=21' 'glibc' 'gcc-libs')
+provides=('characternexus')
+conflicts=('characternexus')
+source=("characternexus-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    install -dm755 "${pkgdir}/opt/characternexus"
+    install -dm755 "${pkgdir}/usr/bin"
+    install -dm755 "${pkgdir}/usr/share/applications"
+    install -dm755 "${pkgdir}/usr/share/pixmaps"
+
+    cp -r "${srcdir}/app-dist/"* "${pkgdir}/opt/characternexus/"
+
+    ln -s /opt/characternexus/bin/characternexus "${pkgdir}/usr/bin/characternexus"
+
+    install -Dm644 "${srcdir}/characternexus.desktop" "${pkgdir}/usr/share/applications/characternexus.desktop"
+    if [ -f "${srcdir}/icon.png" ]; then
+        install -Dm644 "${srcdir}/icon.png" "${pkgdir}/usr/share/pixmaps/characternexus.png"
+    fi
+}

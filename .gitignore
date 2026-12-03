@@ -36,3 +36,5 @@ node_modules/
 /legacy
 /desktopApp/data
 startup-log.txt
+desktopApp/crash-log.txt
+desktop.ini

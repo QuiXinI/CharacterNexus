@@ -63,7 +63,7 @@ compose.desktop {
         mainClass = "ru.quasaris.characternexus.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             
             packageName = "Character Nexus"
             packageVersion = rootProject.extra["appVersion3Part"] as String
@@ -75,6 +75,10 @@ compose.desktop {
 
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
+            }
+
+            linux {
+                iconFile.set(project.file("src/main/resources/icon.png"))
             }
         }
         

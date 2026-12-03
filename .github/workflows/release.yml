@@ -1,0 +1,191 @@
+name: Release Build & Publish
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Android Release APK
+        run: ./gradlew :androidApp:assembleRelease
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: androidApp/build/outputs/apk/release/androidApp-release-unsigned.apk
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build Windows Portable Zip
+        run: ./gradlew :desktopApp:packagePortableZip -PbuildProfile=release
+
+      - name: Upload Windows Portable Zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-zip
+          path: builds/*.zip
+
+  build-linux-flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Linux Distributable
+        run: ./gradlew :desktopApp:createReleaseDistributable -PbuildProfile=release
+
+      - name: Install Flatpak and Flatpak Builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y flathub org.freedesktop.Platform//23.08 org.freedesktop.Sdk//23.08
+
+      - name: Prepare Flatpak Build Directory
+        run: |
+          mkdir -p packaging/flatpak/app-dist
+          cp -r desktopApp/build/compose/binaries/main-release/app/* packaging/flatpak/app-dist/
+          cp packaging/aur/characternexus.desktop packaging/flatpak/app-dist/desktop/
+          cp desktopApp/src/main/resources/icon.png packaging/flatpak/app-dist/icon.png
+
+      - name: Build Flatpak Bundle
+        run: |
+          cd packaging/flatpak
+          flatpak-builder --repo=repo --force-build-dir build-dir ru.quasaris.characternexus.yml
+          flatpak build-bundle repo ru.quasaris.characternexus.flatpak ru.quasaris.characternexus
+
+      - name: Upload Flatpak Bundle Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-flatpak-bundle
+          path: packaging/flatpak/ru.quasaris.characternexus.flatpak
+
+  build-linux-aur:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Linux Distributable
+        run: ./gradlew :desktopApp:createReleaseDistributable -PbuildProfile=release
+
+      - name: Prepare AUR Bin Package Files
+        run: |
+          mkdir -p packaging/aur/app-dist
+          cp -r desktopApp/build/compose/binaries/main-release/app/* packaging/aur/app-dist/
+          cp desktopApp/src/main/resources/icon.png packaging/aur/icon.png
+          tar -czf packaging/aur/characternexus-13.12.2.tar.gz -C packaging/aur app-dist characternexus.desktop icon.png
+
+      - name: Build Arch Linux Package using Docker
+        run: |
+          docker run --rm -v ${{ github.workspace }}/packaging/aur:/build archlinux:base-devel bash -c "
+            useradd -m builder && passwd -d builder
+            chown -R builder:builder /build
+            cd /build
+            su builder -c 'makepkg -si --noconfirm || makepkg --noconfirm'
+          "
+
+      - name: Upload AUR Package and PKGBUILD Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-aur-package
+          path: |
+            packaging/aur/*.pkg.tar.zst
+            packaging/aur/PKGBUILD
+
+  publish-release:
+    needs: [build-android, build-windows, build-linux-flatpak, build-linux-aur]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Display structure of downloaded files
+        run: ls -R release-artifacts
+
+      - name: Get Version
+        id: version
+        run: echo "version=$(cat version.txt)" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release and Upload Artifacts
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: "Character Nexus v${{ steps.version.outputs.version }}"
+          body: "Automated release build for Android, Windows, and Linux (Flatpak & AUR bin)."
+          files: |
+            release-artifacts/*
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

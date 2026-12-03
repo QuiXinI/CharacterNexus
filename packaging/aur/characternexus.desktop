@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Character Nexus
+Comment=Character Nexus Desktop Application
+Exec=/usr/bin/characternexus
+Icon=characternexus
+Terminal=false
+Categories=Game;RolePlaying;
+StartupWMClass=ru-quasaris-characternexus-MainKt
