@@ -1,0 +1,15 @@
+{
+  "name": "Character Nexus Online",
+  "short_name": "Nexus Online",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "icons": [
+    {
+      "src": "logo-fg.png",
+      "sizes": "192x192 512x512",
+      "type": "image/png"
+    }
+  ]
+}
