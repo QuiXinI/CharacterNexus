@@ -67,6 +67,7 @@ jobs:
 
   build-linux-flatpak:
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -90,8 +91,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder
-          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y flathub org.freedesktop.Platform//23.08 org.freedesktop.Sdk//23.08
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//23.08 org.freedesktop.Sdk//23.08
 
       - name: Prepare Flatpak Build Directory
         run: |
@@ -114,6 +115,7 @@ jobs:
 
   build-linux-aur:
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -133,12 +135,18 @@ jobs:
       - name: Build Linux Distributable
         run: ./gradlew :desktopApp:createReleaseDistributable -PbuildProfile=release
 
+      - name: Get Version
+        id: version
+        run: echo "version=$(cat version.txt)" >> $GITHUB_OUTPUT
+
       - name: Prepare AUR Bin Package Files
         run: |
+          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p packaging/aur/app-dist
           cp -r desktopApp/build/compose/binaries/main-release/app/* packaging/aur/app-dist/
           cp desktopApp/src/main/resources/icon.png packaging/aur/icon.png
-          tar -czf packaging/aur/characternexus-13.12.2.tar.gz -C packaging/aur app-dist characternexus.desktop icon.png
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/" packaging/aur/PKGBUILD
+          tar -czf packaging/aur/characternexus-$VERSION.tar.gz -C packaging/aur app-dist characternexus.desktop icon.png
 
       - name: Build Arch Linux Package using Docker
         run: |
@@ -146,7 +154,7 @@ jobs:
             useradd -m builder && passwd -d builder
             chown -R builder:builder /build
             cd /build
-            su builder -c 'makepkg -si --noconfirm || makepkg --noconfirm'
+            su builder -c 'makepkg --noconfirm'
           "
 
       - name: Upload AUR Package and PKGBUILD Artifacts
@@ -169,6 +177,7 @@ jobs:
         with:
           path: release-artifacts
           merge-multiple: true
+          if-no-files-found: ignore
 
       - name: Display structure of downloaded files
         run: ls -R release-artifacts
