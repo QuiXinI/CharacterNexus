@@ -83,6 +83,17 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+    signingConfigs {
+        getByName("debug") {
+            val ciKeystorePath = System.getenv("CI_DEBUG_KEYSTORE_PATH")
+            if (!ciKeystorePath.isNullOrBlank()) {
+                storeFile = file(ciKeystorePath)
+                System.getenv("KEYSTORE_PASSWORD")?.let { storePassword = it }
+                System.getenv("KEY_ALIAS")?.let { keyAlias = it }
+                System.getenv("KEY_PASSWORD")?.let { keyPassword = it }
+            }
+        }
+    }
     buildTypes {
         /*
          * debug:
