@@ -39,8 +39,45 @@ class PersistingSink(private val delegateSink: okio.Sink, private val onClosed: 
     }
 }
 
-class IndexedDbFileSystem(private val delegate: FileSystem = FakeFileSystem()) : FileSystem() {
+class HybridWasmFileSystem(private val delegate: FileSystem = FakeFileSystem()) : FileSystem() {
     init {
+        // 1. Synchronously load text/JSON files from localStorage into delegate (instant startup for character lists)
+        try {
+            val ls = kotlinx.browser.window.localStorage
+            println("HybridWasmFileSystem init: found ${ls.length} items in localStorage")
+            for (i in 0 until ls.length) {
+                val key = ls.key(i)
+                if (key != null && key.startsWith("characternexus_fs_")) {
+                    val pathStr = key.removePrefix("characternexus_fs_")
+                    val content = ls.getItem(key) ?: continue
+                    val path = pathStr.toPath()
+                    val parent = path.parent
+                    if (parent != null) {
+                        try {
+                            delegate.createDirectories(parent)
+                        } catch (_: Throwable) {}
+                    }
+                    try {
+                        val bytes = if (content.startsWith("BASE64:")) {
+                            val b64 = content.removePrefix("BASE64:")
+                            uint8ArrayToByteArray(base64ToBytesJs(b64))
+                        } else {
+                            content.encodeToByteArray()
+                        }
+                        delegate.write(path) {
+                            write(bytes)
+                        }
+                        println("HybridWasmFileSystem: restored text/json from localStorage -> $path (bytes: ${bytes.size})")
+                    } catch (e: Throwable) {
+                        println("HybridWasmFileSystem: error writing restored file $path: ${e.message}")
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            println("HybridWasmFileSystem localStorage init error: ${e.message}")
+        }
+
+        // 2. Asynchronously load heavy image files from IndexedDB into delegate
         try {
             initIndexedDbJs(
                 onRestored = { pathStr, u8 ->
@@ -56,46 +93,62 @@ class IndexedDbFileSystem(private val delegate: FileSystem = FakeFileSystem()) :
                         delegate.write(path) {
                             write(bytes)
                         }
-                        println("IndexedDbFileSystem: restored file -> $path (bytes: ${bytes.size})")
+                        println("HybridWasmFileSystem: restored image from IndexedDB -> $path (bytes: ${bytes.size})")
                     } catch (e: Throwable) {
-                        println("IndexedDbFileSystem: error writing restored file $pathStr: ${e.message}")
+                        println("HybridWasmFileSystem: error writing restored image $pathStr: ${e.message}")
                     }
                 },
                 onComplete = {
-                    println("IndexedDbFileSystem init completed")
+                    println("HybridWasmFileSystem IndexedDB init completed")
                 },
                 onError = { err ->
-                    println("IndexedDbFileSystem init error: $err")
+                    println("HybridWasmFileSystem IndexedDB init error: $err")
                 }
             )
         } catch (e: Throwable) {
-            println("IndexedDbFileSystem init exception: ${e.message}")
-            e.printStackTrace()
+            println("HybridWasmFileSystem IndexedDB init exception: ${e.message}")
         }
+    }
+
+    private fun isImageFile(path: Path): Boolean {
+        val name = path.name.lowercase()
+        return name.endsWith(".webp") || name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")
     }
 
     private fun persist(path: Path) {
         try {
             if (delegate.exists(path) && delegate.metadataOrNull(path)?.isDirectory == false) {
                 val bytes = delegate.read(path) { readByteArray() }
-                val u8 = byteArrayToUint8Array(bytes)
-                val key = "$path"
-                saveFileIndexedDbJs(key, u8)
-                println("IndexedDbFileSystem: persisted file -> $key (bytes: ${bytes.size})")
+                if (isImageFile(path)) {
+                    val u8 = byteArrayToUint8Array(bytes)
+                    saveFileIndexedDbJs("$path", u8)
+                    println("HybridWasmFileSystem: persisted image to IndexedDB -> $path (bytes: ${bytes.size})")
+                } else {
+                    val u8 = byteArrayToUint8Array(bytes)
+                    val base64 = bytesToBase64Js(u8)
+                    val key = "characternexus_fs_$path"
+                    kotlinx.browser.window.localStorage.setItem(key, "BASE64:$base64")
+                    println("HybridWasmFileSystem: persisted text/json to localStorage -> $key (bytes: ${bytes.size})")
+                }
             }
         } catch (e: Throwable) {
-            println("IndexedDbFileSystem: failed to persist $path: ${e.message}")
+            println("HybridWasmFileSystem: failed to persist $path: ${e.message}")
             e.printStackTrace()
         }
     }
 
     private fun removePersist(path: Path) {
         try {
-            val key = "$path"
-            deleteFileIndexedDbJs(key)
-            println("IndexedDbFileSystem: removed persisted file -> $key")
+            if (isImageFile(path)) {
+                deleteFileIndexedDbJs("$path")
+                println("HybridWasmFileSystem: removed image from IndexedDB -> $path")
+            } else {
+                val key = "characternexus_fs_$path"
+                kotlinx.browser.window.localStorage.removeItem(key)
+                println("HybridWasmFileSystem: removed text/json from localStorage -> $key")
+            }
         } catch (e: Throwable) {
-            println("IndexedDbFileSystem: failed to remove persist $path: ${e.message}")
+            println("HybridWasmFileSystem: failed to remove persist $path: ${e.message}")
         }
     }
 
@@ -133,13 +186,34 @@ class IndexedDbFileSystem(private val delegate: FileSystem = FakeFileSystem()) :
         try {
             val pathStr = fileOrDirectory.toString()
             deleteDirectoryIndexedDbJs(pathStr)
-            println("IndexedDbFileSystem: deleted recursively under $pathStr")
+
+            val ls = kotlinx.browser.window.localStorage
+            val keysToRemove = mutableListOf<String>()
+            for (i in 0 until ls.length) {
+                val key = ls.key(i)
+                if (key != null && key.startsWith("characternexus_fs_")) {
+                    val p = key.removePrefix("characternexus_fs_")
+                    if (p.startsWith(pathStr)) {
+                        keysToRemove.add(key)
+                    }
+                }
+            }
+            keysToRemove.forEach { ls.removeItem(it) }
+            println("HybridWasmFileSystem: deleted recursively under $pathStr")
         } catch (e: Throwable) {
-            println("IndexedDbFileSystem: failed deleteRecursively persist $fileOrDirectory: ${e.message}")
+            println("HybridWasmFileSystem: failed deleteRecursively persist $fileOrDirectory: ${e.message}")
         }
         delegate.deleteRecursively(fileOrDirectory, missingOk)
     }
 }
+
+@Suppress("UNUSED_PARAMETER")
+private fun bytesToBase64Js(u8: JsAny): String =
+    js("(() => { let binary = ''; const len = u8.length; for (let i = 0; i < len; i++) { binary += String.fromCharCode(u8[i]); } return btoa(binary); })()")
+
+@Suppress("UNUSED_PARAMETER")
+private fun base64ToBytesJs(b64: String): JsAny =
+    js("(() => { const binary = atob(b64); const len = binary.length; const u8 = new Uint8Array(len); for (let i = 0; i < len; i++) { u8[i] = binary.charCodeAt(i); } return u8; })()")
 
 @Suppress("UNUSED_PARAMETER")
 private fun initIndexedDbJs(
@@ -149,55 +223,17 @@ private fun initIndexedDbJs(
 ): Unit = js("""
     (async () => {
         try {
-            const request = indexedDB.open('CharacterNexusDB', 1);
+            const request = indexedDB.open('CharacterNexusImagesDB', 1);
             request.onupgradeneeded = (e) => {
                 const db = e.target.result;
-                if (!db.objectStoreNames.contains('files')) {
-                    db.createObjectStore('files');
+                if (!db.objectStoreNames.contains('images')) {
+                    db.createObjectStore('images');
                 }
             };
-            request.onsuccess = async (e) => {
+            request.onsuccess = (e) => {
                 const db = e.target.result;
-                
-                // Migrate from localStorage if needed
-                try {
-                    const keysToRemove = [];
-                    for (let i = 0; i < localStorage.length; i++) {
-                        const key = localStorage.key(i);
-                        if (key && key.startsWith('characternexus_fs_')) {
-                            const path = key.substring('characternexus_fs_'.length);
-                            const content = localStorage.getItem(key);
-                            if (content) {
-                                let u8;
-                                if (content.startsWith('BASE64:')) {
-                                    const b64 = content.substring(7);
-                                    const binary = atob(b64);
-                                    u8 = new Uint8Array(binary.length);
-                                    for (let j = 0; j < binary.length; j++) {
-                                        u8[j] = binary.charCodeAt(j);
-                                    }
-                                } else {
-                                    u8 = new TextEncoder().encode(content);
-                                }
-                                await new Promise((res, rej) => {
-                                    const tx = db.transaction('files', 'readwrite');
-                                    const store = tx.objectStore('files');
-                                    const req = store.put(u8, path);
-                                    req.onsuccess = () => res();
-                                    req.onerror = () => rej(req.error);
-                                });
-                                keysToRemove.push(key);
-                            }
-                        }
-                    }
-                    keysToRemove.forEach(k => localStorage.removeItem(k));
-                } catch (migrationErr) {
-                    console.error("IndexedDB migration error:", migrationErr);
-                }
-                
-                // Load all files from IndexedDB
-                const tx = db.transaction('files', 'readonly');
-                const store = tx.objectStore('files');
+                const tx = db.transaction('images', 'readonly');
+                const store = tx.objectStore('images');
                 const req = store.openCursor();
                 
                 req.onsuccess = (ev) => {
@@ -206,7 +242,7 @@ private fun initIndexedDbJs(
                         try {
                             onRestored(cursor.key, cursor.value);
                         } catch (err) {
-                            console.error("Error restoring file from IndexedDB:", cursor.key, err);
+                            console.error("Error restoring image from IndexedDB:", cursor.key, err);
                         }
                         cursor.continue();
                     } else {
@@ -230,15 +266,15 @@ private fun initIndexedDbJs(
 private fun saveFileIndexedDbJs(path: String, u8: JsAny): Unit = js("""
     (async () => {
         try {
-            const request = indexedDB.open('CharacterNexusDB', 1);
+            const request = indexedDB.open('CharacterNexusImagesDB', 1);
             request.onsuccess = (e) => {
                 const db = e.target.result;
-                const tx = db.transaction('files', 'readwrite');
-                const store = tx.objectStore('files');
+                const tx = db.transaction('images', 'readwrite');
+                const store = tx.objectStore('images');
                 store.put(u8, path);
             };
         } catch (err) {
-            console.error("Error saving to IndexedDB:", err);
+            console.error("Error saving image to IndexedDB:", err);
         }
     })()
 """)
@@ -247,15 +283,15 @@ private fun saveFileIndexedDbJs(path: String, u8: JsAny): Unit = js("""
 private fun deleteFileIndexedDbJs(path: String): Unit = js("""
     (async () => {
         try {
-            const request = indexedDB.open('CharacterNexusDB', 1);
+            const request = indexedDB.open('CharacterNexusImagesDB', 1);
             request.onsuccess = (e) => {
                 const db = e.target.result;
-                const tx = db.transaction('files', 'readwrite');
-                const store = tx.objectStore('files');
+                const tx = db.transaction('images', 'readwrite');
+                const store = tx.objectStore('images');
                 store.delete(path);
             };
         } catch (err) {
-            console.error("Error deleting from IndexedDB:", err);
+            console.error("Error deleting image from IndexedDB:", err);
         }
     })()
 """)
@@ -264,11 +300,11 @@ private fun deleteFileIndexedDbJs(path: String): Unit = js("""
 private fun deleteDirectoryIndexedDbJs(prefix: String): Unit = js("""
     (async () => {
         try {
-            const request = indexedDB.open('CharacterNexusDB', 1);
+            const request = indexedDB.open('CharacterNexusImagesDB', 1);
             request.onsuccess = (e) => {
                 const db = e.target.result;
-                const tx = db.transaction('files', 'readwrite');
-                const store = tx.objectStore('files');
+                const tx = db.transaction('images', 'readwrite');
+                const store = tx.objectStore('images');
                 const req = store.openCursor();
                 req.onsuccess = (ev) => {
                     const cursor = ev.target.result;
@@ -281,18 +317,18 @@ private fun deleteDirectoryIndexedDbJs(prefix: String): Unit = js("""
                 };
             };
         } catch (err) {
-            console.error("Error deleting directory from IndexedDB:", err);
+            console.error("Error deleting directory images from IndexedDB:", err);
         }
     })()
 """)
 
-private val _indexedDbFileSystem = IndexedDbFileSystem().apply {
+private val _hybridWasmFileSystem = HybridWasmFileSystem().apply {
     try {
         createDirectories("/data".toPath(), mustCreate = false)
     } catch (_: Throwable) {}
 }
 
-actual val platformFileSystem: FileSystem = _indexedDbFileSystem
+actual val platformFileSystem: FileSystem = _hybridWasmFileSystem
 
 actual fun getAppDataDir(): Path = "/data".toPath()
 actual fun getCacheDir(): Path = "/data/cache".toPath()
