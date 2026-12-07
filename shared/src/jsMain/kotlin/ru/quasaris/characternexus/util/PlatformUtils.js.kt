@@ -44,3 +44,7 @@ actual fun generateUuid(): String = ""
 actual fun isSystemPowerSavingModeEnabled(): Boolean = false
 
 actual fun setBrowserTitle(title: String) {}
+
+actual fun decodeBytesSmart(bytes: ByteArray): String {
+    return bytes.decodeToString()
+}

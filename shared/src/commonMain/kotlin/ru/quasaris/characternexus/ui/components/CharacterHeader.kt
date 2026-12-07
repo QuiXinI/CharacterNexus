@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.quasaris.characternexus.platformFileSystem
+import ru.quasaris.characternexus.backend.ImageManager
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -216,10 +218,33 @@ fun CharacterHeader(
                             .background(colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (characterImageData != null) {
+                        val imageBytes by produceState<ByteArray?>(initialValue = null, characterImageData) {
+                            value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
+                                when (characterImageData) {
+                                    is ByteArray -> characterImageData
+                                    is String -> {
+                                        if (characterImageData.length < 100) {
+                                            val thumb = ImageManager.getThumbnailFile(characterImageData)
+                                            val targetPath = if (platformFileSystem.exists(thumb)) thumb else {
+                                                val portrait = ImageManager.getPortraitFile(characterImageData)
+                                                if (platformFileSystem.exists(portrait)) portrait else null
+                                            }
+                                            if (targetPath != null) {
+                                                try {
+                                                    platformFileSystem.read(targetPath) { readByteArray() }
+                                                } catch (_: Exception) { null }
+                                            } else null
+                                        } else null
+                                    }
+                                    else -> null
+                                }
+                            }
+                        }
+
+                        if (imageBytes != null) {
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalPlatformContext.current)
-                                    .data(characterImageData)
+                                    .data(imageBytes)
                                     .memoryCacheKey("${characterImageData}_version")
                                     .crossfade(true)
                                     .build(),

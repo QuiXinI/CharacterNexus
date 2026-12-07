@@ -33,3 +33,5 @@ expect object ImageProcessor {
 }
 
 expect fun setBrowserTitle(title: String)
+
+expect fun decodeBytesSmart(bytes: ByteArray): String

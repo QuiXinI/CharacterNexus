@@ -261,24 +261,28 @@ fun CharacterHeader(
                                 .background(colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            val imageFile by produceState<okio.Path?>(initialValue = null, characterImageData, characterUuid) {
+                            val imageBytes by produceState<ByteArray?>(initialValue = null, characterImageData, characterUuid) {
                                 value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
                                     if (characterImageData != null && characterImageData.length < 100) {
                                         val thumb = ImageManager.getThumbnailFile(characterImageData, characterUuid)
-                                        if (platformFileSystem.exists(thumb)) thumb
-                                        else {
+                                        val targetPath = if (platformFileSystem.exists(thumb)) thumb else {
                                             val portrait = ImageManager.getPortraitFile(characterImageData, characterUuid)
                                             if (platformFileSystem.exists(portrait)) portrait else null
                                         }
+                                        if (targetPath != null) {
+                                            try {
+                                                platformFileSystem.read(targetPath) { readByteArray() }
+                                            } catch (_: Exception) { null }
+                                        } else null
                                     } else null
                                 }
                             }
 
-                            if (imageFile != null) {
+                            if (imageBytes != null) {
                                 AsyncImage(
                                     model = ImageRequest.Builder(LocalPlatformContext.current)
-                                        .data(imageFile)
-                                        .memoryCacheKey("${imageFile}_$characterImageData")
+                                        .data(imageBytes)
+                                        .memoryCacheKey("${characterUuid}_${characterImageData}")
                                         .crossfade(true)
                                         .build(),
                                     contentDescription = null,

@@ -116,10 +116,14 @@ fun MenuWindow(
 
     val pendingImportResults = remember { mutableStateListOf<ru.quasaris.characternexus.backend.ImportResult>() }
     var imageToCrop by remember { mutableStateOf<ImageBitmap?>(null) }
+    var isImporting by remember { mutableStateOf(false) }
+    var importTotalCount by remember { mutableStateOf(0) }
+    var importCurrentIndex by remember { mutableStateOf(0) }
+    var importCurrentCharacterName by remember { mutableStateOf("") }
 
     var showCreateFolderDialog by remember { mutableStateOf(false) }
 
-    val isAnyFullscreenDialogOpen = imageToCrop != null || lssAvatarToDownload != null || importErrorMessage != null || pendingImportResults.isNotEmpty() || showCreateFolderDialog || showDebugLogs
+    val isAnyFullscreenDialogOpen = imageToCrop != null || lssAvatarToDownload != null || importErrorMessage != null || pendingImportResults.isNotEmpty() || showCreateFolderDialog || showDebugLogs || isImporting
     // Пока тащим карточку/папку, боковое меню (свайп) должно быть заблокировано
     var isItemDragging by remember { mutableStateOf(false) }
     LaunchedEffect(isAnyFullscreenDialogOpen, isItemDragging) {
@@ -246,8 +250,14 @@ fun MenuWindow(
     var showMoveToFolderSheet by remember { mutableStateOf(false) }
 
     fun processNextImport() {
-        if (pendingImportResults.isEmpty()) return
-        val next = pendingImportResults.removeAt(0)
+        if (pendingImportResults.isEmpty()) {
+            isImporting = false
+            return
+        }
+        importCurrentIndex = importTotalCount - pendingImportResults.size + 1
+        val next = pendingImportResults.first()
+        importCurrentCharacterName = next.character.name
+        pendingImportResults.removeAt(0)
         val portraitBytes = next.portraitBytes ?: next.originalBytes
 
         if (portraitBytes != null) {
@@ -284,7 +294,7 @@ fun MenuWindow(
                     } else {
                         onImportCharacter(next.character)
                     }
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     onImportCharacter(next.character)
                 }
                 processNextImport()
@@ -345,6 +355,9 @@ fun MenuWindow(
 
                     pendingImportResults.clear()
                     pendingImportResults.addAll(finalResults)
+                    importTotalCount = finalResults.size
+                    importCurrentIndex = 1
+                    isImporting = true
                     processNextImport()
                 } else {
                     importErrorMessage = "Не удалось распознать файл. Пожалуйста, выберите другой файл персонажа."
@@ -353,6 +366,27 @@ fun MenuWindow(
                 importErrorMessage = "Ошибка при чтении файла: ${e.message}"
             }
         }
+    }
+
+    if (isImporting) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Импорт персонажей") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text("Загружено: $importCurrentIndex из $importTotalCount", style = MaterialTheme.typography.bodyMedium)
+                    if (importCurrentCharacterName.isNotBlank()) {
+                        Text(importCurrentCharacterName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {}
+        )
     }
 
     CommonFileSaver(
@@ -433,19 +467,19 @@ fun MenuWindow(
                     val char = lssAvatarToDownload!!
                     lssAvatarToDownload = null
                     scope.launch {
-                        val avatarBytes = LssAvatarService.downloadAvatar(char)
-                        if (avatarBytes != null) {
-                            try {
+                        try {
+                            val avatarBytes = LssAvatarService.downloadAvatar(char)
+                            if (avatarBytes != null) {
                                 imageToCrop = decodeImageBitmap(avatarBytes)
                                 pendingImportResults.add(ImportResult(
                                     character = char.copy(imageData = generateUuid()),
                                     portraitBytes = avatarBytes,
                                     originalBytes = avatarBytes
                                 ))
-                            } catch (e: Exception) {
+                            } else {
                                 onImportCharacter(char)
                             }
-                        } else {
+                        } catch (e: Throwable) {
                             onImportCharacter(char)
                         }
                     }

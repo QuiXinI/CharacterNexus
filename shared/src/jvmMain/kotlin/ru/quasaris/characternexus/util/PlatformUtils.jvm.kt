@@ -281,3 +281,20 @@ actual fun isSystemPowerSavingModeEnabled(): Boolean {
 }
 
 actual fun setBrowserTitle(title: String) {}
+
+actual fun decodeBytesSmart(bytes: ByteArray): String {
+    try {
+        val utf8 = bytes.decodeToString()
+        if (utf8.count { it == '\uFFFD' } <= 3) return utf8
+    } catch (_: Exception) {}
+    
+    try {
+        return String(bytes, java.nio.charset.Charset.forName("CP1251"))
+    } catch (_: Exception) {}
+    
+    try {
+        return String(bytes, java.nio.charset.Charset.forName("IBM866"))
+    } catch (_: Exception) {}
+    
+    return bytes.decodeToString()
+}

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import ru.quasaris.characternexus.platformFileSystem
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.backend.ImageManager
 import ru.quasaris.characternexus.backend.SettingsViewModel
@@ -86,10 +87,18 @@ fun BioTab(
     var editingShortField by remember { mutableStateOf<BioShortField?>(null) }
     var newShortFieldTitle by remember { mutableStateOf("") }
 
-    val portraitPath = remember(imageData, character.uuid) {
-        if (imageData != null) {
-            ImageManager.getPortraitFile(imageData!!, character.uuid)
-        } else null
+    val portraitBytes by produceState<ByteArray?>(initialValue = null, imageData, character.uuid) {
+        value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
+            val imgId = imageData
+            if (imgId != null && imgId.length < 100) {
+                val portrait = ImageManager.getPortraitFile(imgId, character.uuid)
+                if (platformFileSystem.exists(portrait)) {
+                    try {
+                        platformFileSystem.read(portrait) { readByteArray() }
+                    } catch (_: Exception) { null }
+                } else null
+            } else null
+        }
     }
 
     val saveChanges = {
@@ -206,7 +215,7 @@ fun BioTab(
                             verticalAlignment = Alignment.Top
                         ) {
                             PortraitSection(
-                                portraitPath = portraitPath,
+                                portraitPath = portraitBytes,
                                 imageData = imageData,
                                 showPortraitMenu = showPortraitMenu,
                                 onTogglePortraitMenu = { showPortraitMenu = !showPortraitMenu },
@@ -334,7 +343,7 @@ fun BioTab(
                             contentAlignment = Alignment.Center
                         ) {
                             PortraitSection(
-                                portraitPath = portraitPath,
+                                portraitPath = portraitBytes,
                                 imageData = imageData,
                                 showPortraitMenu = showPortraitMenu,
                                 onTogglePortraitMenu = { showPortraitMenu = !showPortraitMenu },

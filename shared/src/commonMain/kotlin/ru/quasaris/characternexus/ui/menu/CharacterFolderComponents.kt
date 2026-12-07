@@ -1195,32 +1195,25 @@ fun CharacterCardComposable(
         FolderColors.getThemeAdaptedColor(folderColorArgb, isDark)
     }
 
-    val thumbPath = remember(character.imageData, character.uuid) {
-        ImageManager.getThumbnailFile(character.imageData ?: "", character.uuid)
-    }
-    val portraitPath = remember(character.imageData, character.uuid) {
-        ImageManager.getPortraitFile(character.imageData ?: "", character.uuid)
-    }
-    val imagePath by produceState(
-        initialValue = if (platformFileSystem.exists(thumbPath)) thumbPath
-        else if (platformFileSystem.exists(portraitPath)) portraitPath
-        else null,
-        thumbPath, portraitPath
-    ) {
-        fun resolve() = if (platformFileSystem.exists(thumbPath)) thumbPath
-        else if (platformFileSystem.exists(portraitPath)) portraitPath
-        else null
-
-        value = resolve()
-        // файл только что импортированного персонажа может дописаться чуть позже первой композиции
-        var attempts = 0
-        while (value == null && !character.imageData.isNullOrEmpty() && attempts++ < 40) {
-            delay(250)
-            value = resolve()
+    val imageBytes by produceState<ByteArray?>(initialValue = null, character.imageData, character.uuid) {
+        value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
+            val imageData = character.imageData ?: ""
+            if (imageData.isNotEmpty() && imageData.length < 100) {
+                val thumb = ImageManager.getThumbnailFile(imageData, character.uuid)
+                val targetPath = if (platformFileSystem.exists(thumb)) thumb else {
+                    val portrait = ImageManager.getPortraitFile(imageData, character.uuid)
+                    if (platformFileSystem.exists(portrait)) portrait else null
+                }
+                if (targetPath != null) {
+                    try {
+                        platformFileSystem.read(targetPath) { readByteArray() }
+                    } catch (_: Exception) { null }
+                } else null
+            } else null
         }
     }
 
-    val imageExists = imagePath != null
+    val imageExists = imageBytes != null
 
     val cardColor by animateColorAsState(
         targetValue = when {
@@ -1302,8 +1295,8 @@ fun CharacterCardComposable(
                     if (imageExists) {
                         AsyncImage(
                             model = ImageRequest.Builder(LocalPlatformContext.current)
-                                .data(imagePath)
-                                .memoryCacheKey("${imagePath}_${character.imageData}")
+                                .data(imageBytes)
+                                .memoryCacheKey("${character.uuid}_${character.imageData}")
                                 .crossfade(true)
                                 .build(),
                             contentDescription = null,

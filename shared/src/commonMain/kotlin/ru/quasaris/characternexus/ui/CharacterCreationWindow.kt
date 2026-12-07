@@ -260,9 +260,11 @@ fun CharacterCreationWindow(
                 imageBitmap = imageToCrop!!,
                 onCrop = { cropped ->
                     scope.launch {
+                        val originalBytes = bytesToCrop ?: return@launch
+                        imageToCrop = null
+                        bytesToCrop = null
+
                         val croppedBytes = ImageProcessor.encodeToByteArray(cropped)
-                        val originalBytes = bytesToCrop!!
-                        
                         ImageManager.saveCharacterImages(
                             characterUuid = characterUuid,
                             originalBytes = originalBytes,
@@ -271,8 +273,6 @@ fun CharacterCreationWindow(
                         )
 
                         imageData = generateUuid() // version
-                        imageToCrop = null
-                        bytesToCrop = null
                     }
                 },
                 onDismiss = { imageToCrop = null; bytesToCrop = null }

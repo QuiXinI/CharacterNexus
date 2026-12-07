@@ -850,8 +850,11 @@ fun CharacterWindow(
             imageBitmap = state.imageToCrop!!,
             onCrop = { cropped ->
                 scope.launch {
+                    val originalBytes = state.bytesToCrop ?: return@launch
+                    state.imageToCrop = null
+                    state.bytesToCrop = null
+
                     val croppedBytes = ImageProcessor.encodeToByteArray(cropped)
-                    val originalBytes = state.bytesToCrop!!
 
                     ImageManager.saveCharacterImages(
                         characterUuid = character.uuid,
@@ -866,8 +869,6 @@ fun CharacterWindow(
                     if (!state.isThemeSeedManual) {
                         state.themeSeedColorArgb = seedColor
                     }
-                    state.imageToCrop = null
-                    state.bytesToCrop = null
                 }
             },
             onDismiss = { state.imageToCrop = null; state.bytesToCrop = null }

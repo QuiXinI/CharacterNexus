@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalWasmJsInterop::class)
+
 package ru.quasaris.characternexus
 
 import okio.FileSystem
@@ -11,6 +13,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import ru.quasaris.characternexus.util.byteArrayToUint8Array
+import ru.quasaris.characternexus.util.uint8ArrayToByteArray
+import kotlin.js.ExperimentalWasmJsInterop
 
 class WasmPlatform: Platform {
     override val name: String = "Web with Kotlin/Wasm"
@@ -54,10 +59,16 @@ class LocalStorageFileSystem(private val delegate: FileSystem = FakeFileSystem()
                         }
                     }
                     try {
-                        delegate.write(path) {
-                            writeUtf8(content)
+                        val bytes = if (content.startsWith("BASE64:")) {
+                            val b64 = content.removePrefix("BASE64:")
+                            uint8ArrayToByteArray(base64ToBytesJs(b64))
+                        } else {
+                            content.encodeToByteArray()
                         }
-                        println("LocalStorageFileSystem: restored file from localStorage -> $path")
+                        delegate.write(path) {
+                            write(bytes)
+                        }
+                        println("LocalStorageFileSystem: restored file from localStorage -> $path (bytes: ${bytes.size})")
                     } catch (e: Exception) {
                         println("LocalStorageFileSystem: error writing restored file $path: ${e.message}")
                     }
@@ -72,10 +83,12 @@ class LocalStorageFileSystem(private val delegate: FileSystem = FakeFileSystem()
     private fun persist(path: Path) {
         try {
             if (delegate.exists(path) && delegate.metadataOrNull(path)?.isDirectory == false) {
-                val content = delegate.read(path) { readUtf8() }
+                val bytes = delegate.read(path) { readByteArray() }
+                val u8 = byteArrayToUint8Array(bytes)
+                val base64 = bytesToBase64Js(u8)
                 val key = "characternexus_fs_$path"
-                kotlinx.browser.window.localStorage.setItem(key, content)
-                println("LocalStorageFileSystem: persisted file -> $key (size: ${content.length})")
+                kotlinx.browser.window.localStorage.setItem(key, "BASE64:$base64")
+                println("LocalStorageFileSystem: persisted file -> $key (bytes: ${bytes.size})")
             }
         } catch (e: Exception) {
             println("LocalStorageFileSystem: failed to persist $path: ${e.message}")
@@ -145,6 +158,14 @@ class LocalStorageFileSystem(private val delegate: FileSystem = FakeFileSystem()
         delegate.deleteRecursively(fileOrDirectory, missingOk)
     }
 }
+
+@Suppress("UNUSED_PARAMETER")
+private fun bytesToBase64Js(u8: JsAny): String =
+    js("(() => { let binary = ''; const len = u8.length; for (let i = 0; i < len; i++) { binary += String.fromCharCode(u8[i]); } return btoa(binary); })()")
+
+@Suppress("UNUSED_PARAMETER")
+private fun base64ToBytesJs(b64: String): JsAny =
+    js("(() => { const binary = atob(b64); const len = binary.length; const u8 = new Uint8Array(len); for (let i = 0; i < len; i++) { u8[i] = binary.charCodeAt(i); } return u8; })()")
 
 private val _localStorageFileSystem = LocalStorageFileSystem().apply {
     try {

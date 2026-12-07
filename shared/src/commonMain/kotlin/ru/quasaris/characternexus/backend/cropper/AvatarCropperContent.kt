@@ -52,6 +52,7 @@ fun AvatarCropperContent(
     
     val state = imageCropper.cropState ?: return
     val useHaze = (hazeState != null) && forceBlurEnabled
+    var isCropping by remember { mutableStateOf(false) }
 
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -133,11 +134,18 @@ fun AvatarCropperContent(
                             },
                             actions = {
                                 TextButton(
+                                    enabled = !isCropping,
                                     onClick = {
+                                        if (isCropping) return@TextButton
+                                        isCropping = true
                                         scope.launch {
-                                            val result = imageCropper.cropImage(imageBitmap)
-                                            if (result is ImageCropResult.Success) {
-                                                onCrop(result.bitmap)
+                                            try {
+                                                val result = imageCropper.cropImage(imageBitmap)
+                                                if (result is ImageCropResult.Success) {
+                                                    onCrop(result.bitmap)
+                                                }
+                                            } finally {
+                                                isCropping = false
                                             }
                                         }
                                     }

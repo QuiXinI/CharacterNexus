@@ -184,6 +184,9 @@ kotlin {
         jsMain.dependencies {
             implementation(libs.wrappers.browser)
         }
+        wasmJsMain.dependencies {
+            implementation(npm("fflate", "0.8.2"))
+        }
     }
 }
 

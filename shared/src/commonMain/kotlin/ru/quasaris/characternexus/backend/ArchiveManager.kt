@@ -13,6 +13,7 @@ import ru.quasaris.characternexus.util.log
 import ru.quasaris.characternexus.util.generateUuid
 import ru.quasaris.characternexus.util.ZipUtils
 import ru.quasaris.characternexus.util.Logger
+import ru.quasaris.characternexus.util.decodeBytesSmart
 import okio.ByteString.Companion.decodeBase64
 import kotlinx.serialization.json.*
 
@@ -316,12 +317,7 @@ object ArchiveManager {
      * but falls back to other encodings if result contains garbage.
      */
     private fun decodeSmart(bytes: ByteArray): String {
-        val utf8 = bytes.decodeToString()
-        // If it contains multiple replacement characters, it's likely not UTF-8
-        if (utf8.count { it == '\uFFFD' } > 3) {
-            Logger.d("ArchiveManager", "UTF-8 decode looks like garbage, trying fallback (encoding logic is platform-specific, but using best effort)")
-        }
-        return utf8
+        return decodeBytesSmart(bytes)
     }
 
     private fun parseCharacterContent(jsonString: String): Character? {

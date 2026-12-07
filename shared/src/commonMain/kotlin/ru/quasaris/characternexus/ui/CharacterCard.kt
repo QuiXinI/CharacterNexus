@@ -59,21 +59,25 @@ fun CharacterCard(
         FolderColors.getThemeAdaptedColor(folderColorArgb, isDark)
     }
 
-    val imagePath by produceState<okio.Path?>(initialValue = null, character.imageData, character.uuid) {
+    val imageBytes by produceState<ByteArray?>(initialValue = null, character.imageData, character.uuid) {
         value = kotlinx.coroutines.withContext(ru.quasaris.characternexus.ioDispatcher) {
             val imageData = character.imageData ?: ""
             if (imageData.isNotEmpty() && imageData.length < 100) {
                 val thumb = ImageManager.getThumbnailFile(imageData, character.uuid)
-                if (platformFileSystem.exists(thumb)) thumb
-                else {
+                val targetPath = if (platformFileSystem.exists(thumb)) thumb else {
                     val portrait = ImageManager.getPortraitFile(imageData, character.uuid)
                     if (platformFileSystem.exists(portrait)) portrait else null
                 }
+                if (targetPath != null) {
+                    try {
+                        platformFileSystem.read(targetPath) { readByteArray() }
+                    } catch (_: Exception) { null }
+                } else null
             } else null
         }
     }
 
-    val imageExists = imagePath != null
+    val imageExists = imageBytes != null
 
     val themeMode = LocalAppThemeMode.current
     val isBlack = themeMode == AppThemeMode.OFF
@@ -172,8 +176,8 @@ fun CharacterCard(
                         if (imageExists) {
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalPlatformContext.current)
-                                    .data(imagePath)
-                                    .memoryCacheKey("${imagePath}_${character.imageData}")
+                                    .data(imageBytes)
+                                    .memoryCacheKey("${character.uuid}_${character.imageData}")
                                     .crossfade(true)
                                     .build(),
                                 contentDescription = "Иконка",
@@ -254,8 +258,8 @@ fun CharacterCard(
                         if (imageExists) {
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalPlatformContext.current)
-                                    .data(imagePath)
-                                    .memoryCacheKey("${imagePath}_${character.imageData}")
+                                    .data(imageBytes)
+                                    .memoryCacheKey("${character.uuid}_${character.imageData}")
                                     .crossfade(true)
                                     .build(),
                                 contentDescription = "Иконка",
