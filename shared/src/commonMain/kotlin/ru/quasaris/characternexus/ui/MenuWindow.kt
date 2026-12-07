@@ -43,6 +43,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import ru.quasaris.characternexus.backend.ArchiveManager
 import ru.quasaris.characternexus.backend.ImportResult
+import ru.quasaris.characternexus.backend.ImportBundleResult
 import ru.quasaris.characternexus.backend.ImageManager
 import ru.quasaris.characternexus.backend.LssAvatarService
 import ru.quasaris.characternexus.backend.SettingsViewModel
@@ -87,7 +88,8 @@ fun MenuWindow(
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
     forceBlurEnabled: Boolean = false,
-    blurPopups: Boolean = false
+    blurPopups: Boolean = false,
+    onNavigateToImportPreview: (ImportBundleResult, String) -> Unit = { _, _ -> }
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -318,47 +320,46 @@ fun MenuWindow(
                 val importedFolders = bundleResult.folders
 
                 if (rawResults.isNotEmpty()) {
-                    val finalResults = mutableListOf<ru.quasaris.characternexus.backend.ImportResult>()
-
-                    if (importedFolders.isNotEmpty()) {
-                        val uuidMap = mutableMapOf<String, String>()
-                        val newFolders = importedFolders.map { f ->
-                            val newUuid = generateUuid()
-                            uuidMap[f.uuid] = newUuid
-                            CharacterFolder(
-                                uuid = newUuid,
-                                name = f.name,
-                                parentFolderUuid = f.parentFolderUuid,
-                                colorArgb = f.colorArgb,
-                                isExpanded = f.isExpanded
-                            )
-                        }.map { f ->
-                            f.copy(parentFolderUuid = f.parentFolderUuid?.let { uuidMap[it] ?: it })
-                        }
-                        newFolders.forEach { onAddFolder(it) }
-
-                        rawResults.forEach { res ->
-                            val newFolderUuid = res.character.folderUuid?.let { uuidMap[it] }
-                            finalResults.add(res.copy(character = res.character.copy(folderUuid = newFolderUuid)))
-                        }
-                    } else if (rawResults.size > 1) {
-                        val targetFolder = onCreateFolder(fileBaseName, null)
-                        rawResults.forEach { res ->
-                            finalResults.add(res.copy(character = res.character.copy(folderUuid = targetFolder.uuid)))
-                        }
+                    if (rawResults.size > 1) {
+                        onNavigateToImportPreview(bundleResult, fileBaseName)
                     } else {
-                        rawResults.forEach { res ->
-                            val validFolderUuid = res.character.folderUuid?.takeIf { fUuid -> folders.any { it.uuid == fUuid } }
-                            finalResults.add(res.copy(character = res.character.copy(folderUuid = validFolderUuid)))
-                        }
-                    }
+                        val finalResults = mutableListOf<ru.quasaris.characternexus.backend.ImportResult>()
 
-                    pendingImportResults.clear()
-                    pendingImportResults.addAll(finalResults)
-                    importTotalCount = finalResults.size
-                    importCurrentIndex = 1
-                    isImporting = true
-                    processNextImport()
+                        if (importedFolders.isNotEmpty()) {
+                            val uuidMap = mutableMapOf<String, String>()
+                            val newFolders = importedFolders.map { f ->
+                                val newUuid = generateUuid()
+                                uuidMap[f.uuid] = newUuid
+                                CharacterFolder(
+                                    uuid = newUuid,
+                                    name = f.name,
+                                    parentFolderUuid = f.parentFolderUuid,
+                                    colorArgb = f.colorArgb,
+                                    isExpanded = f.isExpanded
+                                )
+                            }.map { f ->
+                                f.copy(parentFolderUuid = f.parentFolderUuid?.let { uuidMap[it] ?: it })
+                            }
+                            newFolders.forEach { onAddFolder(it) }
+
+                            rawResults.forEach { res ->
+                                val newFolderUuid = res.character.folderUuid?.let { uuidMap[it] }
+                                finalResults.add(res.copy(character = res.character.copy(folderUuid = newFolderUuid)))
+                            }
+                        } else {
+                            rawResults.forEach { res ->
+                                val validFolderUuid = res.character.folderUuid?.takeIf { fUuid -> folders.any { it.uuid == fUuid } }
+                                finalResults.add(res.copy(character = res.character.copy(folderUuid = validFolderUuid)))
+                            }
+                        }
+
+                        pendingImportResults.clear()
+                        pendingImportResults.addAll(finalResults)
+                        importTotalCount = finalResults.size
+                        importCurrentIndex = 1
+                        isImporting = true
+                        processNextImport()
+                    }
                 } else {
                     importErrorMessage = "Не удалось распознать файл. Пожалуйста, выберите другой файл персонажа."
                 }

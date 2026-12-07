@@ -62,6 +62,7 @@ import ru.quasaris.characternexus.ui.util.LocalDisplayFold
 import ru.quasaris.characternexus.ui.util.rememberDisplayFold
 import ru.quasaris.characternexus.util.*
 import ru.quasaris.characternexus.backend.*
+import ru.quasaris.characternexus.backend.ImportBundleResult
 import ru.quasaris.characternexus.backend.glossary.GlossaryImporter
 import ru.quasaris.characternexus.*
 
@@ -248,6 +249,9 @@ fun App(
                             }
                         }
 
+                        var pendingImportBundle by remember { mutableStateOf<ImportBundleResult?>(null) }
+                        var pendingImportFileBaseName by remember { mutableStateOf("CharactersBundle") }
+
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val useRail = maxWidth >= 600.dp
                             val isFold = displayFold.isPresent
@@ -409,8 +413,127 @@ fun App(
                                                     hazeState = hazeState,
                                                     popupHazeState = overlayHazeState,
                                                     forceBlurEnabled = effectiveBlurFullscreen,
-                                                    blurPopups = effectiveBlurPopups
+                                                    blurPopups = effectiveBlurPopups,
+                                                    onNavigateToImportPreview = { bundle, fileName ->
+                                                        pendingImportBundle = bundle
+                                                        pendingImportFileBaseName = fileName
+                                                        navController.navigate("import_preview")
+                                                    }
                                                 )
+                                            }
+
+                                            composable("import_preview") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Импорт персонажей - Character Nexus Online")
+                                                }
+                                                val bundle = pendingImportBundle
+                                                if (bundle != null) {
+                                                    ImportPreviewWindow(
+                                                        bundleCharacters = bundle.characters,
+                                                        bundleFolders = bundle.folders,
+                                                        fileBaseName = pendingImportFileBaseName,
+                                                        existingCharacters = characters,
+                                                        onNavigateBack = { navController.popBackStack() },
+                                                        onConfirmImport = { selectedResults, importedFolders, onProgress ->
+                                                            scope.launch {
+                                                                try {
+                                                                    val total = selectedResults.size
+                                                                    var current = 0
+                                                                    onProgress(current, total, "", "Инициализация папок и структуры...")
+
+                                                                    val finalResults = mutableListOf<ImportResult>()
+                                                                    if (importedFolders.isNotEmpty()) {
+                                                                        val uuidMap = mutableMapOf<String, String>()
+                                                                        val newFolders = importedFolders.map { f ->
+                                                                            val newUuid = generateUuid()
+                                                                            uuidMap[f.uuid] = newUuid
+                                                                            CharacterFolder(
+                                                                                uuid = newUuid,
+                                                                                name = f.name,
+                                                                                parentFolderUuid = f.parentFolderUuid,
+                                                                                colorArgb = f.colorArgb,
+                                                                                isExpanded = f.isExpanded
+                                                                            )
+                                                                        }.map { f ->
+                                                                            f.copy(parentFolderUuid = f.parentFolderUuid?.let { uuidMap[it] ?: it })
+                                                                        }
+                                                                        newFolders.forEach { characterRepository.addFolder(it) }
+
+                                                                        selectedResults.forEach { res ->
+                                                                            val newFolderUuid = res.character.folderUuid?.let { uuidMap[it] }
+                                                                            finalResults.add(res.copy(character = res.character.copy(folderUuid = newFolderUuid)))
+                                                                        }
+                                                                    } else {
+                                                                        val targetFolder = characterRepository.createFolder(pendingImportFileBaseName, null)
+                                                                        selectedResults.forEach { res ->
+                                                                            finalResults.add(res.copy(character = res.character.copy(folderUuid = targetFolder.uuid)))
+                                                                        }
+                                                                    }
+
+                                                                    finalResults.forEachIndexed { index, next ->
+                                                                        current = index + 1
+                                                                        val charName = next.character.name.ifBlank { "Безымянный" }
+                                                                        onProgress(current, total, charName, "Прочитаны данные персонажа $charName (${next.character.uuid})")
+
+                                                                        val portraitBytes = next.portraitBytes ?: next.originalBytes
+                                                                        try {
+                                                                            if (portraitBytes != null) {
+                                                                                val imgId = next.character.imageData ?: generateUuid()
+                                                                                val charWithImg = next.character.copy(imageData = imgId)
+                                                                                ImageManager.saveCharacterImages(
+                                                                                    characterUuid = charWithImg.uuid,
+                                                                                    originalBytes = next.originalBytes ?: portraitBytes,
+                                                                                    portraitBytes = portraitBytes,
+                                                                                    croppedBytes = portraitBytes
+                                                                                )
+                                                                                updateCharacter(charWithImg)
+                                                                                onProgress(current, total, charName, "Записан портрет и данные персонажа $charName (${next.character.uuid})")
+                                                                            } else if (next.character.avatarUrl != null) {
+                                                                                onProgress(current, total, charName, "Загрузка аватара по URL для $charName...")
+                                                                                val avatarBytes = LssAvatarService.downloadAvatar(next.character)
+                                                                                if (avatarBytes != null) {
+                                                                                    val imgId = next.character.imageData ?: generateUuid()
+                                                                                    val charWithImg = next.character.copy(imageData = imgId)
+                                                                                    ImageManager.saveCharacterImages(
+                                                                                        characterUuid = charWithImg.uuid,
+                                                                                        originalBytes = avatarBytes,
+                                                                                        portraitBytes = avatarBytes,
+                                                                                        croppedBytes = avatarBytes
+                                                                                    )
+                                                                                    updateCharacter(charWithImg)
+                                                                                    onProgress(current, total, charName, "Записан аватар и данные персонажа $charName (${next.character.uuid})")
+                                                                                } else {
+                                                                                    updateCharacter(next.character)
+                                                                                    onProgress(current, total, charName, "Записаны данные персонажа $charName (${next.character.uuid}) (без аватара)")
+                                                                                }
+                                                                            } else {
+                                                                                updateCharacter(next.character)
+                                                                                onProgress(current, total, charName, "Записаны данные персонажа $charName (${next.character.uuid})")
+                                                                            }
+                                                                        } catch (e: Exception) {
+                                                                            e.log()
+                                                                            onProgress(current, total, charName, "Ошибка записи персонажа $charName: ${e.message}")
+                                                                            updateCharacter(next.character)
+                                                                        }
+                                                                    }
+                                                                    onProgress(total, total, "", "Импорт успешно завершен!")
+                                                                    kotlinx.coroutines.delay(800L)
+                                                                    characters.clear()
+                                                                    characters.addAll(loadCharacters())
+                                                                } catch (e: Exception) {
+                                                                    e.log()
+                                                                }
+                                                                navController.popBackStack("menu", inclusive = false)
+                                                            }
+                                                        },
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        hazeState = hazeState,
+                                                        popupHazeState = overlayHazeState,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        blurPopups = effectiveBlurPopups,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
                                             }
 
                                             composable("settings") {

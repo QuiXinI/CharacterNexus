@@ -40,7 +40,7 @@ object PowerSavingDebug {
     fun log(msg: String) {
         if (!ENABLED) return
         val n = seq.updateAndGet { it + 1 }
-        println("[PowerSaving] #$n $msg")
+            // println("[PowerSaving] #$n $msg")
         _lines.update { (it + "#$n $msg").takeLast(MAX_LINES) }
     }
 

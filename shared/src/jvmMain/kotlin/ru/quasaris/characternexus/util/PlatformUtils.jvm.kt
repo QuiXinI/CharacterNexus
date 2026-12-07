@@ -227,7 +227,7 @@ private fun isWindowsBatterySaverActive(): Boolean {
         efficiency = rc == 0 && overlay.data.contentEquals(EFFICIENCY_OVERLAY)
     } catch (_: Throwable) { /* старая Windows без overlay-схем */ }
 
-    println("[PowerSaving] win saver=$saver overlay=$overlayHex efficiency=$efficiency")
+    // println("[PowerSaving] win saver=$saver overlay=$overlayHex efficiency=$efficiency")
     return saver || efficiency
 }
 
