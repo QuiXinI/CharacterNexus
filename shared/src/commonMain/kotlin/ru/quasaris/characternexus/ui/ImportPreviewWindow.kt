@@ -12,12 +12,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +55,28 @@ private fun isCharacterDuplicate(imported: Character, existing: CharacterSummary
     }
 
     return levelMatch || raceMatch || classMatch || subclassMatch
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TooltipIconButton(
+    tooltipText: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = {
+            PlainTooltip {
+                Text(tooltipText)
+            }
+        },
+        state = rememberTooltipState()
+    ) {
+        IconButton(onClick = onClick) {
+            Icon(icon, contentDescription = tooltipText)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +129,43 @@ fun ImportPreviewWindow(
                 actions = {
                     val selectedCount = selectedMap.values.count { it }
                     if (!isImporting) {
+                        TooltipIconButton(
+                            tooltipText = "Выбрать все / Снять выбор со всех",
+                            icon = Icons.Default.DoneAll,
+                            onClick = {
+                                val allSelected = bundleCharacters.indices.all { selectedMap[it] == true }
+                                bundleCharacters.indices.forEach { selectedMap[it] = !allSelected }
+                            }
+                        )
+                        TooltipIconButton(
+                            tooltipText = "Выбрать / Снять выбор с уже имеющихся персонажей",
+                            icon = Icons.Default.Warning,
+                            onClick = {
+                                val existingIndices = bundleCharacters.indices.filter { idx ->
+                                    existingCharacters.any { existing -> isCharacterDuplicate(bundleCharacters[idx].character, existing) }
+                                }
+                                if (existingIndices.isNotEmpty()) {
+                                    val allExistingSelected = existingIndices.all { selectedMap[it] == true }
+                                    existingIndices.forEach { selectedMap[it] = !allExistingSelected }
+                                }
+                            }
+                        )
+                        TooltipIconButton(
+                            tooltipText = "Выбрать / Снять выбор с новых персонажей",
+                            icon = Icons.Default.PersonAdd,
+                            onClick = {
+                                val newIndices = bundleCharacters.indices.filter { idx ->
+                                    existingCharacters.none { existing -> isCharacterDuplicate(bundleCharacters[idx].character, existing) }
+                                }
+                                if (newIndices.isNotEmpty()) {
+                                    val allNewSelected = newIndices.all { selectedMap[it] == true }
+                                    newIndices.forEach { selectedMap[it] = !allNewSelected }
+                                }
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
                         Button(
                             onClick = {
                                 if (!isImporting && selectedCount > 0) {
@@ -244,60 +307,63 @@ fun ImportPreviewWindow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { selectedMap[index] = !isSelected }
-                                .padding(16.dp),
+                                .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = char.name.ifBlank { "Безымянный персонаж" },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = expText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 12.sp,
-                                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                    )
-                                }
-
-                                Text(
-                                    text = secondLine,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { selectedMap[index] = it }
                                 )
 
-                                if (exists) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Start,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = char.name.ifBlank { "Безымянный персонаж" },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = expText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontSize = 12.sp,
+                                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+
                                     Text(
-                                        text = "Персонаж с таким именем и характеристиками уже существует",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFFE65100), // Тёмно-оранжевый/жёлтый для читаемости текста
-                                        fontWeight = FontWeight.Medium
+                                        text = secondLine,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+
+                                    if (exists) {
+                                        Text(
+                                            text = "Персонаж с таким именем и характеристиками уже существует",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFE65100),
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
                                 }
                             }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { selectedMap[index] = it }
-                            )
                         }
                     }
                 }

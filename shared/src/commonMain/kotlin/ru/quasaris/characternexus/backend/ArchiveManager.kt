@@ -46,7 +46,8 @@ data class CharacterManifest(
 data class ImportResult(
     val character: Character,
     val portraitBytes: ByteArray? = null,
-    val originalBytes: ByteArray? = null
+    val originalBytes: ByteArray? = null,
+    val originalUuid: String = character.uuid
 )
 
 data class ImportBundleResult(
@@ -96,9 +97,14 @@ object ArchiveManager {
             }
         }
 
-        if (characters.size > 1 || folders.isNotEmpty()) {
+        if (characters.isNotEmpty() || folders.isNotEmpty()) {
             val exportedUuids = (characters.map { it.uuid } + folders.map { it.uuid }).toSet()
-            val filteredOrder = globalOrder.filter { it in exportedUuids }
+            val filteredOrder = globalOrder.filter { it in exportedUuids }.toMutableList()
+            exportedUuids.forEach { uuid ->
+                if (uuid !in filteredOrder) {
+                    filteredOrder.add(uuid)
+                }
+            }
 
             val manifest = CharacterManifest(
                 characters = manifestEntries,
@@ -298,6 +304,7 @@ object ArchiveManager {
     }
 
     private fun createImportResult(char: Character, portraitBytes: ByteArray?, originalBytes: ByteArray?): ImportResult {
+        val originalUuid = char.uuid
         val newUuid = generateUuid()
         val newId = (0..Int.MAX_VALUE).random()
         val freshChar = char.copy(
@@ -308,7 +315,8 @@ object ArchiveManager {
         return ImportResult(
             character = freshChar,
             portraitBytes = portraitBytes,
-            originalBytes = originalBytes
+            originalBytes = originalBytes,
+            originalUuid = originalUuid
         )
     }
 

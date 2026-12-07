@@ -6,6 +6,8 @@ import ru.quasaris.characternexus.backend.storage.CharacterStorage
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.ioDispatcher
 import ru.quasaris.characternexus.runBlockingPlatform
+import ru.quasaris.characternexus.util.generateUuid
+import ru.quasaris.characternexus.util.log
 
 class CharacterRepository(
     private val storage: CharacterStorage,
@@ -415,5 +417,161 @@ class CharacterRepository(
             if (it.uuid == folderUuid) it.copy(isExpanded = !it.isExpanded) else it
         }
         saveListState()
+    }
+
+    suspend fun importBundleResult(
+        bundleResult: ImportBundleResult,
+        fileBaseName: String,
+        selectedResults: List<ImportResult>?,
+        onProgress: (Int, Int, String, String) -> Unit
+    ) {
+        val resultsToImport = selectedResults ?: bundleResult.characters
+        if (resultsToImport.isEmpty()) return
+
+        val total = resultsToImport.size
+        var current = 0
+        onProgress(current, total, "", "Инициализация папок и структуры...")
+
+        val uuidMap = mutableMapOf<String, String>() // old folder uuid -> new or existing folder uuid
+        val oldToNewCharUuid = mutableMapOf<String, String>() // old char uuid -> new char uuid
+        val newlyCreatedFolderUuids = mutableSetOf<String>()
+
+        val existingFolders = _foldersState.value
+        val importedFolders = bundleResult.folders
+
+        if (importedFolders.isNotEmpty()) {
+            val pendingFolders = importedFolders.toMutableList()
+            val newlyCreatedFolders = mutableListOf<CharacterFolder>()
+            var iterations = 0
+            while (pendingFolders.isNotEmpty() && iterations < 100) {
+                iterations++
+                val iterator = pendingFolders.iterator()
+                while (iterator.hasNext()) {
+                    val f = iterator.next()
+                    val parentUuid = f.parentFolderUuid
+                    val effectiveParentUuid = if (parentUuid != null) uuidMap[parentUuid] else null
+                    if (parentUuid == null || effectiveParentUuid != null) {
+                        val existing = (_foldersState.value + newlyCreatedFolders).find { existingFolder ->
+                            existingFolder.parentFolderUuid == effectiveParentUuid &&
+                            existingFolder.name.trim().equals(f.name.trim(), ignoreCase = true)
+                        }
+
+                        if (existing != null) {
+                            uuidMap[f.uuid] = existing.uuid
+                        } else {
+                            val newFolder = CharacterFolder(
+                                uuid = generateUuid(),
+                                name = f.name,
+                                parentFolderUuid = effectiveParentUuid,
+                                colorArgb = f.colorArgb,
+                                isExpanded = f.isExpanded
+                            )
+                            newlyCreatedFolders.add(newFolder)
+                            newlyCreatedFolderUuids.add(newFolder.uuid)
+                            addFolder(newFolder)
+                            uuidMap[f.uuid] = newFolder.uuid
+                        }
+                        iterator.remove()
+                    }
+                }
+            }
+        } else {
+            val existingRoot = existingFolders.find { it.parentFolderUuid == null && it.name.trim().equals(fileBaseName.trim(), ignoreCase = true) }
+            existingRoot?.uuid ?: createFolder(fileBaseName, null).uuid
+        }
+
+        val finalResults = mutableListOf<ImportResult>()
+        resultsToImport.forEach { res ->
+            val newFolderUuid = res.character.folderUuid?.let { uuidMap[it] }
+                ?: if (importedFolders.isNotEmpty()) {
+                    existingFolders.find { it.parentFolderUuid == null && it.name.trim().equals(fileBaseName.trim(), ignoreCase = true) }?.uuid
+                        ?: _foldersState.value.firstOrNull { it.name.trim().equals(fileBaseName.trim(), ignoreCase = true) }?.uuid
+                } else null
+
+            val charWithFolder = res.character.copy(folderUuid = newFolderUuid ?: res.character.folderUuid)
+            oldToNewCharUuid[res.originalUuid] = charWithFolder.uuid
+            finalResults.add(res.copy(character = charWithFolder))
+        }
+
+        finalResults.forEachIndexed { index, next ->
+            current = index + 1
+            val charName = next.character.name.ifBlank { "Безымянный" }
+            onProgress(current, total, charName, "Прочитаны данные персонажа $charName (${next.character.uuid})")
+
+            val portraitBytes = next.portraitBytes ?: next.originalBytes
+            try {
+                if (portraitBytes != null) {
+                    val imgId = next.character.imageData ?: generateUuid()
+                    val charWithImg = next.character.copy(imageData = imgId)
+                    ImageManager.saveCharacterImages(
+                        characterUuid = charWithImg.uuid,
+                        originalBytes = next.originalBytes ?: portraitBytes,
+                        portraitBytes = portraitBytes,
+                        croppedBytes = portraitBytes
+                    )
+                    updateCharacter(charWithImg)
+                    onProgress(current, total, charName, "Записан портрет и данные персонажа $charName (${next.character.uuid})")
+                } else if (next.character.avatarUrl != null) {
+                    onProgress(current, total, charName, "Загрузка аватара по URL для $charName...")
+                    val avatarBytes = LssAvatarService.downloadAvatar(next.character)
+                    if (avatarBytes != null) {
+                        val imgId = next.character.imageData ?: generateUuid()
+                        val charWithImg = next.character.copy(imageData = imgId)
+                        ImageManager.saveCharacterImages(
+                            characterUuid = charWithImg.uuid,
+                            originalBytes = avatarBytes,
+                            portraitBytes = avatarBytes,
+                            croppedBytes = avatarBytes
+                        )
+                        updateCharacter(charWithImg)
+                        onProgress(current, total, charName, "Записан аватар и данные персонажа $charName (${next.character.uuid})")
+                    } else {
+                        updateCharacter(next.character)
+                        onProgress(current, total, charName, "Записаны данные персонажа $charName (${next.character.uuid}) (без аватара)")
+                    }
+                } else {
+                    updateCharacter(next.character)
+                    onProgress(current, total, charName, "Записаны данные персонажа $charName (${next.character.uuid})")
+                }
+            } catch (e: Exception) {
+                e.log()
+                onProgress(current, total, charName, "Ошибка записи персонажа $charName: ${e.message}")
+                updateCharacter(next.character)
+            }
+        }
+
+        if (bundleResult.globalOrder.isNotEmpty()) {
+            val mappedOrder = bundleResult.globalOrder.mapNotNull { oldUuid ->
+                val newFolderUuid = uuidMap[oldUuid]
+                if (newFolderUuid != null && newFolderUuid in newlyCreatedFolderUuids) {
+                    newFolderUuid
+                } else {
+                    oldToNewCharUuid[oldUuid]
+                }
+            }
+            if (mappedOrder.isNotEmpty()) {
+                val currentOrder = _globalOrderState.value.toMutableList()
+                currentOrder.removeAll(mappedOrder.toSet())
+
+                val folderContentMap = mutableMapOf<String?, MutableList<String>>()
+                mappedOrder.forEach { uuid ->
+                    val parentUuid = _charactersSummaryState.value.find { it.uuid == uuid }?.folderUuid
+                        ?: _foldersState.value.find { it.uuid == uuid }?.parentFolderUuid
+                    folderContentMap.getOrPut(parentUuid) { mutableListOf() }.add(uuid)
+                }
+
+                folderContentMap.forEach { (parentUuid, uuids) ->
+                    if (parentUuid != null) {
+                        updateGlobalOrderAfterMove(uuids, parentUuid)
+                    } else {
+                        currentOrder.addAll(currentOrder.size, uuids)
+                        _globalOrderState.value = currentOrder
+                    }
+                }
+                saveListState()
+            }
+        }
+
+        onProgress(total, total, "", "Импорт успешно завершен!")
     }
 }
