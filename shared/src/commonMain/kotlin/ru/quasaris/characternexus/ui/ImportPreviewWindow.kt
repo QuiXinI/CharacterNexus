@@ -34,6 +34,8 @@ import ru.quasaris.characternexus.model.Character
 import ru.quasaris.characternexus.model.CharacterSummary
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import dev.chrisbanes.haze.HazeState
+import ru.quasaris.characternexus.monitor.rememberSystemMetricsMonitor
+import ru.quasaris.characternexus.ui.metrics.ImportUsageGraphs
 
 private fun isCharacterDuplicate(imported: Character, existing: CharacterSummary): Boolean {
     val nameMatch = imported.name.isNotBlank() && existing.name.isNotBlank() &&
@@ -99,6 +101,7 @@ fun ImportPreviewWindow(
     val isOled = colorScheme.background == Color.Black
 
     val debugInfoEnabled by settingsViewModel?.debugInfoEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
+    val metricsState = rememberSystemMetricsMonitor()
 
     val selectedMap = remember(bundleCharacters) {
         mutableStateMapOf<Int, Boolean>().apply {
@@ -208,10 +211,16 @@ fun ImportPreviewWindow(
                 contentAlignment = Alignment.Center
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 700.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
+                    ImportUsageGraphs(
+                        metricsState = metricsState,
+                        compact = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     if (debugInfoEnabled) {
                         Text(
                             text = "Консоль отладки импорта",
@@ -221,8 +230,8 @@ fun ImportPreviewWindow(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(320.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .height(260.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color(0xFF1E1E1E))
                                 .padding(16.dp)
                                 .verticalScroll(consoleScrollState)
@@ -242,24 +251,30 @@ fun ImportPreviewWindow(
                             consoleScrollState.animateScrollTo(consoleScrollState.maxValue)
                         }
                     } else {
-                        Text(
-                            text = "Импорт персонажа $importProgressCurrent из $importProgressTotal",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (currentImportingName.isNotBlank()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = currentImportingName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colorScheme.onSurfaceVariant
+                                text = "Импорт персонажа $importProgressCurrent из $importProgressTotal",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (currentImportingName.isNotBlank()) {
+                                Text(
+                                    text = currentImportingName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val progress = if (importProgressTotal > 0) importProgressCurrent.toFloat() / importProgressTotal.toFloat() else 0f
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val progress = if (importProgressTotal > 0) importProgressCurrent.toFloat() / importProgressTotal.toFloat() else 0f
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                        )
                     }
 
                     CircularProgressIndicator(
@@ -292,14 +307,14 @@ fun ImportPreviewWindow(
                     val secondLine = "Уровень $levelStr • $classesText • $raceText"
 
                     val rowBackgroundColor = if (exists) {
-                        Color(0xFFFFB300).copy(alpha = 0.35f) // Жёлтая подсветка
+                        Color(0xFFFFB300).copy(alpha = 0.35f)
                     } else {
                         colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     }
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = rowBackgroundColor),
                         border = if (exists) BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.8f)) else null
                     ) {
@@ -307,14 +322,14 @@ fun ImportPreviewWindow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { selectedMap[index] = !isSelected }
-                                .padding(12.dp),
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 Checkbox(
                                     checked = isSelected,

@@ -34,6 +34,7 @@ okio = "3.18.1"
 reorderable = "3.1.0"
 compose-dnd = "0.5.0"
 jna = "5.14.0"
+oshi = "6.6.5"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -82,6 +83,7 @@ reorderable = { group = "sh.calvin.reorderable", name = "reorderable", version.r
 composeDnd = { module = "com.mohamedrejeb.dnd:compose-dnd", version.ref = "compose-dnd" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+oshi-core = { module = "com.github.oshi:oshi-core", version.ref = "oshi" }
 navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "androidx-navigation" }
 wrappers-browser = { module = "org.jetbrains.kotlin-wrappers:kotlin-browser", version.ref = "kotlin-wrappers" }
 
