@@ -31,6 +31,8 @@ fun ModulesWindow(
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     forceBlurEnabled: Boolean = false,
     settingsViewModel: SettingsViewModel? = null,
+    onNavigateToModuleImportPreview: (ModuleImportData) -> Unit = {},
+    onNavigateToModuleDeletePreview: (List<InstalledModule>) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
@@ -44,40 +46,32 @@ fun ModulesWindow(
         }
     }
 
-    var moduleToDelete by remember { mutableStateOf<InstalledModule?>(null) }
-    var importProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var downgradeData by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var downgradeResult = remember { mutableStateOf<Boolean?>(null) }
     var showImportPicker by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
 
     CommonFilePicker(
         show = showImportPicker,
-        fileExtensions = listOf("spellbook", "sb", "databook", "db", "json")
+        fileExtensions = listOf("spellbook", "sb", "databook", "db", "json", "zip")
     ) { file ->
         showImportPicker = false
-        file?.let {
+        file?.let { platformFile ->
             scope.launch {
-                val result = glossaryImporter.importModule(
-                    bytes = it.readBytes(),
-                    onProgress = { cur, total -> importProgress = cur to total },
-                    onDowngradeConfirm = { name, oldV, newV ->
-                        downgradeData = Triple(name, oldV, newV)
-                        // Ждём ответа пользователя
-                        while (downgradeResult.value == null) {
-                            kotlinx.coroutines.delay(100)
-                        }
-                        val res = downgradeResult.value ?: false
-                        downgradeResult.value = null
-                        downgradeData = null
-                        res
-                    }
-                )
-                importProgress = null
-                when (result) {
-                    is GlossaryImportResult.Success -> refreshTrigger++
-                    is GlossaryImportResult.Cancelled -> {}
-                    is GlossaryImportResult.Failed -> importError = result.reason
+                val bytes = platformFile.readBytes()
+                val manifest = glossaryImporter.parseManifest(bytes)
+                val fileName = platformFile.path.substringAfterLast('/').substringAfterLast('\\')
+                if (manifest != null) {
+                    val existing = moduleManager.getInstalledModules().find { it.manifest.id == manifest.id }
+                    val isDowngrade = existing != null && moduleManager.compareVersions(manifest.version, existing.manifest.version) < 0
+                    val data = ModuleImportData(
+                        fileBaseName = fileName,
+                        bytes = bytes,
+                        manifest = manifest,
+                        existingModule = existing,
+                        isDowngrade = isDowngrade
+                    )
+                    onNavigateToModuleImportPreview(data)
+                } else {
+                    importError = "В архиве '$fileName' не найден manifest.json модуля"
                 }
             }
         }
@@ -162,60 +156,12 @@ fun ModulesWindow(
                 items(filteredModules, key = { it.manifest.id }) { module ->
                     ModuleItem(
                         module = module,
-                        onDelete = { moduleToDelete = module },
+                        onDelete = { onNavigateToModuleDeletePreview(listOf(module)) },
                         onEdit = { editingModule = module }
                     )
                 }
             }
         }
-    }
-
-    if (moduleToDelete != null) {
-        DeleteConfirmationDialog(
-            showDialog = true,
-            onDismiss = { moduleToDelete = null },
-            onConfirm = {
-                moduleManager.deleteModule(moduleToDelete!!.manifest.id, spellbookManager)
-                refreshTrigger++
-            },
-            title = "Удалить модуль?",
-            text = "Вы действительно хотите удалить модуль \"${moduleToDelete?.manifest?.name}\"? Все данные, добавленные этим модулем в глоссарий, будут безвозвратно удалены.",
-            settingsViewModel = settingsViewModel
-        )
-    }
-
-    if (importProgress != null) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Импорт модуля...") },
-            text = {
-                val progress = importProgress // Capture current state
-                if (progress != null) {
-                    Column {
-                        LinearProgressIndicator(
-                            progress = { progress.first.toFloat() / progress.second.toFloat() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("${progress.first} / ${progress.second}", modifier = Modifier.align(Alignment.End))
-                    }
-                }
-            },
-            confirmButton = {}
-        )
-    }
-
-    if (downgradeData != null) {
-        AlertDialog(
-            onDismissRequest = { downgradeResult.value = false },
-            title = { Text("Понижение версии") },
-            text = { Text("Вы хотите понизить версию модуля \"${downgradeData!!.first}\" с ${downgradeData!!.second} до ${downgradeData!!.third}?") },
-            confirmButton = {
-                Button(onClick = { downgradeResult.value = true }) { Text("Да") }
-            },
-            dismissButton = {
-                TextButton(onClick = { downgradeResult.value = false }) { Text("Нет") }
-            }
-        )
     }
 
     importError?.let { reason ->

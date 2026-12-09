@@ -104,14 +104,23 @@ class ModuleManager {
     }
 
     /** Удаляет модуль вместе со всеми сущностями глоссария, которые он добавил. */
-    fun deleteModule(moduleId: String, spellbookManager: SpellbookManager? = null) {
+    fun deleteModule(
+        moduleId: String,
+        spellbookManager: SpellbookManager? = null,
+        onProgress: (current: Int, total: Int, itemName: String, logMsg: String) -> Unit = { _, _, _, _ -> }
+    ) {
         val modules = getInstalledModules().toMutableList()
         val module = modules.find { it.manifest.id == moduleId }
 
         val store = GlossaryStore()
-        module?.manifest?.contents?.forEach { content ->
+        val contents = module?.manifest?.contents ?: emptyList()
+        val total = (contents.size + 1).coerceAtLeast(1)
+
+        contents.forEachIndexed { index, content ->
             val type = GlossaryType.fromWireName(content.type)
+            val itemName = content.file.substringAfterLast('/')
             if (type != null && type != GlossaryType.SPELL) store.delete(type, content.id)
+            onProgress(index + 1, total, itemName, "Удаление элемента глоссария: $itemName (${content.type})")
         }
 
         // Заклинания удаляются по sourceModuleId.
@@ -121,6 +130,8 @@ class ModuleManager {
 
         modules.removeAll { it.manifest.id == moduleId }
         saveModules(modules)
+        val modName = module?.manifest?.name ?: moduleId
+        onProgress(total, total, modName, "Модуль '$modName' успешно удален")
     }
 
     /** Возвращает 1 если v1 > v2, -1 если v1 < v2, 0 если равны. */

@@ -26,9 +26,28 @@ class GlossaryImporter(
     private val store: GlossaryStore = GlossaryStore()
 ) {
 
+    fun parseManifest(bytes: ByteArray): ModuleManifest? {
+        return try {
+            val files = ZipUtils.unzip(bytes)
+            val manifestData = files.entries.find {
+                it.key.equals("manifest.json", ignoreCase = true) || it.key.endsWith("/manifest.json", ignoreCase = true)
+            }?.value ?: return null
+            GlossaryJson.decodeFromString<ModuleManifest>(manifestData.decodeToString())
+        } catch (e: Exception) {
+            e.log()
+            null
+        }
+    }
+
     suspend fun importModule(
         bytes: ByteArray,
         onProgress: (current: Int, total: Int) -> Unit,
+        onDowngradeConfirm: suspend (name: String, oldVersion: String, newVersion: String) -> Boolean
+    ): GlossaryImportResult = importModuleWithLog(bytes, { cur, tot, _, _ -> onProgress(cur, tot) }, onDowngradeConfirm)
+
+    suspend fun importModuleWithLog(
+        bytes: ByteArray,
+        onProgress: (current: Int, total: Int, itemName: String, logMsg: String) -> Unit,
         onDowngradeConfirm: suspend (name: String, oldVersion: String, newVersion: String) -> Boolean
     ): GlossaryImportResult = withContext(ioDispatcher) {
         try {
@@ -56,8 +75,10 @@ class GlossaryImporter(
                 val type = GlossaryType.fromWireName(content.type)
                 val data = findEntry(files, content.file, type)
                 val ok = type != null && data != null && importOne(type, data, manifest)
+                val itemTitle = content.file.substringAfterLast('/')
+                val logMsg = if (ok) "Импортирован элемент: $itemTitle (${content.type})" else "Пропущен элемент: $itemTitle (${content.type})"
                 if (ok && type != null) imported[type] = (imported[type] ?: 0) + 1 else skipped++
-                onProgress(index + 1, total)
+                onProgress(index + 1, total, itemTitle, logMsg)
             }
 
             if (imported.isEmpty()) {

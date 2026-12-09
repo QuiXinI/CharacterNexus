@@ -251,6 +251,9 @@ fun App(
 
                         var pendingImportBundle by remember { mutableStateOf<ImportBundleResult?>(null) }
                         var pendingImportFileBaseName by remember { mutableStateOf("CharactersBundle") }
+                        var pendingModuleImportData by remember { mutableStateOf<ModuleImportData?>(null) }
+                        var pendingCharacterDeleteList by remember { mutableStateOf<List<CharacterSummary>?>(null) }
+                        var pendingModuleDeleteList by remember { mutableStateOf<List<InstalledModule>?>(null) }
 
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val useRail = maxWidth >= 600.dp
@@ -358,11 +361,10 @@ fun App(
                                                         characters.addAll(loadCharacters())
                                                     },
                                                     onDeleteCharacters = { uuidsToDelete ->
-                                                        characterRepository.deleteCharacters(uuidsToDelete)
-                                                        characters.removeAll { it.uuid in uuidsToDelete }
-                                                        if (characters.none { it.uuid == lastCharacterUuid }) {
-                                                            lastCharacterUuid = null
-                                                            onCharacterUuidChange(null)
+                                                        val charsToDelete = characters.filter { it.uuid in uuidsToDelete }
+                                                        if (charsToDelete.isNotEmpty()) {
+                                                            pendingCharacterDeleteList = charsToDelete
+                                                            navController.navigate("character_delete_preview")
                                                         }
                                                     },
                                                     getFullCharacter = getFullCharacter,
@@ -384,13 +386,15 @@ fun App(
                                                         )
                                                     },
                                                     onDeleteFolder = { uuid, delChars ->
-                                                        characterRepository.deleteFolder(
-                                                            uuid,
-                                                            delChars
-                                                        )
-                                                        if (delChars && characters.none { it.uuid == lastCharacterUuid }) {
-                                                            lastCharacterUuid = null
-                                                            onCharacterUuidChange(null)
+                                                        if (delChars) {
+                                                            val folderChars = characters.filter { it.folderUuid == uuid }
+                                                            characterRepository.deleteFolder(uuid, false)
+                                                            if (folderChars.isNotEmpty()) {
+                                                                pendingCharacterDeleteList = folderChars
+                                                                navController.navigate("character_delete_preview")
+                                                            }
+                                                        } else {
+                                                            characterRepository.deleteFolder(uuid, false)
                                                         }
                                                     },
                                                     onMoveCharactersToFolder = { uuids, folderUuid, afterUuid ->
@@ -466,6 +470,131 @@ fun App(
                                                                 val debugActive = settingsViewModel?.debugInfoEnabled?.value == true
                                                                 if (!debugActive) {
                                                                     navController.popBackStack("menu", inclusive = false)
+                                                                }
+                                                            }
+                                                        },
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        hazeState = hazeState,
+                                                        popupHazeState = overlayHazeState,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        blurPopups = effectiveBlurPopups,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
+                                            }
+
+                                            composable("module_import_preview") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Импорт модулей - Character Nexus Online")
+                                                }
+                                                val moduleData = pendingModuleImportData
+                                                if (moduleData != null) {
+                                                    ModuleImportPreviewWindow(
+                                                        modulesToImport = listOf(moduleData),
+                                                        fileBaseName = moduleData.fileBaseName,
+                                                        onNavigateBack = { navController.popBackStack() },
+                                                        onConfirmImport = { selectedModules, onProgress ->
+                                                            scope.launch {
+                                                                try {
+                                                                    selectedModules.forEach { modData ->
+                                                                        if (glossaryImporter != null) {
+                                                                            glossaryImporter.importModuleWithLog(
+                                                                                bytes = modData.bytes,
+                                                                                onProgress = onProgress,
+                                                                                onDowngradeConfirm = { _, _, _ -> true }
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                    kotlinx.coroutines.delay(800L)
+                                                                } catch (e: Exception) {
+                                                                    e.log()
+                                                                }
+                                                                val debugActive = settingsViewModel?.debugInfoEnabled?.value == true
+                                                                if (!debugActive) {
+                                                                    navController.popBackStack()
+                                                                }
+                                                            }
+                                                        },
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        hazeState = hazeState,
+                                                        popupHazeState = overlayHazeState,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        blurPopups = effectiveBlurPopups,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
+                                            }
+
+                                            composable("character_delete_preview") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Удаление персонажей - Character Nexus Online")
+                                                }
+                                                val charsToDelete = pendingCharacterDeleteList
+                                                if (charsToDelete != null) {
+                                                    CharacterDeletePreviewWindow(
+                                                        charactersToDelete = charsToDelete,
+                                                        onNavigateBack = { navController.popBackStack() },
+                                                        onConfirmDelete = { selectedChars, onProgress ->
+                                                            scope.launch {
+                                                                try {
+                                                                    val uuids = selectedChars.map { it.uuid }
+                                                                    characterRepository.deleteCharactersWithProgress(uuids, onProgress)
+                                                                    characters.removeAll { it.uuid in uuids }
+                                                                    if (characters.none { it.uuid == lastCharacterUuid }) {
+                                                                        lastCharacterUuid = null
+                                                                        onCharacterUuidChange(null)
+                                                                    }
+                                                                    kotlinx.coroutines.delay(800L)
+                                                                } catch (e: Exception) {
+                                                                    e.log()
+                                                                }
+                                                                val debugActive = settingsViewModel?.debugInfoEnabled?.value == true
+                                                                if (!debugActive) {
+                                                                    navController.popBackStack("menu", inclusive = false)
+                                                                }
+                                                            }
+                                                        },
+                                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                                        hazeState = hazeState,
+                                                        popupHazeState = overlayHazeState,
+                                                        forceBlurEnabled = effectiveBlurFullscreen,
+                                                        blurPopups = effectiveBlurPopups,
+                                                        settingsViewModel = settingsViewModel
+                                                    )
+                                                }
+                                            }
+
+                                            composable("module_delete_preview") {
+                                                LaunchedEffect(Unit) {
+                                                    setBrowserTitle("Удаление модулей - Character Nexus Online")
+                                                }
+                                                val modulesToDelete = pendingModuleDeleteList
+                                                if (modulesToDelete != null && moduleManager != null) {
+                                                    ModuleDeletePreviewWindow(
+                                                        modulesToDelete = modulesToDelete,
+                                                        onNavigateBack = { navController.popBackStack() },
+                                                        onConfirmDelete = { selectedModules, onProgress ->
+                                                            scope.launch {
+                                                                try {
+                                                                    val total = selectedModules.size
+                                                                    selectedModules.forEachIndexed { index, mod ->
+                                                                        moduleManager.deleteModule(
+                                                                            moduleId = mod.manifest.id,
+                                                                            spellbookManager = spellbookManager,
+                                                                            onProgress = { cur, tot, item, msg ->
+                                                                                val overallCur = index * tot + cur
+                                                                                val overallTot = total * tot
+                                                                                onProgress(overallCur, overallTot, item, msg)
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                    kotlinx.coroutines.delay(800L)
+                                                                } catch (e: Exception) {
+                                                                    e.log()
+                                                                }
+                                                                val debugActive = settingsViewModel?.debugInfoEnabled?.value == true
+                                                                if (!debugActive) {
+                                                                    navController.popBackStack()
                                                                 }
                                                             }
                                                         },
@@ -558,7 +687,15 @@ fun App(
                                                         onOpenDrawer = openDrawerAction,
                                                         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
                                                         forceBlurEnabled = effectiveBlurFullscreen,
-                                                        settingsViewModel = settingsViewModel
+                                                        settingsViewModel = settingsViewModel,
+                                                        onNavigateToModuleImportPreview = { moduleData ->
+                                                            pendingModuleImportData = moduleData
+                                                            navController.navigate("module_import_preview")
+                                                        },
+                                                        onNavigateToModuleDeletePreview = { modulesToDelete ->
+                                                            pendingModuleDeleteList = modulesToDelete
+                                                            navController.navigate("module_delete_preview")
+                                                        }
                                                     )
                                                 }
                                             }
@@ -619,13 +756,16 @@ fun App(
                                                     },
                                                     onOpenDrawer = openDrawerAction,
                                                     onDeleteCharacter = { charToDelete ->
-                                                        deleteCharacter(charToDelete.uuid)
-                                                        characters.removeAll { it.uuid == charToDelete.uuid }
-                                                        if (lastCharacterUuid == charToDelete.uuid) {
-                                                            lastCharacterUuid = null
-                                                            onCharacterUuidChange(null)
-                                                        }
-                                                        navController.popBackStack()
+                                                        val charSummary = characters.find { it.uuid == charToDelete.uuid }
+                                                            ?: CharacterSummary(
+                                                                uuid = charToDelete.uuid,
+                                                                name = charToDelete.name,
+                                                                level = charToDelete.level,
+                                                                characterClass = charToDelete.characterClass,
+                                                                order = charToDelete.race
+                                                            )
+                                                        pendingCharacterDeleteList = listOf(charSummary)
+                                                        navController.navigate("character_delete_preview")
                                                     },
                                                     onSaveChanges = { updatedCharacter ->
                                                         updateCharacter(updatedCharacter)

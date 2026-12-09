@@ -227,6 +227,29 @@ class CharacterRepository(
         }
     }
 
+    suspend fun deleteCharactersWithProgress(
+        uuids: Collection<String>,
+        onProgress: (current: Int, total: Int, charName: String, logMsg: String) -> Unit
+    ) = withContext(ioDispatcher) {
+        if (uuids.isEmpty()) return@withContext
+        val uuidsList = uuids.toList()
+        val total = uuidsList.size
+        val uuidsSet = uuids.toSet()
+
+        val summaries = _charactersSummaryState.value
+        _charactersSummaryState.value = summaries.filter { it.uuid !in uuidsSet }
+        _globalOrderState.value = _globalOrderState.value.filter { it !in uuidsSet }
+
+        uuidsList.forEachIndexed { index, uuid ->
+            val name = summaries.find { it.uuid == uuid }?.name?.ifBlank { "Персонаж" } ?: uuid
+            fullCharactersCache.remove(uuid)
+            ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(uuid)
+            storage.deleteCharacter(uuid)
+            onProgress(index + 1, total, name, "Удален персонаж: $name ($uuid)")
+        }
+        saveListState()
+    }
+
     fun deleteCharacter(uuid: String) {
         deleteCharacters(listOf(uuid))
     }

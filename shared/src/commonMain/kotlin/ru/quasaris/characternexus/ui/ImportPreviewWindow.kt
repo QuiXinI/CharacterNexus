@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Warning
@@ -32,11 +33,103 @@ import ru.quasaris.characternexus.backend.CharacterFolderExport
 import ru.quasaris.characternexus.backend.getNextLevelThreshold
 import ru.quasaris.characternexus.model.Character
 import ru.quasaris.characternexus.model.CharacterSummary
+import ru.quasaris.characternexus.model.InstalledModule
+import ru.quasaris.characternexus.model.ModuleManifest
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.monitor.rememberSystemMetricsMonitor
 import ru.quasaris.characternexus.ui.metrics.ImportUsageGraphs
 import kotlin.time.TimeSource
+
+enum class OperationType {
+    CHARACTER_IMPORT,
+    MODULE_IMPORT,
+    CHARACTER_DELETE,
+    MODULE_DELETE
+}
+
+data class ModuleImportData(
+    val fileBaseName: String,
+    val bytes: ByteArray,
+    val manifest: ModuleManifest,
+    val existingModule: InstalledModule?,
+    val isDowngrade: Boolean
+)
+
+sealed interface OperationItem {
+    val id: String
+    val title: String
+    val subtitle: String
+    val details: String?
+    val isWarning: Boolean
+    val warningText: String?
+    val isDuplicate: Boolean get() = false
+
+    data class CharacterImport(
+        val result: ImportResult,
+        override val isDuplicate: Boolean
+    ) : OperationItem {
+        override val id: String get() = result.character.uuid
+        override val title: String get() = result.character.name.ifBlank { "Безымянный персонаж" }
+        override val subtitle: String get() {
+            val levelStr = result.character.level.filter { it.isDigit() }.ifEmpty { "1" }
+            val classesText = result.character.characterClass.ifBlank {
+                result.character.classes.joinToString(" • ") { it.className }.ifBlank { "Без класса" }
+            }
+            val raceText = result.character.race.ifBlank { "Неизвестный вид" }
+            return "Уровень $levelStr • $classesText • $raceText"
+        }
+        override val details: String? get() {
+            val levelStr = result.character.level.filter { it.isDigit() }.ifEmpty { "1" }
+            val nextLevelExp = getNextLevelThreshold(levelStr)
+            return "${result.character.experience} / $nextLevelExp опыта"
+        }
+        override val isWarning: Boolean get() = isDuplicate
+        override val warningText: String? get() = if (isDuplicate) "Персонаж с таким именем и характеристиками уже существует" else null
+    }
+
+    data class ModuleImport(
+        val data: ModuleImportData
+    ) : OperationItem {
+        override val id: String get() = data.manifest.id
+        override val title: String get() = data.manifest.name.ifBlank { data.manifest.id }
+        override val subtitle: String get() = "Версия: ${data.manifest.version}" + if (data.manifest.description.isNotBlank()) " • ${data.manifest.description}" else ""
+        override val details: String? get() = "${data.manifest.contents.size} элементов глоссария"
+        override val isWarning: Boolean get() = data.existingModule != null || data.isDowngrade
+        override val warningText: String? get() = when {
+            data.isDowngrade -> "Внимание: Понижение версии модуля с ${data.existingModule?.manifest?.version ?: ""} до ${data.manifest.version}"
+            data.existingModule != null -> "Модуль уже установлен (версия ${data.existingModule.manifest.version}). Будет обновлен."
+            else -> null
+        }
+    }
+
+    data class CharacterDelete(
+        val character: CharacterSummary
+    ) : OperationItem {
+        override val id: String get() = character.uuid
+        override val title: String get() = character.name.ifBlank { "Безымянный персонаж" }
+        override val subtitle: String get() {
+            val levelStr = character.level.ifBlank { "1" }
+            val classesText = character.characterClass.ifBlank { "Без класса" }
+            val raceText = character.order.ifBlank { "Неизвестный вид" }
+            return "Уровень $levelStr • $classesText • $raceText"
+        }
+        override val details: String? get() = null
+        override val isWarning: Boolean get() = true
+        override val warningText: String? get() = "Персонаж будет безвозвратно удален из хранилища"
+    }
+
+    data class ModuleDelete(
+        val module: InstalledModule
+    ) : OperationItem {
+        override val id: String get() = module.manifest.id
+        override val title: String get() = module.manifest.name.ifBlank { module.manifest.id }
+        override val subtitle: String get() = "Версия: ${module.manifest.version}"
+        override val details: String? get() = "${module.manifest.contents.size} элементов глоссария"
+        override val isWarning: Boolean get() = true
+        override val warningText: String? get() = "Модуль и все его данные глоссария будут безвозвратно удалены"
+    }
+}
 
 private fun isCharacterDuplicate(imported: Character, existing: CharacterSummary): Boolean {
     val nameMatch = imported.name.isNotBlank() && existing.name.isNotBlank() &&
@@ -82,7 +175,6 @@ fun TooltipIconButton(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportPreviewWindow(
     bundleCharacters: List<ImportResult>,
@@ -98,27 +190,170 @@ fun ImportPreviewWindow(
     blurPopups: Boolean = false,
     settingsViewModel: SettingsViewModel? = null
 ) {
+    val items = remember(bundleCharacters, existingCharacters) {
+        bundleCharacters.map { result ->
+            val isDuplicate = existingCharacters.any { existing -> isCharacterDuplicate(result.character, existing) }
+            OperationItem.CharacterImport(result, isDuplicate)
+        }
+    }
+
+    OperationPreviewWindow(
+        operationType = OperationType.CHARACTER_IMPORT,
+        items = items,
+        fileBaseName = fileBaseName,
+        onNavigateBack = onNavigateBack,
+        onConfirmAction = { selectedItems, onProgress ->
+            val selectedImportResults = selectedItems.filterIsInstance<OperationItem.CharacterImport>().map { it.result }
+            onConfirmImport(selectedImportResults, bundleFolders, onProgress)
+        },
+        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+        hazeState = hazeState,
+        popupHazeState = popupHazeState,
+        forceBlurEnabled = forceBlurEnabled,
+        blurPopups = blurPopups,
+        settingsViewModel = settingsViewModel
+    )
+}
+
+@Composable
+fun ModuleImportPreviewWindow(
+    modulesToImport: List<ModuleImportData>,
+    fileBaseName: String,
+    onNavigateBack: () -> Unit,
+    onConfirmImport: (List<ModuleImportData>, (Int, Int, String, String) -> Unit) -> Unit,
+    onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
+    hazeState: HazeState? = null,
+    popupHazeState: HazeState? = null,
+    forceBlurEnabled: Boolean = false,
+    blurPopups: Boolean = false,
+    settingsViewModel: SettingsViewModel? = null
+) {
+    val items = remember(modulesToImport) {
+        modulesToImport.map { data -> OperationItem.ModuleImport(data) }
+    }
+
+    OperationPreviewWindow(
+        operationType = OperationType.MODULE_IMPORT,
+        items = items,
+        fileBaseName = fileBaseName,
+        onNavigateBack = onNavigateBack,
+        onConfirmAction = { selectedItems, onProgress ->
+            val selectedModuleData = selectedItems.filterIsInstance<OperationItem.ModuleImport>().map { it.data }
+            onConfirmImport(selectedModuleData, onProgress)
+        },
+        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+        hazeState = hazeState,
+        popupHazeState = popupHazeState,
+        forceBlurEnabled = forceBlurEnabled,
+        blurPopups = blurPopups,
+        settingsViewModel = settingsViewModel
+    )
+}
+
+@Composable
+fun CharacterDeletePreviewWindow(
+    charactersToDelete: List<CharacterSummary>,
+    onNavigateBack: () -> Unit,
+    onConfirmDelete: (List<CharacterSummary>, (Int, Int, String, String) -> Unit) -> Unit,
+    onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
+    hazeState: HazeState? = null,
+    popupHazeState: HazeState? = null,
+    forceBlurEnabled: Boolean = false,
+    blurPopups: Boolean = false,
+    settingsViewModel: SettingsViewModel? = null
+) {
+    val items = remember(charactersToDelete) {
+        charactersToDelete.map { OperationItem.CharacterDelete(it) }
+    }
+
+    OperationPreviewWindow(
+        operationType = OperationType.CHARACTER_DELETE,
+        items = items,
+        fileBaseName = "",
+        onNavigateBack = onNavigateBack,
+        onConfirmAction = { selectedItems, onProgress ->
+            val selectedChars = selectedItems.filterIsInstance<OperationItem.CharacterDelete>().map { it.character }
+            onConfirmDelete(selectedChars, onProgress)
+        },
+        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+        hazeState = hazeState,
+        popupHazeState = popupHazeState,
+        forceBlurEnabled = forceBlurEnabled,
+        blurPopups = blurPopups,
+        settingsViewModel = settingsViewModel
+    )
+}
+
+@Composable
+fun ModuleDeletePreviewWindow(
+    modulesToDelete: List<InstalledModule>,
+    onNavigateBack: () -> Unit,
+    onConfirmDelete: (List<InstalledModule>, (Int, Int, String, String) -> Unit) -> Unit,
+    onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
+    hazeState: HazeState? = null,
+    popupHazeState: HazeState? = null,
+    forceBlurEnabled: Boolean = false,
+    blurPopups: Boolean = false,
+    settingsViewModel: SettingsViewModel? = null
+) {
+    val items = remember(modulesToDelete) {
+        modulesToDelete.map { OperationItem.ModuleDelete(it) }
+    }
+
+    OperationPreviewWindow(
+        operationType = OperationType.MODULE_DELETE,
+        items = items,
+        fileBaseName = "",
+        onNavigateBack = onNavigateBack,
+        onConfirmAction = { selectedItems, onProgress ->
+            val selectedModules = selectedItems.filterIsInstance<OperationItem.ModuleDelete>().map { it.module }
+            onConfirmDelete(selectedModules, onProgress)
+        },
+        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+        hazeState = hazeState,
+        popupHazeState = popupHazeState,
+        forceBlurEnabled = forceBlurEnabled,
+        blurPopups = blurPopups,
+        settingsViewModel = settingsViewModel
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun OperationPreviewWindow(
+    operationType: OperationType,
+    items: List<OperationItem>,
+    fileBaseName: String,
+    onNavigateBack: () -> Unit,
+    onConfirmAction: (List<OperationItem>, (Int, Int, String, String) -> Unit) -> Unit,
+    onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
+    hazeState: HazeState? = null,
+    popupHazeState: HazeState? = null,
+    forceBlurEnabled: Boolean = false,
+    blurPopups: Boolean = false,
+    settingsViewModel: SettingsViewModel? = null
+) {
     val colorScheme = MaterialTheme.colorScheme
     val isOled = colorScheme.background == Color.Black
 
     val debugInfoEnabled by settingsViewModel?.debugInfoEnabled?.collectAsState() ?: remember { mutableStateOf(false) }
     val metricsState = rememberSystemMetricsMonitor()
 
-    val selectedMap = remember(bundleCharacters) {
+    val selectedMap = remember(items) {
         mutableStateMapOf<Int, Boolean>().apply {
-            bundleCharacters.forEachIndexed { index, _ ->
+            items.forEachIndexed { index, _ ->
                 put(index, true)
             }
         }
     }
 
-    var isImporting by remember { mutableStateOf(false) }
-    var importFinished by remember { mutableStateOf(false) }
-    var importProgressCurrent by remember { mutableStateOf(0) }
-    var importProgressTotal by remember { mutableStateOf(0) }
-    var currentImportingName by remember { mutableStateOf("") }
+    var isProcessing by remember { mutableStateOf(false) }
+    var operationFinished by remember { mutableStateOf(false) }
+    var progressCurrent by remember { mutableStateOf(0) }
+    var progressTotal by remember { mutableStateOf(0) }
+    var currentItemName by remember { mutableStateOf("") }
 
-    val importLogs = remember { mutableStateListOf<Pair<String, String>>() }
+    val operationLogs = remember { mutableStateListOf<Pair<String, String>>() }
     val listState = rememberLazyListState()
 
     var timeMark by remember { mutableStateOf(TimeSource.Monotonic.markNow()) }
@@ -127,9 +362,8 @@ fun ImportPreviewWindow(
     var maxHeapMb by remember { mutableStateOf(0) }
     var avgHeapMb by remember { mutableStateOf(0) }
 
-    // Continuously capture memory and IO stats during import so report never shows zeros
-    LaunchedEffect(isImporting, metricsState) {
-        if (isImporting) {
+    LaunchedEffect(isProcessing, metricsState) {
+        if (isProcessing) {
             if (metricsState.heapSamples.isNotEmpty()) {
                 val currentMax = metricsState.heapSamples.maxOrNull() ?: 0
                 val currentAvg = metricsState.heapSamples.average().toInt()
@@ -141,11 +375,20 @@ fun ImportPreviewWindow(
         }
     }
 
-    LaunchedEffect(importLogs.size, debugInfoEnabled) {
-        if (debugInfoEnabled && importLogs.isNotEmpty()) {
-            listState.animateScrollToItem((importLogs.size - 1).coerceAtLeast(0))
+    LaunchedEffect(operationLogs.size, debugInfoEnabled) {
+        if (debugInfoEnabled && operationLogs.isNotEmpty()) {
+            listState.animateScrollToItem((operationLogs.size - 1).coerceAtLeast(0))
         }
     }
+
+    val titleText = when (operationType) {
+        OperationType.CHARACTER_IMPORT -> if (fileBaseName.isNotBlank()) "Импорт персонажей ($fileBaseName)" else "Импорт персонажей"
+        OperationType.MODULE_IMPORT -> if (fileBaseName.isNotBlank()) "Импорт модулей ($fileBaseName)" else "Импорт модулей"
+        OperationType.CHARACTER_DELETE -> "Удаление персонажей"
+        OperationType.MODULE_DELETE -> "Удаление модулей"
+    }
+
+    val isDeletion = operationType == OperationType.CHARACTER_DELETE || operationType == OperationType.MODULE_DELETE
 
     Scaffold(
         topBar = {
@@ -169,13 +412,13 @@ fun ImportPreviewWindow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f, fill = false)
                         ) {
-                            if (!isImporting || importFinished) {
+                            if (!isProcessing || operationFinished) {
                                 IconButton(onClick = onNavigateBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                                 }
                             }
                             Text(
-                                text = if (isImporting) "Импорт персонажей..." else "Импорт персонажей ($fileBaseName)",
+                                text = if (isProcessing) titleText.replace("Импорт", "Импорт...").replace("Удаление", "Удаление...") else titleText,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -183,7 +426,7 @@ fun ImportPreviewWindow(
                             )
                         }
 
-                        if (!isImporting) {
+                        if (!isProcessing) {
                             val selectedCount = selectedMap.values.count { it }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -193,61 +436,68 @@ fun ImportPreviewWindow(
                                     tooltipText = "Выбрать все / Снять выбор со всех",
                                     icon = Icons.Default.DoneAll,
                                     onClick = {
-                                        val allSelected = bundleCharacters.indices.all { selectedMap[it] == true }
-                                        bundleCharacters.indices.forEach { selectedMap[it] = !allSelected }
+                                        val allSelected = items.indices.all { selectedMap[it] == true }
+                                        items.indices.forEach { selectedMap[it] = !allSelected }
                                     }
                                 )
-                                TooltipIconButton(
-                                    tooltipText = "Выбрать / Снять выбор с уже имеющихся персонажей",
-                                    icon = Icons.Default.Warning,
-                                    onClick = {
-                                        val existingIndices = bundleCharacters.indices.filter { idx ->
-                                            existingCharacters.any { existing -> isCharacterDuplicate(bundleCharacters[idx].character, existing) }
+
+                                if (operationType == OperationType.CHARACTER_IMPORT) {
+                                    TooltipIconButton(
+                                        tooltipText = "Выбрать / Снять выбор с имеющихся персонажей",
+                                        icon = Icons.Default.Warning,
+                                        onClick = {
+                                            val dupIndices = items.indices.filter { items[it].isDuplicate }
+                                            if (dupIndices.isNotEmpty()) {
+                                                val allDupSelected = dupIndices.all { selectedMap[it] == true }
+                                                dupIndices.forEach { selectedMap[it] = !allDupSelected }
+                                            }
                                         }
-                                        if (existingIndices.isNotEmpty()) {
-                                            val allExistingSelected = existingIndices.all { selectedMap[it] == true }
-                                            existingIndices.forEach { selectedMap[it] = !allExistingSelected }
+                                    )
+                                    TooltipIconButton(
+                                        tooltipText = "Выбрать / Снять выбор с новых персонажей",
+                                        icon = Icons.Default.PersonAdd,
+                                        onClick = {
+                                            val newIndices = items.indices.filter { !items[it].isDuplicate }
+                                            if (newIndices.isNotEmpty()) {
+                                                val allNewSelected = newIndices.all { selectedMap[it] == true }
+                                                newIndices.forEach { selectedMap[it] = !allNewSelected }
+                                            }
                                         }
-                                    }
-                                )
-                                TooltipIconButton(
-                                    tooltipText = "Выбрать / Снять выбор с новых персонажей",
-                                    icon = Icons.Default.PersonAdd,
-                                    onClick = {
-                                        val newIndices = bundleCharacters.indices.filter { idx ->
-                                            existingCharacters.none { existing -> isCharacterDuplicate(bundleCharacters[idx].character, existing) }
-                                        }
-                                        if (newIndices.isNotEmpty()) {
-                                            val allNewSelected = newIndices.all { selectedMap[it] == true }
-                                            newIndices.forEach { selectedMap[it] = !allNewSelected }
-                                        }
-                                    }
-                                )
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.width(4.dp))
 
+                                val buttonLabel = if (isDeletion) "Удалить ($selectedCount)" else "Импортировать ($selectedCount)"
+                                val buttonColors = if (isDeletion) {
+                                    ButtonDefaults.buttonColors(containerColor = colorScheme.error, contentColor = colorScheme.onError)
+                                } else {
+                                    ButtonDefaults.buttonColors(containerColor = colorScheme.primary)
+                                }
+
                                 Button(
                                     onClick = {
-                                        if (!isImporting && selectedCount > 0) {
-                                            isImporting = true
-                                            importFinished = false
+                                        if (!isProcessing && selectedCount > 0) {
+                                            isProcessing = true
+                                            operationFinished = false
                                             timeMark = TimeSource.Monotonic.markNow()
-                                            val resultsToImport = bundleCharacters.filterIndexed { index, _ -> selectedMap[index] == true }
-                                            importProgressTotal = resultsToImport.size
-                                            importProgressCurrent = 0
-                                            importLogs.clear()
-                                            importLogs.add("INFO" to "Начало процесса импорта (${resultsToImport.size} персонажей)...")
+                                            val selectedToProcess = items.filterIndexed { index, _ -> selectedMap[index] == true }
+                                            progressTotal = selectedToProcess.size
+                                            progressCurrent = 0
+                                            operationLogs.clear()
+                                            val startMsg = if (isDeletion) "Начало процесса удаления ($selectedCount элементов)..." else "Начало процесса импорта ($selectedCount элементов)..."
+                                            operationLogs.add("INFO" to startMsg)
 
-                                            onConfirmImport(resultsToImport, bundleFolders) { current, total, charName, logMsg ->
-                                                importProgressCurrent = current
-                                                importProgressTotal = total
-                                                currentImportingName = charName
+                                            onConfirmAction(selectedToProcess) { current, total, itemName, logMsg ->
+                                                progressCurrent = current
+                                                progressTotal = total
+                                                currentItemName = itemName
                                                 if (logMsg.isNotBlank()) {
                                                     val lvl = if (logMsg.contains("ошибка", ignoreCase = true)) "ERROR" else "INFO"
-                                                    importLogs.add(lvl to logMsg)
+                                                    operationLogs.add(lvl to logMsg)
                                                 }
                                                 if (current >= total) {
-                                                    importFinished = true
+                                                    operationFinished = true
                                                     val elapsed = timeMark.elapsedNow()
                                                     val sec = elapsed.inWholeSeconds
                                                     elapsedSec = if (sec >= 60) "${sec / 60}m ${sec % 60}s" else "${sec}s"
@@ -256,14 +506,20 @@ fun ImportPreviewWindow(
                                                         avgHeapMb = metricsState.heapSamples.average().toInt()
                                                     }
                                                     peakIoKb = maxOf(peakIoKb, metricsState.ioSamples.maxOfOrNull { it.totalKbPerSec } ?: 0L)
-                                                    importLogs.add("INFO" to "Импорт успешно завершен за $elapsedSec.")
+                                                    val finishMsg = if (isDeletion) "Удаление успешно завершено за $elapsedSec." else "Импорт успешно завершен за $elapsedSec."
+                                                    operationLogs.add("INFO" to finishMsg)
                                                 }
                                             }
                                         }
                                     },
-                                    enabled = selectedCount > 0
+                                    enabled = selectedCount > 0,
+                                    colors = buttonColors
                                 ) {
-                                    Text("Импортировать ($selectedCount)")
+                                    if (isDeletion) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(buttonLabel, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -273,7 +529,7 @@ fun ImportPreviewWindow(
         },
         containerColor = colorScheme.background
     ) { paddingValues ->
-        if (isImporting) {
+        if (isProcessing) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -290,14 +546,14 @@ fun ImportPreviewWindow(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    val progress = if (importProgressTotal > 0) importProgressCurrent.toFloat() / importProgressTotal.toFloat() else 0f
+                    val progress = if (progressTotal > 0) progressCurrent.toFloat() / progressTotal.toFloat() else 0f
 
-                    val headerTitle = if (importFinished) {
+                    val headerTitle = if (operationFinished) {
                         "Все готово!"
-                    } else if (currentImportingName.isNotBlank()) {
-                        "Импорт персонажа: $currentImportingName"
+                    } else if (currentItemName.isNotBlank()) {
+                        if (isDeletion) "Удаление: $currentItemName" else "Обработка: $currentItemName"
                     } else {
-                        "Импорт персонажей..."
+                        if (isDeletion) "Удаление элементов..." else "Импорт элементов..."
                     }
 
                     Row(
@@ -316,13 +572,13 @@ fun ImportPreviewWindow(
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = colorScheme.primary.copy(alpha = 0.15f)
+                            color = if (isDeletion) colorScheme.error.copy(alpha = 0.15f) else colorScheme.primary.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = "$importProgressCurrent / $importProgressTotal",
+                                text = "$progressCurrent / $progressTotal",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = colorScheme.primary,
+                                color = if (isDeletion) colorScheme.error else colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -333,14 +589,15 @@ fun ImportPreviewWindow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(RoundedCornerShape(5.dp)),
+                        color = if (isDeletion) colorScheme.error else colorScheme.primary
                     )
 
-                    if (!importFinished && currentImportingName.isNotBlank()) {
+                    if (!operationFinished && currentItemName.isNotBlank()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            color = if (isDeletion) colorScheme.errorContainer.copy(alpha = 0.25f) else colorScheme.surfaceVariant.copy(alpha = 0.4f)
                         ) {
                             Row(
                                 modifier = Modifier.padding(16.dp),
@@ -349,16 +606,17 @@ fun ImportPreviewWindow(
                             ) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.5.dp
+                                    strokeWidth = 2.5.dp,
+                                    color = if (isDeletion) colorScheme.error else colorScheme.primary
                                 )
                                 Column {
                                     Text(
-                                        text = "Импортируется прямо сейчас:",
+                                        text = if (isDeletion) "Удаляется прямо сейчас:" else "Обрабатывается прямо сейчас:",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = currentImportingName,
+                                        text = currentItemName,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = colorScheme.onSurface
@@ -390,9 +648,9 @@ fun ImportPreviewWindow(
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                itemsIndexed(importLogs) { _, (level, msg) ->
+                                itemsIndexed(operationLogs) { _, (level, msg) ->
                                     val isError = level == "ERROR"
-                                    val badgeColor = if (isError) colorScheme.error else colorScheme.primary
+                                    val badgeColor = if (isError) colorScheme.error else (if (isDeletion) colorScheme.error else colorScheme.primary)
                                     val badgeText = if (isError) "E" else "I"
 
                                     Row(
@@ -427,14 +685,15 @@ fun ImportPreviewWindow(
                                     }
                                 }
 
-                                if (importFinished) {
+                                if (operationFinished) {
                                     item {
                                         Spacer(modifier = Modifier.height(8.dp))
+                                        val summaryColor = if (isDeletion) colorScheme.error else Color(0xFF006B5F)
                                         Surface(
                                             modifier = Modifier.fillMaxWidth(),
                                             shape = RoundedCornerShape(16.dp),
-                                            color = Color(0xFF006B5F).copy(alpha = 0.12f),
-                                            border = BorderStroke(1.dp, Color(0xFF006B5F).copy(alpha = 0.4f))
+                                            color = summaryColor.copy(alpha = 0.12f),
+                                            border = BorderStroke(1.dp, summaryColor.copy(alpha = 0.4f))
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(16.dp),
@@ -446,14 +705,14 @@ fun ImportPreviewWindow(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Text(
-                                                        text = "Импорт успешно завершен",
+                                                        text = if (isDeletion) "Удаление успешно завершено" else "Импорт успешно завершен",
                                                         style = MaterialTheme.typography.titleMedium,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFF006B5F)
+                                                        color = summaryColor
                                                     )
                                                     Surface(
                                                         shape = CircleShape,
-                                                        color = Color(0xFF006B5F)
+                                                        color = summaryColor
                                                     ) {
                                                         Icon(
                                                             Icons.Default.Check,
@@ -464,7 +723,7 @@ fun ImportPreviewWindow(
                                                     }
                                                 }
 
-                                                HorizontalDivider(color = Color(0xFF006B5F).copy(alpha = 0.2f))
+                                                HorizontalDivider(color = summaryColor.copy(alpha = 0.2f))
 
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Column(modifier = Modifier.weight(1f)) {
@@ -472,8 +731,8 @@ fun ImportPreviewWindow(
                                                         Text(elapsedSec, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
                                                     }
                                                     Column(modifier = Modifier.weight(1f)) {
-                                                        Text("ПЕРСОНАЖЕЙ", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colorScheme.onSurfaceVariant)
-                                                        Text("$importProgressTotal", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                                                        Text("ЭЛЕМЕНТОВ", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colorScheme.onSurfaceVariant)
+                                                        Text("$progressTotal", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
 
@@ -503,11 +762,11 @@ fun ImportPreviewWindow(
                             }
                         }
 
-                        if (importFinished) {
+                        if (operationFinished) {
                             Button(
                                 onClick = onNavigateBack,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary)
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isDeletion) colorScheme.error else colorScheme.primary)
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -516,16 +775,17 @@ fun ImportPreviewWindow(
                         }
                     } else {
                         Spacer(modifier = Modifier.height(12.dp))
-                        if (!importFinished) {
+                        if (!operationFinished) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(48.dp),
-                                strokeWidth = 4.dp
+                                strokeWidth = 4.dp,
+                                color = if (isDeletion) colorScheme.error else colorScheme.primary
                             )
                         } else {
                             Button(
                                 onClick = onNavigateBack,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary)
+                                colors = ButtonDefaults.buttonColors(containerColor = if (isDeletion) colorScheme.error else colorScheme.primary)
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -543,32 +803,54 @@ fun ImportPreviewWindow(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                itemsIndexed(bundleCharacters) { index, result ->
-                    val char = result.character
-                    val isSelected = selectedMap[index] ?: true
-                    val exists = existingCharacters.any { existing -> isCharacterDuplicate(char, existing) }
-
-                    val levelStr = char.level.filter { it.isDigit() }.ifEmpty { "1" }
-                    val nextLevelExp = getNextLevelThreshold(levelStr)
-                    val expText = "${char.experience} / $nextLevelExp опыта"
-
-                    val classesText = char.characterClass.ifBlank {
-                        char.classes.joinToString(" • ") { it.className }.ifBlank { "Без класса" }
+                if (isDeletion) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colorScheme.errorContainer.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = colorScheme.error)
+                                Text(
+                                    text = if (operationType == OperationType.CHARACTER_DELETE)
+                                        "Внимание: Выбранные персонажи будут безвозвратно удалены из хранилища."
+                                    else
+                                        "Внимание: Выбранные модули и связанные с ними данные глоссария будут безвозвратно удалены.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
-                    val raceText = char.race.ifBlank { "Неизвестный вид" }
-                    val secondLine = "Уровень $levelStr • $classesText • $raceText"
+                }
 
-                    val rowBackgroundColor = if (exists) {
-                        Color(0xFFFFB300).copy(alpha = 0.35f)
-                    } else {
-                        colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                itemsIndexed(items) { index, item ->
+                    val isSelected = selectedMap[index] ?: true
+
+                    val rowBackgroundColor = when {
+                        isDeletion -> colorScheme.errorContainer.copy(alpha = 0.25f)
+                        item.isWarning -> Color(0xFFFFB300).copy(alpha = 0.35f)
+                        else -> colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    }
+
+                    val borderColor = when {
+                        isDeletion -> BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.5f))
+                        item.isWarning -> BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.8f))
+                        else -> null
                     }
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = rowBackgroundColor),
-                        border = if (exists) BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.8f)) else null
+                        border = borderColor
                     ) {
                         Row(
                             modifier = Modifier
@@ -585,7 +867,8 @@ fun ImportPreviewWindow(
                             ) {
                                 Checkbox(
                                     checked = isSelected,
-                                    onCheckedChange = { selectedMap[index] = it }
+                                    onCheckedChange = { selectedMap[index] = it },
+                                    colors = if (isDeletion) CheckboxDefaults.colors(checkedColor = colorScheme.error) else CheckboxDefaults.colors()
                                 )
 
                                 Column(
@@ -598,34 +881,36 @@ fun ImportPreviewWindow(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = char.name.ifBlank { "Безымянный персонаж" },
+                                            text = item.title,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = expText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontSize = 12.sp,
-                                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                        )
+                                        item.details?.let { details ->
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = details,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontSize = 12.sp,
+                                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            )
+                                        }
                                     }
 
                                     Text(
-                                        text = secondLine,
+                                        text = item.subtitle,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
 
-                                    if (exists) {
+                                    item.warningText?.let { warn ->
                                         Text(
-                                            text = "Персонаж с таким именем и характеристиками уже существует",
+                                            text = warn,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFFE65100),
+                                            color = if (isDeletion) colorScheme.error else Color(0xFFE65100),
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
