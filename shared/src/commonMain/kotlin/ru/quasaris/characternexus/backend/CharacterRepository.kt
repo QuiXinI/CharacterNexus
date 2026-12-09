@@ -2,6 +2,8 @@ package ru.quasaris.characternexus.backend
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ru.quasaris.characternexus.backend.storage.CharacterStorage
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.ioDispatcher
@@ -36,12 +38,12 @@ class CharacterRepository(
 
     private suspend fun loadSummaries() {
         var state = storage.loadListState()
+        val diskUuids = storage.listCharacterUuids().toSet()
 
         if (state.characters.isEmpty()) {
-            val uuids = storage.listCharacterUuids()
-            if (uuids.isNotEmpty()) {
+            if (diskUuids.isNotEmpty()) {
                 val recovered = mutableListOf<CharacterSummary>()
-                uuids.forEach { uuid ->
+                diskUuids.forEach { uuid ->
                     storage.loadCharacter(uuid)?.let { char ->
                         recovered.add(char.toSummary())
                     }
@@ -50,6 +52,16 @@ class CharacterRepository(
                     state = state.copy(characters = recovered, globalOrder = recovered.map { it.uuid })
                     storage.saveListState(state)
                 }
+            }
+        } else if (diskUuids.isNotEmpty()) {
+            // Sanitize: filter out ghost characters whose directory on disk no longer exists
+            val validCharacters = state.characters.filter { it.uuid in diskUuids }
+            if (validCharacters.size != state.characters.size) {
+                state = state.copy(
+                    characters = validCharacters,
+                    globalOrder = state.globalOrder.filter { it in diskUuids || state.folders.any { f -> f.uuid == it } }
+                )
+                storage.saveListState(state)
             }
         }
 
@@ -117,13 +129,17 @@ class CharacterRepository(
         }
     }
 
+    private val saveListStateMutex = Mutex()
+
     private fun saveListState() {
         appScope.launch {
-            storage.saveListState(CharacterListState(
-                characters = _charactersSummaryState.value,
-                folders = _foldersState.value,
-                globalOrder = _globalOrderState.value
-            ))
+            saveListStateMutex.withLock {
+                storage.saveListState(CharacterListState(
+                    characters = _charactersSummaryState.value,
+                    folders = _foldersState.value,
+                    globalOrder = _globalOrderState.value
+                ))
+            }
         }
     }
 
@@ -193,15 +209,26 @@ class CharacterRepository(
         }
     }
 
-    fun deleteCharacter(uuid: String) {
-        appScope.launch {
-            storage.deleteCharacter(uuid)
+    fun deleteCharacters(uuids: Collection<String>) {
+        if (uuids.isEmpty()) return
+        val uuidsSet = uuids.toSet()
+
+        _charactersSummaryState.value = _charactersSummaryState.value.filter { it.uuid !in uuidsSet }
+        _globalOrderState.value = _globalOrderState.value.filter { it !in uuidsSet }
+
+        uuidsSet.forEach { uuid ->
             fullCharactersCache.remove(uuid)
             ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(uuid)
-            _charactersSummaryState.value = _charactersSummaryState.value.filter { it.uuid != uuid }
-            _globalOrderState.value = _globalOrderState.value.filter { it != uuid }
+        }
+
+        appScope.launch {
+            uuidsSet.forEach { storage.deleteCharacter(it) }
             saveListState()
         }
+    }
+
+    fun deleteCharacter(uuid: String) {
+        deleteCharacters(listOf(uuid))
     }
 
     fun flush() {
@@ -300,10 +327,21 @@ class CharacterRepository(
 
         if (deleteCharacters) {
             val charsToDelete = _charactersSummaryState.value.filter { it.folderUuid in allFolderUuids }
-            charsToDelete.forEach { deleteCharacter(it.uuid) }
+            val charUuidsToDelete = charsToDelete.map { it.uuid }.toSet()
 
             _foldersState.value = _foldersState.value.filter { it.uuid !in allFolderUuids }
-            _globalOrderState.value = _globalOrderState.value.filter { it !in allFolderUuids }
+            _charactersSummaryState.value = _charactersSummaryState.value.filter { it.uuid !in charUuidsToDelete }
+            _globalOrderState.value = _globalOrderState.value.filter { it !in allFolderUuids && it !in charUuidsToDelete }
+
+            charUuidsToDelete.forEach { uuid ->
+                fullCharactersCache.remove(uuid)
+                ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(uuid)
+            }
+
+            appScope.launch {
+                charUuidsToDelete.forEach { storage.deleteCharacter(it) }
+                saveListState()
+            }
         } else {
             val parentUuidOfDeleted = _foldersState.value.find { it.uuid == folderUuid }?.parentFolderUuid
 
@@ -316,9 +354,9 @@ class CharacterRepository(
             }
 
             _globalOrderState.value = _globalOrderState.value.filter { it != folderUuid }
-        }
 
-        saveListState()
+            saveListState()
+        }
     }
 
     private fun getAllSubfolderUuids(folderUuid: String): Set<String> {

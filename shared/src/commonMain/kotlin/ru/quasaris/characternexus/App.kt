@@ -358,7 +358,7 @@ fun App(
                                                         characters.addAll(loadCharacters())
                                                     },
                                                     onDeleteCharacters = { uuidsToDelete ->
-                                                        uuidsToDelete.forEach { deleteCharacter(it) }
+                                                        characterRepository.deleteCharacters(uuidsToDelete)
                                                         characters.removeAll { it.uuid in uuidsToDelete }
                                                         if (characters.none { it.uuid == lastCharacterUuid }) {
                                                             lastCharacterUuid = null
@@ -388,6 +388,10 @@ fun App(
                                                             uuid,
                                                             delChars
                                                         )
+                                                        if (delChars && characters.none { it.uuid == lastCharacterUuid }) {
+                                                            lastCharacterUuid = null
+                                                            onCharacterUuidChange(null)
+                                                        }
                                                     },
                                                     onMoveCharactersToFolder = { uuids, folderUuid, afterUuid ->
                                                         characterRepository.moveCharactersToFolder(
@@ -459,7 +463,10 @@ fun App(
                                                                 } catch (e: Exception) {
                                                                     e.log()
                                                                 }
-                                                                navController.popBackStack("menu", inclusive = false)
+                                                                val debugActive = settingsViewModel?.debugInfoEnabled?.value == true
+                                                                if (!debugActive) {
+                                                                    navController.popBackStack("menu", inclusive = false)
+                                                                }
                                                             }
                                                         },
                                                         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
