@@ -30,6 +30,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Get Version
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < version.txt)" >> $GITHUB_OUTPUT
+
       - name: Decode debug keystore
         env:
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
@@ -48,14 +52,15 @@ jobs:
 
       - name: Normalize APK filename
         run: |
+          VERSION="${{ steps.version.outputs.version }}"
           APK_FILE=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK_FILE" androidApp/build/outputs/apk/release/CharacterNexus-android.apk
+          cp "$APK_FILE" "androidApp/build/outputs/apk/release/Character-Nexus-${VERSION}.apk"
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-release-apk
-          path: androidApp/build/outputs/apk/release/CharacterNexus-android.apk
+          path: androidApp/build/outputs/apk/release/Character-Nexus-*.apk
 
   build-windows:
     runs-on: windows-latest
@@ -76,20 +81,28 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Get Version
+        id: version
+        shell: pwsh
+        run: |
+          $ver = (Get-Content version.txt).Trim()
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+
       - name: Build Windows Portable Zip
         run: ./gradlew :desktopApp:packagePortableZip -PbuildProfile=release --no-daemon
 
       - name: Normalize Windows Zip filename
         shell: pwsh
         run: |
+          $ver = "${{ steps.version.outputs.version }}"
           $zipFile = Get-ChildItem -Path "builds" -Filter "*.zip" | Select-Object -First 1
-          Copy-Item $zipFile.FullName -Destination "builds/CharacterNexus-windows.zip" -Force
+          Copy-Item $zipFile.FullName -Destination "builds/Character-Nexus-$ver.zip" -Force
 
       - name: Upload Windows Portable Zip Artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-portable-zip
-          path: builds/CharacterNexus-windows.zip
+          path: builds/Character-Nexus-*.zip
 
   build-linux-flatpak:
     runs-on: ubuntu-latest
@@ -110,6 +123,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Get Version
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < version.txt)" >> $GITHUB_OUTPUT
+
       - name: Build Linux Distributable
         run: ./gradlew :desktopApp:createReleaseDistributable -PbuildProfile=release --no-daemon
 
@@ -129,15 +146,16 @@ jobs:
 
       - name: Build Flatpak Bundle
         run: |
+          VERSION="${{ steps.version.outputs.version }}"
           cd packaging/flatpak
           flatpak-builder --repo=repo --force-build-dir build-dir ru.quasaris.characternexus.yml
-          flatpak build-bundle repo ru.quasaris.characternexus.flatpak ru.quasaris.characternexus
+          flatpak build-bundle repo "Character-Nexus-${VERSION}.flatpak" ru.quasaris.characternexus
 
       - name: Upload Flatpak Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
           name: linux-flatpak-bundle
-          path: packaging/flatpak/ru.quasaris.characternexus.flatpak
+          path: packaging/flatpak/Character-Nexus-*.flatpak
 
   build-linux-aur:
     runs-on: ubuntu-latest
@@ -163,7 +181,7 @@ jobs:
 
       - name: Get Version
         id: version
-        run: echo "version=$(cat version.txt)" >> $GITHUB_OUTPUT
+        run: echo "version=$(tr -d '[:space:]' < version.txt)" >> $GITHUB_OUTPUT
 
       - name: Prepare AUR Bin Package Files
         run: |
@@ -183,13 +201,19 @@ jobs:
             su builder -c 'makepkg --noconfirm'
           "
 
-      - name: Upload AUR Package and PKGBUILD Artifacts
+      - name: Normalize AUR package filename
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          PKG_FILE=$(find packaging/aur -name "*.pkg.tar.zst" | head -n 1)
+          if [ -n "$PKG_FILE" ]; then
+            cp "$PKG_FILE" "packaging/aur/Character-Nexus-${VERSION}.pkg.tar.zst"
+          fi
+
+      - name: Upload AUR Package Artifact
         uses: actions/upload-artifact@v4
         with:
           name: linux-aur-package
-          path: |
-            packaging/aur/*.pkg.tar.zst
-            packaging/aur/PKGBUILD
+          path: packaging/aur/Character-Nexus-*.pkg.tar.zst
 
   publish-release:
     needs: [build-android, build-windows, build-linux-flatpak, build-linux-aur]
@@ -212,12 +236,36 @@ jobs:
         id: version
         run: echo "version=$(tr -d '[:space:]' < version.txt)" >> $GITHUB_OUTPUT
 
+      - name: Extract Latest Changelog Entry
+        id: changelog
+        run: |
+          python3 -c '
+          import re, os
+
+          with open("changelog.md", "r", encoding="utf-8") as f:
+              content = f.read()
+
+          match = re.search(r"^##\s+(.+?)$\r?\n((?:(?!^##\s+).)*)", content, re.MULTILINE | re.DOTALL)
+          if match:
+              title = match.group(1).strip()
+              body = match.group(2).strip()
+          else:
+              title = "Beta " + open("version.txt", "r", encoding="utf-8").read().strip()
+              body = "Automated release build."
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as go:
+              go.write(f"title={title}\n")
+
+          with open("release_notes.md", "w", encoding="utf-8") as rn:
+              rn.write(body + "\n")
+          '
+
       - name: Create GitHub Release and Upload Artifacts
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: "Character Nexus v${{ steps.version.outputs.version }}"
-          body: "Automated release build for Android, Windows, and Linux (Flatpak & AUR bin)."
+          name: ${{ steps.changelog.outputs.title }}
+          body_path: release_notes.md
           files: |
             release-artifacts/*
           draft: false
