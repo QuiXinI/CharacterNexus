@@ -139,7 +139,7 @@ jobs:
 
       - name: Prepare Flatpak Build Directory
         run: |
-          mkdir -p packaging/flatpak/app-dist
+          mkdir -p packaging/flatpak/app-dist/desktop
           cp -r desktopApp/build/compose/binaries/main-release/app/* packaging/flatpak/app-dist/
           cp packaging/aur/characternexus.desktop packaging/flatpak/app-dist/desktop/
           cp desktopApp/src/main/resources/icon.png packaging/flatpak/app-dist/icon.png
@@ -195,6 +195,7 @@ jobs:
       - name: Build Arch Linux Package using Docker
         run: |
           docker run --rm -v ${{ github.workspace }}/packaging/aur:/build archlinux:base-devel bash -c "
+            pacman -Sy --noconfirm jre21-openjdk
             useradd -m builder && passwd -d builder
             chown -R builder:builder /build
             cd /build
