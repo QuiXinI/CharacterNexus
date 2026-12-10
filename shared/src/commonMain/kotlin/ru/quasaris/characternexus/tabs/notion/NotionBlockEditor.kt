@@ -127,8 +127,9 @@ fun NotionBlockEditor(
 
     var activeKey by remember { mutableStateOf<String?>(null) }
     var isAnyFocused by remember { mutableStateOf(false) }
+    val isEditingActive = canEdit && (if (effectiveIsPlainText) isAnyFocused else (activeKey != null))
     val effectiveTopMargin by animateDpAsState(
-        targetValue = if (isAnyFocused) topMarginDp else 0.dp,
+        targetValue = if (isEditingActive) topMarginDp else 0.dp,
         label = "effectiveTopMargin"
     )
     var pendingFocusKey by remember { mutableStateOf<String?>(null) }
