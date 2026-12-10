@@ -3,6 +3,7 @@ package ru.quasaris.characternexus.tabs.infoblocks
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -217,10 +218,9 @@ fun InfoBlockConfigDialogContent(
                                     this.hazeEffect(state = hazeState, style = hazeStyle)
                                 } else this
                             }
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) { focusManager.clearFocus() },
+                            .pointerInput(Unit) {
+                                detectTapGestures { focusManager.clearFocus() }
+                            },
                         topBar = {
                             CenterAlignedTopAppBar(
                                 title = { Text("Настройка инфоблока", fontWeight = FontWeight.Black) },
@@ -306,7 +306,7 @@ fun InfoBlockConfigDialogInner(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(modifier = Modifier.padding(12.dp)) {
-                        ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                        ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                             field = infoDescState,
                             onFieldChange = { updated -> onStateChange(state.copy(description = updated.content)) },
                             canEdit = true,

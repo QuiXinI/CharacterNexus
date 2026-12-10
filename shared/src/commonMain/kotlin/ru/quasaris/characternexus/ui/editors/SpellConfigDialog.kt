@@ -663,7 +663,7 @@ fun SpellConfigContent(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(modifier = Modifier.padding(12.dp)) {
-                                ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                                ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                                     field = spellDescState,
                                     onFieldChange = { updated -> onStateChange(state.copy(description = updated.content)) },
                                     canEdit = true,
@@ -1051,7 +1051,7 @@ fun SpellConfigContent(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(modifier = Modifier.padding(12.dp)) {
-                                ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                                ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                                     field = spellNotesState,
                                     onFieldChange = { updated -> onStateChange(state.copy(notes = updated.content)) },
                                     canEdit = true,

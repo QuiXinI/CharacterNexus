@@ -688,7 +688,7 @@ fun AttackConfigDialogContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(modifier = Modifier.padding(12.dp)) {
-                            ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                            ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                                 field = attackNoteState,
                                 onFieldChange = { updated -> onAttackChange(attack.copy(notes = updated.content)) },
                                 canEdit = true,

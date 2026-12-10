@@ -103,7 +103,7 @@ fun GlossaryRichField(
             modifier = Modifier.fillMaxWidth()
         ) {
             Box(modifier = Modifier.padding(14.dp)) {
-                ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                     field = state,
                     onFieldChange = { updated -> onValueChange(updated.content) },
                     canEdit = true,

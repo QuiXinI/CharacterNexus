@@ -59,6 +59,7 @@ import ru.quasaris.characternexus.ui.outerShadow
 import ru.quasaris.characternexus.ui.DialogDimStyle
 import androidx.compose.ui.text.font.FontWeight
 import ru.quasaris.characternexus.model.RollResult
+import ru.quasaris.characternexus.tabs.notion.NotionBlockEditor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -627,7 +628,7 @@ fun DynamicFieldItem(
                     modifier = Modifier
                         .fillMaxWidth()
                         .run {
-                            if (isEditMode || !isCollapsible) this else this.clickable { onFieldChange(field.copy(isExpanded = !isExpanded)) }
+                            if (isEditMode || !isCollapsible) this else this.pointerInput(Unit) { detectTapGestures { onFieldChange(field.copy(isExpanded = !isExpanded)) } }
                         }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1178,10 +1179,9 @@ fun DynamicFieldFullscreenContent(
                                 }
                             )
                         }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { focusManager.clearFocus() }
+                        .pointerInput(Unit) {
+                            detectTapGestures { focusManager.clearFocus() }
+                        }
                 ) { paddingValues ->
                     Box(
                         modifier = Modifier

@@ -3,6 +3,7 @@ package ru.quasaris.characternexus.tabs.resources
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -254,10 +255,9 @@ fun ResourceConfigDialogContent(
                                 this.hazeEffect(state = hazeState, style = hazeStyle)
                             } else this
                         }
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null
-                        ) { focusManager.clearFocus() },
+                        .pointerInput(Unit) {
+                            detectTapGestures { focusManager.clearFocus() }
+                        },
                     topBar = {
                         CenterAlignedTopAppBar(
                             title = { Text("Настройка ресурса", fontWeight = FontWeight.Black) },
@@ -534,7 +534,7 @@ fun ResourceConfigDialogInner(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Box(modifier = Modifier.padding(12.dp)) {
-                                    ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                                    ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                                         field = resourceNoteState,
                                         onFieldChange = { updated -> onStateChange(state.copy(notes = updated.content)) },
                                         canEdit = true,

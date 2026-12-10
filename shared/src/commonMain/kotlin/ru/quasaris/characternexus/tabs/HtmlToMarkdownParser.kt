@@ -4,7 +4,7 @@ import ru.quasaris.characternexus.model.DynamicContentBlock
 
 /**
  * Lightweight HTML to Markdown converter designed for pasting rich text from
- * Google Docs, MS Word, web browsers, and other rich text editors into [NotionBlockEditor].
+ * Google Docs, MS Word, web browsers, and other rich text editors into [ru.quasaris.characternexus.tabs.notion.NotionBlockEditor].
  */
 object HtmlToMarkdownParser {
 

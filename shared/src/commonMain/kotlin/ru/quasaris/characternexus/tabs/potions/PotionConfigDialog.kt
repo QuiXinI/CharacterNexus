@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -260,10 +261,9 @@ fun PotionConfigDialogContent(
                         forceBlurEnabled = forceBlurEnabled,
                         isOled = isOled
                     )
-                    .clickable(
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                        indication = null
-                    ) { focusManager.clearFocus() },
+                    .pointerInput(Unit) {
+                        detectTapGestures { focusManager.clearFocus() }
+                    },
                 topBar = {
                     CenterAlignedTopAppBar(
                         title = { Text("Настройка зелья", fontWeight = FontWeight.Black) },
@@ -424,7 +424,7 @@ fun PotionConfigDialogContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Box(modifier = Modifier.padding(12.dp)) {
-                                    ru.quasaris.characternexus.tabs.NotionBlockEditor(
+                                    ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
                                         field = potionDescState,
                                         onFieldChange = { updated -> if (!isReadOnlyDefinition) onStateChange(state.copy(description = updated.content)) },
                                         canEdit = !isReadOnlyDefinition,

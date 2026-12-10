@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.backend.*
 import ru.quasaris.characternexus.model.*
-import ru.quasaris.characternexus.tabs.NotionBlockEditor
+import ru.quasaris.characternexus.tabs.notion.NotionBlockEditor
 import ru.quasaris.characternexus.tabs.attacks.calculateAttackFormulaParts
 import ru.quasaris.characternexus.ui.CharacterDetailState
 import ru.quasaris.characternexus.ui.editors.SpellCardSectionTitle

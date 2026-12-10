@@ -28,7 +28,7 @@ fun GlossaryRichText(text: String, modifier: Modifier = Modifier) {
     if (text.isBlank()) return
     val field = remember(text) { DynamicNoteState(content = text) }
     Box(modifier = modifier.fillMaxWidth()) {
-        ru.quasaris.characternexus.tabs.NotionBlockEditor(
+        ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
             field = field,
             onFieldChange = {},
             canEdit = false,
