@@ -412,7 +412,7 @@ fun PotionConfigDialogContent(
                             }
                         }
 
-                        val potionDescState = remember(state.name, state.description) {
+                        val potionDescState = remember(state.name) {
                             DynamicNoteState(id = "potion_desc_${state.name}", content = state.description)
                         }
                         Column(modifier = Modifier.fillMaxWidth().alpha(if (isReadOnlyDefinition) 0.6f else 1f)) {

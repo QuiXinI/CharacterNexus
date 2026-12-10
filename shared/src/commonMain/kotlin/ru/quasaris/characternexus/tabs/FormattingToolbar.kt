@@ -113,7 +113,6 @@ fun FormattingToolbar(
     onToggleHeader: (() -> Unit)? = null,
     onMergeCells: (() -> Unit)? = null,
     onUnmergeCells: (() -> Unit)? = null,
-    onInsertTable: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (!isFocused || !isAttached) return
@@ -333,8 +332,7 @@ fun FormattingToolbar(
                             onInsertInfoBlock = onInsertInfoBlock,
                             onInsertAttack = onInsertAttack,
                             onInsertSpell = onInsertSpell,
-                            onInsertFolder = onInsertFolder,
-                            onInsertTable = onInsertTable
+                            onInsertFolder = onInsertFolder
                         )
 
                         VerticalDivider(
@@ -571,8 +569,7 @@ private fun InsertDropdownMenu(
     onInsertInfoBlock: (() -> Unit)?,
     onInsertAttack: (() -> Unit)?,
     onInsertSpell: (() -> Unit)?,
-    onInsertFolder: (() -> Unit)?,
-    onInsertTable: (() -> Unit)?
+    onInsertFolder: (() -> Unit)?
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -710,6 +707,7 @@ private fun InsertDropdownMenu(
                     Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
             )
+            /*
             DropdownMenuItem(
                 text = { Text("Таблица") },
                 onClick = {
@@ -743,6 +741,7 @@ private fun InsertDropdownMenu(
                     Icon(Icons.Default.TableChart, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
             )
+            */
         }
     }
 }

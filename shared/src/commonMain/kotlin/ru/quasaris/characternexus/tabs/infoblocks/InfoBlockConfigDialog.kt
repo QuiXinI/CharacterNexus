@@ -294,7 +294,7 @@ fun InfoBlockConfigDialogInner(
                 shape = RoundedCornerShape(8.dp)
             )
 
-            val infoDescState = remember(state.id, state.description) {
+            val infoDescState = remember(state.id) {
                 ru.quasaris.characternexus.model.DynamicNoteState(id = "infoblock_desc_${state.id}", content = state.description)
             }
             Column(modifier = Modifier.fillMaxWidth()) {

@@ -651,7 +651,7 @@ fun SpellConfigContent(
                     }
 
                     // Description
-                    val spellDescState = remember(state.name, state.description) {
+                    val spellDescState = remember(state.name) {
                         DynamicNoteState(id = "spell_desc_${state.name}", content = state.description)
                     }
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1039,7 +1039,7 @@ fun SpellConfigContent(
                     )
 
                     // Notes and Link
-                    val spellNotesState = remember(state.name, state.notes) {
+                    val spellNotesState = remember(state.name) {
                         DynamicNoteState(id = "spell_notes_${state.name}", content = state.notes)
                     }
                     Column(modifier = Modifier.fillMaxWidth()) {

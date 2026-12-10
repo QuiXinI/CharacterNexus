@@ -511,7 +511,7 @@ fun SpellEditorTabContent(
         }
 
         // Description
-        val spellDescState = remember(state.name, state.description) {
+        val spellDescState = remember(state.name) {
             DynamicNoteState(id = "spell_desc_${state.name}", content = state.description)
         }
         Column(modifier = Modifier.fillMaxWidth()) {

@@ -522,7 +522,7 @@ fun ResourceConfigDialogInner(
                             }
                         }
 
-                        val resourceNoteState = remember(state.id, state.notes) {
+                        val resourceNoteState = remember(state.id) {
                             ru.quasaris.characternexus.model.DynamicNoteState(id = "resource_notes_${state.id}", content = state.notes)
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {

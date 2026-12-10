@@ -72,6 +72,7 @@ fun NotionBlockEditor(
     isDesktop: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
 
     val topMarginStep by settingsViewModel?.topMarginStep?.collectAsState() ?: remember { mutableStateOf(2) }
     val customTopMargin by settingsViewModel?.customTopMargin?.collectAsState() ?: remember { mutableStateOf(96) }
@@ -87,13 +88,6 @@ fun NotionBlockEditor(
 
     var localIsPlainTextMode by remember(field.id) { mutableStateOf(false) }
     val effectiveIsPlainText = if (onIsPlainTextModeChange != null) isPlainTextMode else localIsPlainTextMode
-    fun togglePlainText() {
-        if (onIsPlainTextModeChange != null) {
-            onIsPlainTextModeChange(!isPlainTextMode)
-        } else {
-            localIsPlainTextMode = !localIsPlainTextMode
-        }
-    }
 
     var plainTextValue by remember(field.id) {
         mutableStateOf(TextFieldValue(field.content, TextRange(field.content.length)))
@@ -104,7 +98,42 @@ fun NotionBlockEditor(
     }
     var lastEmittedText by remember(field.id) { mutableStateOf(field.content) }
 
-    // Synchronize field.content changes to blocks or plainTextValue
+    fun togglePlainText() {
+        if (!effectiveIsPlainText) {
+            val currentBlockText = BlockContentParser.toText(blocks.map { it.block })
+            val textToUse = if (currentBlockText.isNotEmpty() || field.content.isEmpty()) currentBlockText else field.content
+            plainTextValue = TextFieldValue(textToUse, TextRange(textToUse.length))
+            lastEmittedText = textToUse
+
+            if (onIsPlainTextModeChange != null) {
+                onIsPlainTextModeChange(true)
+            } else {
+                localIsPlainTextMode = true
+            }
+        } else {
+            val currentText = plainTextValue.text
+            val fresh = BlockContentParser.toBlocks(currentText)
+            val reconciled = BlockContentParser.reconcile(blocks, fresh)
+            if (blocks.size == reconciled.size) {
+                reconciled.forEachIndexed { i, r ->
+                    if (blocks[i] != r) blocks[i] = r
+                }
+            } else {
+                blocks.clear()
+                blocks.addAll(reconciled)
+            }
+            lastEmittedText = currentText
+            onFieldChange(field.copy(content = currentText))
+
+            if (onIsPlainTextModeChange != null) {
+                onIsPlainTextModeChange(false)
+            } else {
+                localIsPlainTextMode = false
+            }
+        }
+    }
+
+    // Synchronize external field.content changes to blocks or plainTextValue
     LaunchedEffect(effectiveIsPlainText, field.content) {
         if (!effectiveIsPlainText) {
             if (field.content != lastEmittedText) {
@@ -121,7 +150,10 @@ fun NotionBlockEditor(
                 lastEmittedText = field.content
             }
         } else {
-            plainTextValue = TextFieldValue(field.content, TextRange(field.content.length))
+            if (field.content != plainTextValue.text && field.content != lastEmittedText) {
+                plainTextValue = TextFieldValue(field.content, TextRange(field.content.length))
+                lastEmittedText = field.content
+            }
         }
     }
 
@@ -544,6 +576,7 @@ fun NotionBlockEditor(
                     isSelectionActive = toolbarValue.selection.length > 0,
                     onLinkRequest = insertLinkAction,
                     onSave = {
+                        focusManager.clearFocus()
                         if (!effectiveIsPlainText) activeKey = null
                     },
                     viewportTopY = viewportTopY,

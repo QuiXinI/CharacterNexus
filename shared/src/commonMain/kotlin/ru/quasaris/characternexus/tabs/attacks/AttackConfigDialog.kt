@@ -678,7 +678,7 @@ fun AttackConfigDialogContent(
 
                     // Notes Section
                     SectionHeader("Заметки")
-                    val attackNoteState = remember(attack.id, attack.notes) {
+                    val attackNoteState = remember(attack.id) {
                         ru.quasaris.characternexus.model.DynamicNoteState(id = "attack_notes_${attack.id}", content = attack.notes)
                     }
                     Surface(
