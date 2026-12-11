@@ -680,7 +680,7 @@ fun AttackConfigDialogContent(
                     SectionHeader("Заметки")
                     val attackNoteState = remember(attack.id) {
                         ru.quasaris.characternexus.model.DynamicNoteState(id = "attack_notes_${attack.id}", content = attack.notes)
-                    }
+                    }.copy(content = attack.notes)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = colorScheme.surfaceVariant.copy(alpha = 0.3f),

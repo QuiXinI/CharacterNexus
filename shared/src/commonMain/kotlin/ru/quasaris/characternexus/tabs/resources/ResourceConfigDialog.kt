@@ -524,7 +524,7 @@ fun ResourceConfigDialogInner(
 
                         val resourceNoteState = remember(state.id) {
                             ru.quasaris.characternexus.model.DynamicNoteState(id = "resource_notes_${state.id}", content = state.notes)
-                        }
+                        }.copy(content = state.notes)
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text("Описание", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                             Surface(

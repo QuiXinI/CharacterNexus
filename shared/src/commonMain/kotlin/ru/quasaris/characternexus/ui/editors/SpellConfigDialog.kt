@@ -653,7 +653,7 @@ fun SpellConfigContent(
                     // Description
                     val spellDescState = remember(state.name) {
                         DynamicNoteState(id = "spell_desc_${state.name}", content = state.description)
-                    }
+                    }.copy(content = state.description)
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text("Описание", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                         Surface(
@@ -1041,7 +1041,7 @@ fun SpellConfigContent(
                     // Notes and Link
                     val spellNotesState = remember(state.name) {
                         DynamicNoteState(id = "spell_notes_${state.name}", content = state.notes)
-                    }
+                    }.copy(content = state.notes)
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text("Заметки", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                         Surface(

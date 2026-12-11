@@ -513,7 +513,7 @@ fun SpellEditorTabContent(
         // Description
         val spellDescState = remember(state.name) {
             DynamicNoteState(id = "spell_desc_${state.name}", content = state.description)
-        }
+        }.copy(content = state.description)
         Column(modifier = Modifier.fillMaxWidth()) {
             Text("Описание", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
             Surface(

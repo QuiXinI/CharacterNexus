@@ -296,7 +296,7 @@ fun InfoBlockConfigDialogInner(
 
             val infoDescState = remember(state.id) {
                 ru.quasaris.characternexus.model.DynamicNoteState(id = "infoblock_desc_${state.id}", content = state.description)
-            }
+            }.copy(content = state.description)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text("Описание", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                 Surface(

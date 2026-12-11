@@ -414,7 +414,7 @@ fun PotionConfigDialogContent(
 
                         val potionDescState = remember(state.name) {
                             DynamicNoteState(id = "potion_desc_${state.name}", content = state.description)
-                        }
+                        }.copy(content = state.description)
                         Column(modifier = Modifier.fillMaxWidth().alpha(if (isReadOnlyDefinition) 0.6f else 1f)) {
                             Text("Описание", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                             Surface(
