@@ -19,6 +19,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -35,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -48,6 +52,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -62,10 +68,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.positionChange
 import com.mohamedrejeb.compose.dnd.DragAndDropContainer
 import com.mohamedrejeb.compose.dnd.DragAndDropState
 import com.mohamedrejeb.compose.dnd.annotation.ExperimentalDndApi
@@ -74,10 +86,13 @@ import com.mohamedrejeb.compose.dnd.reorder.reorderableItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import ru.quasaris.characternexus.backend.ImageManager
 import ru.quasaris.characternexus.backend.getNextLevelThreshold
 import ru.quasaris.characternexus.backend.getPreviousLevelThreshold
 import ru.quasaris.characternexus.model.*
+import ru.quasaris.characternexus.util.HapticType
+import ru.quasaris.characternexus.util.PlatformUtils
 import ru.quasaris.characternexus.platformFileSystem
 import ru.quasaris.characternexus.ui.outerShadow
 import ru.quasaris.characternexus.ui.util.FolderColors
@@ -464,7 +479,6 @@ fun CharacterFolderTree(
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
 
-    val dndState = rememberDragAndDropState<DragItem>(dragAfterLongPress = true)
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val motion = remember { TreeMotion(scope) }
@@ -477,14 +491,17 @@ fun CharacterFolderTree(
     var preview by remember { mutableStateOf<TreeModel?>(null) }
     var intent by remember { mutableStateOf<DropIntent?>(null) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
+    var grabOffset by remember { mutableStateOf(Offset.Zero) }
+    var armedId by remember { mutableStateOf<String?>(null) }
     var viewportHeight by remember { mutableIntStateOf(0) }
     var lastDraggedId by remember { mutableStateOf<String?>(null) }
 
     // preview действителен, только пока состав элементов совпадает с реальными данными
     // (иначе, например, после импорта новый персонаж не попал бы в список)
     val model = preview?.takeIf { it.hasSameItemsAs(baseModel) } ?: baseModel
-    val isDragging = dndState.draggedItem != null
-    val draggedId = dndState.draggedItem?.data?.id
+    var activeDraggedId by remember { mutableStateOf<String?>(null) }
+    val isDragging = activeDraggedId != null
+    val draggedId = activeDraggedId
 
     val dragCallback by rememberUpdatedState(onDragActiveChange)
     LaunchedEffect(isDragging) { dragCallback(isDragging) }
@@ -492,7 +509,7 @@ fun CharacterFolderTree(
 
     // Пришли новые данные снаружи (например, после коммита) — preview больше не нужен
     LaunchedEffect(baseModel) {
-        if (dndState.draggedItem == null) preview = null
+        if (!isDragging) preview = null
     }
 
     val charactersById = remember(characters.toList()) { characters.associateBy { it.uuid } }
@@ -505,7 +522,12 @@ fun CharacterFolderTree(
     }
 
     fun applyIntent(new: DropIntent?, dragged: String) {
-        if (new != intent) intent = new
+        if (new != intent) {
+            intent = new
+            if (new != null) {
+                PlatformUtils.performHapticFeedback(HapticType.CLICK)
+            }
+        }
         if (new == null || new.intoCollapsed) return
         val cur = preview?.takeIf { it.hasSameItemsAs(latestBase) } ?: latestBase
         val updated = cur.move(dragged, new.parentId, new.beforeId)
@@ -514,7 +536,7 @@ fun CharacterFolderTree(
 
     LaunchedEffect(isDragging) {
         if (isDragging) {
-            lastDraggedId = dndState.draggedItem?.data?.id
+            lastDraggedId = draggedId
 
             // Автоскролл у краёв
             launch {
@@ -540,11 +562,12 @@ fun CharacterFolderTree(
             // Решение «куда упадёт» пересчитывается при движении, скролле и любой смене раскладки
             snapshotFlow { Offset(pointer.x, pointer.y + scrollState.value) to motion.geometry.value }
                 .collect { (p, geo) ->
-                    val dragged = dndState.draggedItem?.data?.id ?: return@collect
+                    val dragged = lastDraggedId ?: return@collect
                     applyIntent(computeIntent(p, geo, preview?.takeIf { it.hasSameItemsAs(latestBase) } ?: latestBase, dragged), dragged)
                 }
         } else {
             val dragged = lastDraggedId ?: return@LaunchedEffect
+            PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
             lastDraggedId = null
             val dropIntent = intent
             val finalModel = preview
@@ -567,7 +590,7 @@ fun CharacterFolderTree(
             }
             // Страховка: если данные снаружи не изменились, не оставляем preview навсегда
             delay(600)
-            if (dndState.draggedItem == null) preview = null
+            if (!isDragging) preview = null
         }
     }
 
@@ -576,12 +599,10 @@ fun CharacterFolderTree(
         targetValue = if (isDragging && activeParent != null) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
     )
-    val dragEnabled = isEditMode || selectedIds.isNotEmpty()
     val activeIntent = intent
     val outline = scheme.outlineVariant
 
-    DragAndDropContainer(
-        state = dndState,
+    Box(
         modifier = modifier.fillMaxSize()
     ) {
         Box(
@@ -627,8 +648,21 @@ fun CharacterFolderTree(
                                         accent = scheme.primary,
                                         isSelected = item.id in selectedIds,
                                         isEditMode = isEditMode,
-                                        dragEnabled = dragEnabled,
-                                        dndState = dndState,
+                                        dragEnabled = true,
+                                        draggedId = draggedId,
+                                        isArmed = armedId == item.id,
+                                        onArmedChange = { on -> armedId = if (on) item.id else if (armedId == item.id) null else armedId },
+                                        onDragStart = { id, grab ->
+                                            grabOffset = grab
+                                            activeDraggedId = id
+                                        },
+                                        onDrag = { },
+                                        onDragEnd = {
+                                            activeDraggedId = null
+                                        },
+                                        onDragCancel = {
+                                            activeDraggedId = null
+                                        },
                                         onClick = { onCharacterClick(item.id) },
                                         onLongClick = { onCharacterLongClick(item.id) }
                                     )
@@ -639,8 +673,21 @@ fun CharacterFolderTree(
                                         zone = activeIntent?.takeIf { it.zoneFolderId == item.id }?.zone,
                                         isSelected = item.id in selectedIds,
                                         isEditMode = isEditMode,
-                                        dragEnabled = dragEnabled,
-                                        dndState = dndState,
+                                        dragEnabled = true,
+                                        draggedId = draggedId,
+                                        isArmed = armedId == item.id,
+                                        onArmedChange = { on -> armedId = if (on) item.id else if (armedId == item.id) null else armedId },
+                                        onDragStart = { id, grab ->
+                                            grabOffset = grab
+                                            activeDraggedId = id
+                                        },
+                                        onDrag = { },
+                                        onDragEnd = {
+                                            activeDraggedId = null
+                                        },
+                                        onDragCancel = {
+                                            activeDraggedId = null
+                                        },
                                         onToggle = { onFolderToggle(item.id) },
                                         onExpansionToggle = { onFolderExpansionToggle(item.id) },
                                         onLongClick = { onFolderLongClick(item.id) },
@@ -781,10 +828,56 @@ fun CharacterFolderTree(
                 }
             }
 
+            // Карточка, которая едет за пальцем. Живёт в координатах вьюпорта (как и pointer),
+            // поэтому ВНЕ скролл-контейнера: иначе автоскролл сдвигал бы её относительно пальца
+            val floatingItem = activeDraggedId?.let { id -> items.firstOrNull { it.id == id } }
+            val floatingRect = floatingItem?.let { motion.geometry.value.byId[it.id]?.rect }
+            if (floatingItem != null && floatingRect != null) {
+                val w = with(density) { floatingRect.width.toDp() }
+                val h = with(density) { floatingRect.height.toDp() }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (pointer.x - grabOffset.x).roundToInt(),
+                                (pointer.y - grabOffset.y).roundToInt()
+                            )
+                        }
+                        .size(w, h)
+                        .graphicsLayer {
+                            scaleX = 1.03f
+                            scaleY = 1.03f
+                            shadowElevation = 16.dp.toPx()
+                            shape = RoundedCornerShape(16.dp)
+                            clip = false
+                        }
+                ) {
+                    when (floatingItem) {
+                        is TreeItem.Character -> CharacterCardComposable(
+                            character = floatingItem.summary,
+                            isSelected = floatingItem.id in selectedIds,
+                            folderColorArgb = floatingItem.parentId?.let { foldersById[it]?.colorArgb }
+                        )
+                        is TreeItem.Folder -> FolderHeader(
+                            folder = floatingItem.folder,
+                            characterCount = floatingItem.characterCount,
+                            folderCount = floatingItem.folderCount,
+                            isExpanded = floatingItem.folder.isExpanded,
+                            isSelected = floatingItem.id in selectedIds,
+                            onToggleExpand = {},
+                            onExpansionToggle = {},
+                            onMoreClick = {}
+                        )
+                    }
+                }
+            }
+
             // Подсказка «куда упадёт» — вне потока, не двигает интерфейс
-            val hint = if (isDragging) {
-                activeIntent?.let { buildHint(it, foldersById, draggedId?.let { id -> baseModel.parentOf[id] }) }
-            } else null
+            val hint = when {
+                isDragging -> activeIntent?.let { buildHint(it, foldersById, draggedId?.let { id -> baseModel.parentOf[id] }) }
+                armedId != null -> DropHint("Отпустите — выбрать · потяните — переместить", Icons.Default.OpenWith)
+                else -> null
+            }
             DropHintCapsule(hint)
         }
     }
@@ -878,23 +971,161 @@ private fun Modifier.dropGhost(active: Boolean, color: Color, radius: Dp): Modif
         )
     }
 
-@OptIn(ExperimentalDndApi::class)
+/**
+ * Зажатие карточки/папки:
+ *  • тап (до таймаута)                -> обычный клик (отдаём дочернему clickable);
+ *  • быстрый свайп (до таймаута)      -> скролл списка;
+ *  • зажал и отпустил без движения    -> onLongPressSelect (мультиселект);
+ *  • зажал и потянул                  -> перетаскивание (работает и без выделения).
+ *
+ * Колбэки читаются через rememberUpdatedState, а pointerInput имеет ключ Unit: список
+ * перестраивается прямо во время drag, и жест не должен перезапускаться на середине.
+ */
 @Composable
-private fun Modifier.dragSource(
-    enabled: Boolean,
-    key: String,
-    data: DragItem,
-    state: DragAndDropState<DragItem>,
-    content: @Composable () -> Unit
-): Modifier =
-    if (!enabled) this
-    else this.reorderableItem(
-        key = key,
-        data = data,
-        state = state,
-        onDragEnter = { },   // решение «куда класть» принимает computeIntent, а не библиотека
-        draggableContent = content
+fun Modifier.characterGesture(
+    enabled: Boolean = true,
+    onLongPressSelect: () -> Unit,
+    onDragStart: (Offset) -> Unit,
+    onDrag: (change: PointerInputChange, dragAmount: Offset) -> Unit,
+    onDragEnd: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    onArmedChange: (Boolean) -> Unit = {}
+): Modifier {
+    val select by rememberUpdatedState(onLongPressSelect)
+    val dragStart by rememberUpdatedState(onDragStart)
+    val drag by rememberUpdatedState(onDrag)
+    val dragEnd by rememberUpdatedState(onDragEnd)
+    val dragCancel by rememberUpdatedState(onDragCancel)
+    val armedChange by rememberUpdatedState(onArmedChange)
+
+    if (!enabled) return this
+
+    return this.pointerInput(Unit) {
+        val touchSlop = viewConfiguration.touchSlop
+        val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+
+        awaitEachGesture {
+            // Initial-проход: если жест стал зажатием, гасим клик дочерней карточки
+            val down = awaitPointerEvent(PointerEventPass.Initial)
+                .changes.firstOrNull { it.pressed && !it.previousPressed }
+                ?: return@awaitEachGesture
+            val downId = down.id
+            val start = down.position
+
+            // Фаза 1: до таймаута. Отпустили или ушли дальше touchSlop — тап/скролл, ничего не трогаем.
+            val earlyExit = withTimeoutOrNull(longPressTimeout) {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                        .firstOrNull { it.id == downId } ?: return@withTimeoutOrNull true
+                    if (!change.pressed || (change.position - start).getDistance() > touchSlop) {
+                        return@withTimeoutOrNull true
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                false
+            }
+            if (earlyExit != null) return@awaitEachGesture
+
+            // Фаза 2: «заряжено» — можно отпустить (выделить) или потянуть (переместить)
+            PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
+            armedChange(true)
+            var currentId = downId
+            var dragging = false
+            var finished = false
+
+            try {
+                while (true) {
+                    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                    val change = changes.firstOrNull { it.id == currentId }
+                        ?: changes.firstOrNull { it.pressed }
+
+                    if (change == null) {              // жест прерван системой
+                        finished = true
+                        if (dragging) dragCancel()
+                        break
+                    }
+                    currentId = change.id
+                    change.consume()
+
+                    if (!change.pressed) {             // отпустили
+                        finished = true
+                        if (dragging) {
+                            dragEnd()
+                        } else {
+                            select()
+                            PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
+                        }
+                        break
+                    }
+
+                    val delta = change.positionChange()
+                    if (!dragging && (change.position - start).getDistance() > touchSlop) {
+                        dragging = true
+                        armedChange(false)
+                        PlatformUtils.performHapticFeedback(HapticType.CLICK)
+                        dragStart(change.position)
+                    }
+                    if (dragging) drag(change, delta)
+                }
+            } finally {
+                armedChange(false)
+                if (dragging && !finished) dragCancel() // корутину отменили посреди drag
+            }
+        }
+    }
+}
+
+/**
+ * hover — мягкая рамка («элемент интерактивный»);
+ * armed — после зажатия: яркая толстая рамка, свечение и «подъём»
+ * («отпусти — выделится, потяни — перенесётся»).
+ */
+@Composable
+private fun Modifier.interactionHighlight(
+    hovered: Boolean,
+    armed: Boolean,
+    color: Color,
+    radius: Dp,
+    enabled: Boolean = true
+): Modifier {
+    val strength by animateFloatAsState(
+        targetValue = when {
+            !enabled -> 0f
+            armed -> 1f
+            hovered -> 0.6f
+            else -> 0f
+        },
+        animationSpec = tween(140)
     )
+    val lift by animateFloatAsState(
+        targetValue = if (armed && enabled) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+    )
+    return this
+        .graphicsLayer { scaleX = lift; scaleY = lift }
+        .drawWithContent {
+            drawContent()
+            if (strength > 0.01f) {
+                val r = CornerRadius(radius.toPx())
+                if (armed) {
+                    val pad = 5.dp.toPx()
+                    drawRoundRect(
+                        color = color.copy(alpha = 0.30f * strength),
+                        topLeft = Offset(-pad, -pad),
+                        size = Size(size.width + pad * 2, size.height + pad * 2),
+                        cornerRadius = CornerRadius(radius.toPx() + pad),
+                        style = Stroke(width = 6.dp.toPx())
+                    )
+                    drawRoundRect(color.copy(alpha = 0.14f), cornerRadius = r)
+                }
+                drawRoundRect(
+                    color = color.copy(alpha = strength),
+                    cornerRadius = r,
+                    style = Stroke(width = (2f + 1.5f * strength).dp.toPx())
+                )
+            }
+        }
+}
 
 @Composable
 private fun CardHost(
@@ -904,26 +1135,42 @@ private fun CardHost(
     isSelected: Boolean,
     isEditMode: Boolean,
     dragEnabled: Boolean,
-    dndState: DragAndDropState<DragItem>,
+    draggedId: String?,
+    isArmed: Boolean,
+    onArmedChange: (Boolean) -> Unit,
+    onDragStart: (String, Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val isGhost = dndState.draggedItem?.key == item.id
+    val isGhost = draggedId == item.id
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
     Box(
         modifier = Modifier
             .layoutId(item.id)
             .fadeInOnEnter()
-            .dragSource(
-                enabled = dragEnabled,
-                key = item.id,
-                data = DragItem.Character(item.id, item.summary),
-                state = dndState
-            ) {
-                Box(Modifier.graphicsLayer { alpha = 0.85f; scaleX = 1.04f; scaleY = 1.04f }) {
-                    CharacterCardComposable(character = item.summary, isDragging = true)
-                }
-            }
+            .hoverable(hoverSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .characterGesture(
+                enabled = true,
+                onLongPressSelect = onLongClick,
+                onDragStart = { pos -> onDragStart(item.id, pos) },
+                onDrag = { change, _ -> onDrag(change.position) },
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+                onArmedChange = onArmedChange
+            )
             .dropGhost(isGhost, accent, 16.dp)
+            .interactionHighlight(
+                hovered = hovered && draggedId == null,
+                armed = isArmed,
+                color = accent,
+                radius = 16.dp,
+                enabled = !isGhost
+            )
     ) {
         CharacterCardComposable(
             character = item.summary,
@@ -932,7 +1179,7 @@ private fun CardHost(
             isEditMode = isEditMode,
             folderColorArgb = folderColorArgb,
             onClick = onClick,
-            onLongClick = onLongClick
+            onLongClick = {}
         )
     }
 }
@@ -945,13 +1192,21 @@ private fun FolderHost(
     isSelected: Boolean,
     isEditMode: Boolean,
     dragEnabled: Boolean,
-    dndState: DragAndDropState<DragItem>,
+    draggedId: String?,
+    isArmed: Boolean,
+    onArmedChange: (Boolean) -> Unit,
+    onDragStart: (String, Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onToggle: () -> Unit,
     onExpansionToggle: () -> Unit,
     onLongClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
-    val isGhost = dndState.draggedItem?.key == item.id
+    val isGhost = draggedId == item.id
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
     val scale by animateFloatAsState(
         targetValue = if (zone == FolderZone.Inside) 1.025f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
@@ -960,25 +1215,25 @@ private fun FolderHost(
         modifier = Modifier
             .layoutId(item.id)
             .fadeInOnEnter()
-            .dragSource(
-                enabled = dragEnabled,
-                key = item.id,
-                data = DragItem.Folder(item.id, item.folder),
-                state = dndState
-            ) {
-                Box(Modifier.graphicsLayer { alpha = 0.85f; scaleX = 1.04f; scaleY = 1.04f }) {
-                    FolderHeader(
-                        folder = item.folder,
-                        characterCount = item.characterCount,
-                        folderCount = item.folderCount,
-                        isExpanded = item.folder.isExpanded,
-                        onToggleExpand = {},
-                        onExpansionToggle = {},
-                        onMoreClick = {}
-                    )
-                }
-            }
+            .hoverable(hoverSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .characterGesture(
+                enabled = true,
+                onLongPressSelect = onLongClick,
+                onDragStart = { pos -> onDragStart(item.id, pos) },
+                onDrag = { change, _ -> onDrag(change.position) },
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+                onArmedChange = onArmedChange
+            )
             .dropGhost(isGhost, accent, 12.dp)
+            .interactionHighlight(
+                hovered = hovered && draggedId == null,
+                armed = isArmed,
+                color = accent,
+                radius = 12.dp,
+                enabled = !isGhost
+            )
     ) {
         Box(
             Modifier.graphicsLayer {
@@ -996,7 +1251,7 @@ private fun FolderHost(
                 isEditMode = isEditMode,
                 onToggleExpand = onToggle,
                 onExpansionToggle = onExpansionToggle,
-                onLongClick = onLongClick,
+                onLongClick = {},
                 onMoreClick = onMoreClick
             )
             FolderDropOverlay(
@@ -1268,10 +1523,7 @@ fun CharacterCardComposable(
                         size = Size((size.width - startPointPx) * progress, size.height)
                     )
                 }
-                .then(
-                    if (isEditMode) Modifier.clickable(onClick = onClick)
-                    else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                )
+                .clickable(onClick = onClick)
         ) {
             Row(
                 modifier = Modifier
@@ -1401,8 +1653,7 @@ fun FolderHeader(
             .outerShadow(RoundedCornerShape(12.dp), blur = if (isSelected) 4.dp else 2.dp)
             .clip(RoundedCornerShape(12.dp))
             .then(
-                if (isEditMode) Modifier.clickable(onClick = onToggleExpand)
-                else Modifier.combinedClickable(onClick = onToggleExpand, onLongClick = onLongClick)
+                Modifier.clickable(onClick = onToggleExpand)
             ),
         color = backgroundColor,
         shape = RoundedCornerShape(12.dp),
