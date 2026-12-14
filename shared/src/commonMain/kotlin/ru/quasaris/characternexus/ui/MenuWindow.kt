@@ -555,6 +555,7 @@ fun MenuWindow(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .padding(horizontal = 8.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -571,7 +572,7 @@ fun MenuWindow(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
                 .outerShadow(RoundedCornerShape(16.dp), blur = 6.dp, offsetY = 2.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .run {
@@ -635,8 +636,8 @@ fun MenuWindow(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(16.dp)
-                .padding(bottom = 8.dp)
+                .padding(horizontal = 8.dp)
+                .padding(top = 16.dp, bottom = 24.dp)
         ) {
             Surface(
                 modifier = Modifier
@@ -721,8 +722,8 @@ fun MenuWindow(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(16.dp)
-                .padding(bottom = 8.dp)
+                .padding(horizontal = 8.dp)
+                .padding(top = 16.dp, bottom = 24.dp)
         ) {
             Surface(
                 modifier = Modifier
