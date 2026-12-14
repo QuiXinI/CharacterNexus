@@ -78,6 +78,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.positionChange
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import ru.quasaris.characternexus.backend.SettingsViewModel
+import ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius
+import ru.quasaris.characternexus.ui.theme.rememberEffectiveHazeStyle
+import ru.quasaris.characternexus.ui.LocalPotatoMode
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import com.mohamedrejeb.compose.dnd.DragAndDropContainer
 import com.mohamedrejeb.compose.dnd.DragAndDropState
 import com.mohamedrejeb.compose.dnd.annotation.ExperimentalDndApi
@@ -473,11 +482,21 @@ fun CharacterFolderTree(
     onFolderLongClick: (String) -> Unit,
     onFolderMoreClick: (CharacterFolder) -> Unit,
     onDragActiveChange: (Boolean) -> Unit = {},
+    hazeState: HazeState? = null,
+    settingsViewModel: SettingsViewModel? = null,
+    topContentPadding: Dp = 80.dp,
+    bottomContentPadding: Dp = 120.dp,
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
     val scheme = MaterialTheme.colorScheme
+
+    val isPotato = LocalPotatoMode.current
+    val isOled = scheme.background == Color.Black
+    val useHaze = hazeState != null && !isPotato && !isOled
+    val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
+    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
 
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -622,8 +641,13 @@ fun CharacterFolderTree(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .run {
+                        if (useHaze && hazeState != null) {
+                            this.hazeSource(state = hazeState).background(scheme.background)
+                        } else this
+                    }
                     .verticalScroll(scrollState)
-                    .padding(bottom = 120.dp)
+                    .padding(top = topContentPadding, bottom = bottomContentPadding)
             ) {
                 Layout(
                     modifier = Modifier
@@ -835,6 +859,7 @@ fun CharacterFolderTree(
             if (floatingItem != null && floatingRect != null) {
                 val w = with(density) { floatingRect.width.toDp() }
                 val h = with(density) { floatingRect.height.toDp() }
+                val floatShape = RoundedCornerShape(if (floatingItem is TreeItem.Folder) 12.dp else 16.dp)
                 Box(
                     modifier = Modifier
                         .offset {
@@ -847,16 +872,32 @@ fun CharacterFolderTree(
                         .graphicsLayer {
                             scaleX = 1.03f
                             scaleY = 1.03f
-                            shadowElevation = 16.dp.toPx()
-                            shape = RoundedCornerShape(16.dp)
-                            clip = false
+                        }
+                        .outerShadow(
+                            shape = floatShape,
+                            blur = 8.dp,
+                            offsetY = 4.dp
+                        )
+                        .run {
+                            if (useHaze && hazeState != null) {
+                                // clip ДО hazeEffect, иначе блюр торчит прямоугольником за углами
+                                this.clip(floatShape).hazeEffect(state = hazeState, style = hazeStyle)
+                            } else {
+                                this.graphicsLayer {
+                                    shadowElevation = 16.dp.toPx()
+                                    shape = floatShape
+                                    clip = false
+                                }
+                            }
                         }
                 ) {
                     when (floatingItem) {
                         is TreeItem.Character -> CharacterCardComposable(
                             character = floatingItem.summary,
                             isSelected = floatingItem.id in selectedIds,
-                            folderColorArgb = floatingItem.parentId?.let { foldersById[it]?.colorArgb }
+                            folderColorArgb = floatingItem.parentId?.let { foldersById[it]?.colorArgb },
+                            isDragging = true,
+                            useHaze = useHaze
                         )
                         is TreeItem.Folder -> FolderHeader(
                             folder = floatingItem.folder,
@@ -864,6 +905,8 @@ fun CharacterFolderTree(
                             folderCount = floatingItem.folderCount,
                             isExpanded = floatingItem.folder.isExpanded,
                             isSelected = floatingItem.id in selectedIds,
+                            isDragging = true,
+                            useHaze = useHaze,
                             onToggleExpand = {},
                             onExpansionToggle = {},
                             onMoreClick = {}
@@ -1436,6 +1479,7 @@ fun CharacterCardComposable(
     character: CharacterSummary,
     modifier: Modifier = Modifier,
     isDragging: Boolean = false,
+    useHaze: Boolean = false,
     isSelected: Boolean = false,
     isHovered: Boolean = false,
     isEditMode: Boolean = false,
@@ -1474,7 +1518,10 @@ fun CharacterCardComposable(
         targetValue = when {
             isSelected -> colorScheme.primaryContainer
             isHovered -> colorScheme.tertiaryContainer.copy(alpha = 0.5f)
-            isDragging -> colorScheme.surfaceContainerHigh
+            isDragging -> {
+                val base = adaptedFolderColor?.let { FolderColors.getCardContainerColor(it, isDark) } ?: colorScheme.surfaceContainerLow
+                if (useHaze) base.copy(alpha = 0.1f) else base
+            }
             else -> adaptedFolderColor?.let { FolderColors.getCardContainerColor(it, isDark) } ?: colorScheme.surfaceContainerLow
         }
     )
@@ -1630,6 +1677,8 @@ fun FolderHeader(
     isHovered: Boolean = false,
     isSelected: Boolean = false,
     isEditMode: Boolean = false,
+    isDragging: Boolean = false,
+    useHaze: Boolean = false,
     onLongClick: () -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -1643,6 +1692,10 @@ fun FolderHeader(
         targetValue = when {
             isSelected -> colorScheme.primaryContainer
             isHovered -> colorScheme.tertiaryContainer
+            isDragging -> {
+                val base = adaptedColor?.copy(alpha = 0.4f) ?: colorScheme.surfaceContainerLow
+                if (useHaze) base.copy(alpha = 0.1f) else base
+            }
             else -> adaptedColor?.copy(alpha = 0.4f) ?: colorScheme.surfaceContainerLow
         }
     )

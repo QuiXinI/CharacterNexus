@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+import ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius
+import ru.quasaris.characternexus.ui.theme.rememberEffectiveHazeStyle
 import kotlinx.coroutines.launch
 import ru.quasaris.characternexus.backend.ArchiveManager
 import ru.quasaris.characternexus.backend.ImportResult
@@ -472,152 +475,184 @@ fun MenuWindow(
         )
     }
 
+    val isPotato = LocalPotatoMode.current
+    val isOled = colorScheme.background == Color.Black
+    // Источник блюра, в котором есть сам список (а не сплошной фон из App)
+    val listHazeState = remember { HazeState() }
+    val useHaze = forceBlurEnabled && !isPotato && !isOled
+    val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
+    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
+
     Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = colorScheme.background,
-            topBar = {
-                Column(
-                    modifier = Modifier
-                        .background(colorScheme.surface)
-                        .statusBarsPadding()
+        CharacterFolderTree(
+            characters = characters,
+            folders = folders,
+            globalOrder = globalOrder,
+            selectedIds = selectedIds,
+            isEditMode = isEditMode,
+            onMoveItem = { itemId, targetFolderId, beforeItemId ->
+                val isChar = characters.any { it.uuid == itemId }
+                if (isChar) {
+                    onMoveCharactersToFolder(listOf(itemId), targetFolderId, beforeItemId)
+                } else {
+                    onMoveFolderToFolder(itemId, targetFolderId, beforeItemId)
+                }
+            },
+            onCharacterClick = { uuid ->
+                performClickHaptic()
+                if (isEditMode) {
+                    if (uuid in selectedIds) selectedIds.remove(uuid)
+                    else selectedIds.add(uuid)
+                } else {
+                    onCharacterClick(uuid)
+                }
+            },
+            onCharacterLongClick = { uuid ->
+                PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
+                if (!isEditMode) {
+                    isEditMode = true
+                    isManualEditMode = false
+                    selectedIds.add(uuid)
+                } else {
+                    if (uuid in selectedIds) selectedIds.remove(uuid)
+                    else selectedIds.add(uuid)
+                }
+            },
+            onFolderToggle = { uuid ->
+                performClickHaptic()
+                if (isEditMode) {
+                    if (uuid in selectedIds) selectedIds.remove(uuid)
+                    else selectedIds.add(uuid)
+                } else {
+                    onToggleFolderExpansion(uuid)
+                }
+            },
+            onFolderExpansionToggle = { uuid ->
+                performClickHaptic()
+                onToggleFolderExpansion(uuid)
+            },
+            onFolderLongClick = { uuid ->
+                PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
+                if (!isEditMode) {
+                    isEditMode = true
+                    isManualEditMode = false
+                    selectedIds.add(uuid)
+                } else {
+                    if (uuid in selectedIds) selectedIds.remove(uuid)
+                    else selectedIds.add(uuid)
+                }
+            },
+            onFolderMoreClick = { folder ->
+                performClickHaptic()
+                folderToManage = folder
+            },
+            onDragActiveChange = { isItemDragging = it },
+            hazeState = if (useHaze) listHazeState else null,
+            settingsViewModel = settingsViewModel,
+            topContentPadding = 76.dp,
+            bottomContentPadding = 110.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onOpenDrawer != null) {
-                            IconButton(onClick = {
-                                performClickHaptic()
-                                onOpenDrawer()
-                            }) {
-                                Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(32.dp), tint = colorScheme.onSurface)
-                            }
-                        }
-                        Text(
-                            text = "Персонажи",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Normal,
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            color = colorScheme.onSurface
-                        )
-                        if (debugInfoEnabled) {
-                            IconButton(onClick = {
-                                performClickHaptic()
-                                showDebugLogs = true
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.BugReport,
-                                    contentDescription = "Отладка",
-                                    modifier = Modifier.size(24.dp),
-                                    tint = colorScheme.error.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                        IconButton(onClick = {
-                            performClickHaptic()
-                            isEditMode = !isEditMode
-                            isManualEditMode = isEditMode
-                            if (!isEditMode) selectedIds.clear()
-                        }) {
-                            Icon(
-                                imageVector = if (isEditMode) Icons.Default.Close else Icons.Default.Edit,
-                                contentDescription = if (isEditMode) "Закрыть" else "Редактировать",
-                                tint = if (isEditMode) colorScheme.primary else colorScheme.onSurface
-                            )
-                        }
+                    if (selectedIds.isNotEmpty()) {
+                        selectedIds.clear()
+                        if (!isManualEditMode) isEditMode = false
                     }
                 }
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(colorScheme.surface)
-                    .fillMaxSize()
-                    .padding(16.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        if (selectedIds.isNotEmpty()) {
-                            selectedIds.clear()
-                            if (!isManualEditMode) isEditMode = false
-                        }
-                    }
-            ) {
-                CharacterFolderTree(
-                    characters = characters,
-                    folders = folders,
-                    globalOrder = globalOrder,
-                    selectedIds = selectedIds,
-                    isEditMode = isEditMode,
-                    onMoveItem = { itemId, targetFolderId, beforeItemId ->
-                        val isChar = characters.any { it.uuid == itemId }
-                        if (isChar) {
-                            onMoveCharactersToFolder(listOf(itemId), targetFolderId, beforeItemId)
-                        } else {
-                            onMoveFolderToFolder(itemId, targetFolderId, beforeItemId)
-                        }
-                    },
-                    onCharacterClick = { uuid ->
-                        performClickHaptic()
-                        if (isEditMode) {
-                            if (uuid in selectedIds) selectedIds.remove(uuid)
-                            else selectedIds.add(uuid)
-                        } else {
-                            onCharacterClick(uuid)
-                        }
-                    },
-                    onCharacterLongClick = { uuid ->
-                        PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
-                        if (!isEditMode) {
-                            isEditMode = true
-                            isManualEditMode = false
-                            selectedIds.add(uuid)
-                        } else {
-                            if (uuid in selectedIds) selectedIds.remove(uuid)
-                            else selectedIds.add(uuid)
-                        }
-                    },
-                    onFolderToggle = { uuid ->
-                        performClickHaptic()
-                        if (isEditMode) {
-                            if (uuid in selectedIds) selectedIds.remove(uuid)
-                            else selectedIds.add(uuid)
-                        } else {
-                            onToggleFolderExpansion(uuid)
-                        }
-                    },
-                    onFolderExpansionToggle = { uuid ->
-                        performClickHaptic()
-                        onToggleFolderExpansion(uuid)
-                    },
-                    onFolderLongClick = { uuid ->
-                        PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
-                        if (!isEditMode) {
-                            isEditMode = true
-                            isManualEditMode = false
-                            selectedIds.add(uuid)
-                        } else {
-                            if (uuid in selectedIds) selectedIds.remove(uuid)
-                            else selectedIds.add(uuid)
-                        }
-                    },
-                    onFolderMoreClick = { folder ->
-                        performClickHaptic()
-                        folderToManage = folder
-                    },
-                    onDragActiveChange = { isItemDragging = it },
-                    modifier = Modifier.weight(1f)
-                )
+        )
 
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .outerShadow(RoundedCornerShape(16.dp), blur = 6.dp, offsetY = 2.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .run {
+                    if (useHaze) this.hazeEffect(state = listHazeState, style = hazeStyle) else this
+                },
+            color = if (useHaze) colorScheme.surface.copy(alpha = 0.1f) else colorScheme.surface,
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onOpenDrawer != null) {
+                    IconButton(onClick = {
+                        performClickHaptic()
+                        onOpenDrawer()
+                    }) {
+                        Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(32.dp), tint = colorScheme.onSurface)
+                    }
+                }
+                Text(
+                    text = "Персонажи",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    color = colorScheme.onSurface
+                )
+                if (debugInfoEnabled) {
+                    IconButton(onClick = {
+                        performClickHaptic()
+                        showDebugLogs = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = "Отладка",
+                            modifier = Modifier.size(24.dp),
+                            tint = colorScheme.error.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+                IconButton(onClick = {
+                    performClickHaptic()
+                    isEditMode = !isEditMode
+                    isManualEditMode = isEditMode
+                    if (!isEditMode) selectedIds.clear()
+                }) {
+                    Icon(
+                        imageVector = if (isEditMode) Icons.Default.Close else Icons.Default.Edit,
+                        contentDescription = if (isEditMode) "Закрыть" else "Редактировать",
+                        tint = if (isEditMode) colorScheme.primary else colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(16.dp)
+                .padding(bottom = 8.dp)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .outerShadow(RoundedCornerShape(16.dp), blur = 8.dp, offsetY = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .run {
+                        if (useHaze) this.hazeEffect(state = listHazeState, style = hazeStyle) else this
+                    },
+                color = if (useHaze) colorScheme.surface.copy(alpha = 0.1f) else colorScheme.surface,
+                shape = RoundedCornerShape(16.dp)
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
@@ -689,104 +724,118 @@ fun MenuWindow(
                 .padding(16.dp)
                 .padding(bottom = 8.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .outerShadow(RoundedCornerShape(16.dp), blur = 8.dp, offsetY = 4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .run {
+                        if (useHaze) this.hazeEffect(state = listHazeState, style = hazeStyle) else this
+                    },
+                color = if (useHaze) colorScheme.surface.copy(alpha = 0.1f) else colorScheme.surface,
+                shape = RoundedCornerShape(16.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = {
-                            showMoveToFolderSheet = true
-                        },
-                        modifier = Modifier
-                            .weight(1.5f)
-                            .height(52.dp)
-                            .outerShadow(RoundedCornerShape(12.dp), blur = 6.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colorScheme.tertiaryContainer,
-                            contentColor = colorScheme.onTertiaryContainer
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Folder, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("В папку", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Button(
+                            onClick = {
+                                showMoveToFolderSheet = true
+                            },
+                            modifier = Modifier
+                                .weight(1.5f)
+                                .height(52.dp)
+                                .outerShadow(RoundedCornerShape(12.dp), blur = 6.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colorScheme.tertiaryContainer,
+                                contentColor = colorScheme.onTertiaryContainer
+                            )
+                        ) {
+                            Icon(Icons.Default.Folder, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("В папку", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        }
+
+                        Button(
+                            onClick = {
+                                PlatformUtils.performHapticFeedback(HapticType.ERROR)
+                                val selectedChars = selectedIds.filter { uuid -> characters.any { it.uuid == uuid } }
+                                val selectedFolders = selectedIds.filter { uuid -> folders.any { it.uuid == uuid } }
+
+                                if (selectedChars.isNotEmpty()) {
+                                    onDeleteCharacters(selectedChars)
+                                }
+                                if (selectedFolders.isNotEmpty()) {
+                                    selectedFolders.forEach { onDeleteFolder(it, false) }
+                                }
+                                selectedIds.clear()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .outerShadow(RoundedCornerShape(12.dp), blur = 6.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colorScheme.error,
+                                contentColor = colorScheme.onError
+                            )
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Удалить", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
 
-                    Button(
-                        onClick = {
-                            PlatformUtils.performHapticFeedback(HapticType.ERROR)
-                            val selectedChars = selectedIds.filter { uuid -> characters.any { it.uuid == uuid } }
-                            val selectedFolders = selectedIds.filter { uuid -> folders.any { it.uuid == uuid } }
-
-                            if (selectedChars.isNotEmpty()) {
-                                onDeleteCharacters(selectedChars)
-                            }
-                            if (selectedFolders.isNotEmpty()) {
-                                selectedFolders.forEach { onDeleteFolder(it, false) }
-                            }
-                            selectedIds.clear()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .outerShadow(RoundedCornerShape(12.dp), blur = 6.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colorScheme.error,
-                            contentColor = colorScheme.onError
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Удалить", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
+                        Button(
+                            onClick = {
+                                val resolvedCharUuids = getAllCharactersForUuids(selectedIds, folders, characters)
+                                exportUuids = resolvedCharUuids
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val resolvedCharUuids = getAllCharactersForUuids(selectedIds, folders, characters)
-                            exportUuids = resolvedCharUuids
-
-                            val defaultName = when {
-                                selectedIds.size == 1 -> {
-                                    val singleId = selectedIds.first()
-                                    val folder = folders.find { it.uuid == singleId }
-                                    if (folder != null) {
-                                        folder.name
-                                    } else {
-                                        characters.find { it.uuid == singleId }?.name ?: "Character"
+                                val defaultName = when {
+                                    selectedIds.size == 1 -> {
+                                        val singleId = selectedIds.first()
+                                        val folder = folders.find { it.uuid == singleId }
+                                        if (folder != null) {
+                                            folder.name
+                                        } else {
+                                            characters.find { it.uuid == singleId }?.name ?: "Character"
+                                        }
                                     }
+                                    resolvedCharUuids.size == 1 -> {
+                                        characters.find { it.uuid == resolvedCharUuids.first() }?.name ?: "Character"
+                                    }
+                                    else -> "CharactersBundle"
                                 }
-                                resolvedCharUuids.size == 1 -> {
-                                    characters.find { it.uuid == resolvedCharUuids.first() }?.name ?: "Character"
-                                }
-                                else -> "CharactersBundle"
-                            }
 
-                            exportFileName = sanitizeFileName(defaultName)
-                            showExportSaver = true
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .outerShadow(RoundedCornerShape(12.dp), blur = 6.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colorScheme.secondaryContainer,
-                            contentColor = colorScheme.onSecondaryContainer
-                        )
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Экспорт", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                exportFileName = sanitizeFileName(defaultName)
+                                showExportSaver = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .outerShadow(RoundedCornerShape(12.dp), blur = 6.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colorScheme.secondaryContainer,
+                                contentColor = colorScheme.onSecondaryContainer
+                            )
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Экспорт", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
