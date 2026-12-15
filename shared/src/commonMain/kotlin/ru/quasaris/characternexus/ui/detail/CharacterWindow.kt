@@ -32,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import ru.quasaris.characternexus.ui.BackHandler
+import ru.quasaris.characternexus.ui.GlobalActionRegistry
 import ru.quasaris.characternexus.ui.PredictiveBackBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -418,13 +419,6 @@ fun CharacterWindow(
 
     val keybinds by settingsViewModel?.keybinds?.collectAsState() ?: remember { mutableStateOf(emptyMap<KeybindAction, Key>()) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            isDisposed = true
-            focusManager.clearFocus()
-        }
-    }
-
     LaunchedEffect(Unit) {
         rootFocusRequester.requestFocus()
     }
@@ -536,24 +530,16 @@ fun CharacterWindow(
                 .focusable()
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
+                        println("[KeybindDebug] PREVIEW KeyDown: key=${event.key}, keyCode=${event.key.keyCode}, isRootFocused=$isRootFocused, isRootHasFocus=$isRootHasFocus")
                         val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
+                        println("[KeybindDebug] PREVIEW matched action: $action (keybinds map size=${keybinds.size})")
 
                         if (event.key == Key.Escape) {
-                            if (!isRootFocused) {
-                                focusManager.clearFocus()
-                                rootFocusRequester.requestFocus()
-                                return@onPreviewKeyEvent true
-                            }
                             val isAnyDesktopOverlayOpen = isDesktop && (isAnyFullscreenDialogOpen || state.isAnyPanelVisible)
                             if (isAnyDesktopOverlayOpen) {
+                                println("[KeybindDebug] ESCAPE closed overlay/widget via preview")
                                 if (isAnyFullscreenDialogOpen) state.closeFullscreenDialogs()
                                 else state.closeWidgets()
-                                return@onPreviewKeyEvent true
-                            }
-                        }
-
-                        if (!isRootFocused && !isRootHasFocus) {
-                            if (action == KeybindAction.OPEN_DRAWER) {
                                 focusManager.clearFocus()
                                 rootFocusRequester.requestFocus()
                                 return@onPreviewKeyEvent true
@@ -563,9 +549,12 @@ fun CharacterWindow(
                     false
                 }
                 .onKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && isRootFocused) {
+                    if (event.type == KeyEventType.KeyDown) {
                         val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
+                        println("[KeybindDebug] KEY EVENT KeyDown: key=${event.key}, keyCode=${event.key.keyCode}, matchedAction=$action, activeSection=${state.activeSection}, hoveredSection=${state.hoveredSection}, keybinds size=${keybinds.size}")
                         if (action != null) {
+                            val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
+                            println("[KeybindDebug] EXECUTING action $action with targetSection=$targetSection")
                             when (action) {
                                 KeybindAction.SWITCH_FOCUS -> {
                                     if (isDesktop) {
@@ -574,7 +563,13 @@ fun CharacterWindow(
                                     true
                                 }
                                 KeybindAction.BACK -> {
-                                    onNavigateBack()
+                                    val isAnyDesktopOverlayOpen = isDesktop && (isAnyFullscreenDialogOpen || state.isAnyPanelVisible)
+                                    if (isAnyDesktopOverlayOpen) {
+                                        if (isAnyFullscreenDialogOpen) state.closeFullscreenDialogs()
+                                        else state.closeWidgets()
+                                    } else {
+                                        onNavigateBack()
+                                    }
                                     true
                                 }
                                 KeybindAction.OPEN_DRAWER -> {
@@ -582,11 +577,23 @@ fun CharacterWindow(
                                     true
                                 }
                                 KeybindAction.PREV_TAB -> {
-                                    scope.launch { activePagerState.animateScrollToPage(activePagerState.currentPage - 1) }
+                                    if (!isDesktop || targetSection == "right") {
+                                        val count = activePagerState.pageCount
+                                        if (count > 0) {
+                                            val prevPage = (activePagerState.currentPage - 1).coerceAtLeast(0)
+                                            scope.launch { activePagerState.animateScrollToPage(prevPage) }
+                                        }
+                                    }
                                     true
                                 }
                                 KeybindAction.NEXT_TAB -> {
-                                    scope.launch { activePagerState.animateScrollToPage(activePagerState.currentPage + 1) }
+                                    if (!isDesktop || targetSection == "right") {
+                                        val count = activePagerState.pageCount
+                                        if (count > 0) {
+                                            val nextPage = (activePagerState.currentPage + 1).coerceAtMost(count - 1)
+                                            scope.launch { activePagerState.animateScrollToPage(nextPage) }
+                                        }
+                                    }
                                     true
                                 }
                                 KeybindAction.TOGGLE_AC -> {
@@ -639,11 +646,11 @@ fun CharacterWindow(
                                 }
                                 KeybindAction.TOGGLE_EDIT_MODE -> {
                                     val activeTab = if (isDesktop) {
-                                        if (state.activeSection == "left") null
+                                        if (targetSection == "left") null
                                         else committedDesktopTabs.getOrNull(desktopPagerState.currentPage % committedDesktopTabs.size.coerceAtLeast(1))
                                     } else committedMobileTabs.getOrNull(pagerState.currentPage % committedMobileTabs.size.coerceAtLeast(1))
 
-                                    if (activeTab is DisplayTab.BuiltIn && activeTab.tab == CharacterTab.STATS) {
+                                    if (targetSection == "left" || (activeTab is DisplayTab.BuiltIn && activeTab.tab == CharacterTab.STATS)) {
                                         state.isAdvancedMode = !state.isAdvancedMode
                                     } else {
                                         state.isEditMode = !state.isEditMode
@@ -652,11 +659,11 @@ fun CharacterWindow(
                                 }
                                 KeybindAction.TOGGLE_EXPANSION -> {
                                     val activeTab = if (isDesktop) {
-                                        if (state.activeSection == "left") null
+                                        if (targetSection == "left") null
                                         else committedDesktopTabs.getOrNull(desktopPagerState.currentPage % committedDesktopTabs.size.coerceAtLeast(1))
                                     } else committedMobileTabs.getOrNull(pagerState.currentPage % committedMobileTabs.size.coerceAtLeast(1))
 
-                                    if (activeTab is DisplayTab.BuiltIn && activeTab.tab == CharacterTab.STATS) {
+                                    if (targetSection == "left" || (activeTab is DisplayTab.BuiltIn && activeTab.tab == CharacterTab.STATS)) {
                                         state.isAdvancedMode = !state.isAdvancedMode
                                     } else {
                                         when (activeTab) {
@@ -700,7 +707,7 @@ fun CharacterWindow(
                                 }
                                 KeybindAction.ADD_ITEM -> {
                                     val activeTab = if (isDesktop) {
-                                        if (state.activeSection == "left") null
+                                        if (targetSection == "left") null
                                         else committedDesktopTabs.getOrNull(desktopPagerState.currentPage % committedDesktopTabs.size.coerceAtLeast(1))
                                     } else committedMobileTabs.getOrNull(pagerState.currentPage % committedMobileTabs.size.coerceAtLeast(1))
 
@@ -1384,6 +1391,210 @@ fun CharacterDetailMainContent(
         committedDesktopTabs.ifEmpty { liveDesktopTabs }
     }
 
+    val activePagerState = if (isDesktop) desktopPagerState else pagerState
+
+    DisposableEffect(keybinds, state, activePagerState, isDesktop, onOpenDrawer) {
+        GlobalActionRegistry.isCharacterScreenActive = { true }
+        GlobalActionRegistry.getKeybinds = { keybinds }
+        GlobalActionRegistry.onOpenDrawer = { onOpenDrawer?.invoke() }
+        GlobalActionRegistry.onSwitchFocus = {
+            if (isDesktop) {
+                state.activeSection = if (state.activeSection == "left") "right" else "left"
+            }
+        }
+        GlobalActionRegistry.onBack = {
+            val isAnyFullscreenDialogOpen = state.showEnhancedAC || state.showEnhancedInit || state.showEnhancedSpeed ||
+                    state.showEnhancedCond || state.showCharacterSettings || state.showHealthSettings ||
+                    state.showSpellSettings || state.imageToCrop != null || state.isBonusConfigOpen ||
+                    state.isAttackConfigOpen || state.isSpellEditorOpen || state.isMagicBonusSettingsOpen ||
+                    state.isFullscreenDynamicFieldOpen || state.isWalletDialogOpen || state.isSpellbookSelectionOpen ||
+                    state.isArmorClassSubDialogOpen || state.isInitiativeSubDialogOpen || state.isSpeedSubDialogOpen ||
+                    state.isResourceConfigOpen || state.isInfoBlockConfigOpen || state.isPotionConfigOpen || state.isPotionSelectionOpen || state.isCargoConfigOpen || state.showHpDialog
+            val isAnyDesktopOverlayOpen = isDesktop && (isAnyFullscreenDialogOpen || state.isAnyPanelVisible)
+            if (isAnyDesktopOverlayOpen) {
+                if (isAnyFullscreenDialogOpen) state.closeFullscreenDialogs()
+                else state.closeWidgets()
+            } else {
+                onNavigateBack()
+            }
+        }
+        GlobalActionRegistry.onPrevTab = {
+            val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
+            if (!isDesktop || targetSection == "right") {
+                val count = activePagerState.pageCount
+                if (count > 0) {
+                    val prevPage = (activePagerState.currentPage - 1).coerceAtLeast(0)
+                    scope.launch { activePagerState.animateScrollToPage(prevPage) }
+                }
+            }
+        }
+        GlobalActionRegistry.onNextTab = {
+            val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
+            if (!isDesktop || targetSection == "right") {
+                val count = activePagerState.pageCount
+                if (count > 0) {
+                    val nextPage = (activePagerState.currentPage + 1).coerceAtMost(count - 1)
+                    scope.launch { activePagerState.animateScrollToPage(nextPage) }
+                }
+            }
+        }
+        GlobalActionRegistry.onToggleAc = {
+            if (state.useNewAC) {
+                if (!state.showEnhancedAC) state.closeFullscreenDialogs()
+                state.showEnhancedAC = !state.showEnhancedAC
+            } else {
+                state.isArmorClassPanelVisible = !state.isArmorClassPanelVisible
+            }
+        }
+        GlobalActionRegistry.onToggleInit = {
+            if (state.useNewInit) {
+                if (!state.showEnhancedInit) state.closeFullscreenDialogs()
+                state.showEnhancedInit = !state.showEnhancedInit
+            } else {
+                state.isInitiativePanelVisible = !state.isInitiativePanelVisible
+            }
+        }
+        GlobalActionRegistry.onToggleHealth = {
+            state.isHealthPanelVisible = !state.isHealthPanelVisible
+        }
+        GlobalActionRegistry.onToggleCond = {
+            if (state.useNewCond) {
+                if (!state.showEnhancedCond) state.closeFullscreenDialogs()
+                state.showEnhancedCond = !state.showEnhancedCond
+            } else {
+                state.isConditionsPanelVisible = !state.isConditionsPanelVisible
+            }
+        }
+        GlobalActionRegistry.onToggleSpeed = {
+            if (state.useNewSpeed) {
+                if (!state.showEnhancedSpeed) state.closeFullscreenDialogs()
+                state.showEnhancedSpeed = !state.showEnhancedSpeed
+            } else {
+                state.isSpeedPanelVisible = !state.isSpeedPanelVisible
+            }
+        }
+        GlobalActionRegistry.onToggleLevel = {
+            state.isLevelPanelVisible = !state.isLevelPanelVisible
+        }
+        GlobalActionRegistry.onToggleRest = {
+            state.showRestPopup = !state.showRestPopup
+        }
+        GlobalActionRegistry.onToggleEditMode = {
+            val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
+            val activeTab = if (isDesktop) {
+                if (targetSection == "left") null
+                else committedDesktopTabs.getOrNull(desktopPagerState.currentPage % committedDesktopTabs.size.coerceAtLeast(1))
+            } else tabs.getOrNull(pagerState.currentPage % tabs.size.coerceAtLeast(1))
+
+            if (targetSection == "left" || (activeTab is DisplayTab.BuiltIn && activeTab.tab == CharacterTab.STATS)) {
+                state.isAdvancedMode = !state.isAdvancedMode
+            } else {
+                state.isEditMode = !state.isEditMode
+            }
+        }
+        GlobalActionRegistry.onToggleExpansion = {
+            val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
+            val activeTab = if (isDesktop) {
+                if (targetSection == "left") null
+                else committedDesktopTabs.getOrNull(desktopPagerState.currentPage % committedDesktopTabs.size.coerceAtLeast(1))
+            } else tabs.getOrNull(pagerState.currentPage % tabs.size.coerceAtLeast(1))
+
+            if (targetSection == "left" || (activeTab is DisplayTab.BuiltIn && activeTab.tab == CharacterTab.STATS)) {
+                state.isAdvancedMode = !state.isAdvancedMode
+            } else {
+                when (activeTab) {
+                    is DisplayTab.BuiltIn -> {
+                        val currentList = when (activeTab.tab) {
+                            CharacterTab.SKILLS_FEATS -> state.skillsAndTraits
+                            CharacterTab.INVENTORY -> state.inventory
+                            CharacterTab.SPELLS -> state.spells
+                            CharacterTab.NOTES -> state.notes
+                            CharacterTab.BIO -> state.bioLongSections
+                            else -> emptyList()
+                        }
+                        if (currentList.isNotEmpty()) {
+                            val anyCollapsed = currentList.any { !it.isExpanded }
+                            val newState = currentList.map { it.copy(isExpanded = anyCollapsed) }
+                            when (activeTab.tab) {
+                                CharacterTab.SKILLS_FEATS -> state.skillsAndTraits = newState
+                                CharacterTab.INVENTORY -> state.inventory = newState
+                                CharacterTab.SPELLS -> state.spells = newState
+                                CharacterTab.NOTES -> state.notes = newState
+                                CharacterTab.BIO -> state.bioLongSections = newState
+                                else -> {}
+                            }
+                        }
+                    }
+                    is DisplayTab.Custom -> {
+                        val customTab = activeTab.customTab
+                        val currentList = state.customTabs.find { it.id == customTab.id }?.content ?: customTab.content
+                        if (currentList.isNotEmpty()) {
+                            val anyCollapsed = currentList.any { !it.isExpanded }
+                            val newState = currentList.map { it.copy(isExpanded = anyCollapsed) }
+                            state.customTabs = state.customTabs.map {
+                                if (it.id == customTab.id) it.copy(content = newState) else it
+                            }
+                        }
+                    }
+                    null -> {}
+                }
+            }
+        }
+        GlobalActionRegistry.onAddItem = {
+            val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
+            val activeTab = if (isDesktop) {
+                if (targetSection == "left") null
+                else committedDesktopTabs.getOrNull(desktopPagerState.currentPage % committedDesktopTabs.size.coerceAtLeast(1))
+            } else tabs.getOrNull(pagerState.currentPage % tabs.size.coerceAtLeast(1))
+
+            when (activeTab) {
+                is DisplayTab.BuiltIn -> {
+                    when (activeTab.tab) {
+                        CharacterTab.ATTACKS -> {
+                            val newAttack = AttackEntry()
+                            state.attacks = state.attacks + newAttack
+                            val currentTabIds = state.attacksTabIds ?: state.attacks.dropLast(1).map { it.id }
+                            state.attacksTabIds = currentTabIds + newAttack.id
+                        }
+                        CharacterTab.BIO -> state.bioLongSections = state.bioLongSections + DynamicNoteState()
+                        CharacterTab.SKILLS_FEATS -> state.skillsAndTraits = state.skillsAndTraits + DynamicNoteState()
+                        CharacterTab.INVENTORY -> state.inventory = state.inventory + DynamicNoteState()
+                        CharacterTab.SPELLS -> state.spells = state.spells + DynamicNoteState()
+                        CharacterTab.NOTES -> state.notes = state.notes + DynamicNoteState()
+                        else -> {}
+                    }
+                }
+                is DisplayTab.Custom -> {
+                    val customTab = activeTab.customTab
+                    state.customTabs = state.customTabs.map {
+                        if (it.id == customTab.id) it.copy(content = it.content + DynamicNoteState()) else it
+                    }
+                }
+                null -> {}
+            }
+        }
+
+        onDispose {
+            GlobalActionRegistry.isCharacterScreenActive = { false }
+            GlobalActionRegistry.getKeybinds = { emptyMap() }
+            GlobalActionRegistry.onOpenDrawer = null
+            GlobalActionRegistry.onSwitchFocus = null
+            GlobalActionRegistry.onBack = null
+            GlobalActionRegistry.onPrevTab = null
+            GlobalActionRegistry.onNextTab = null
+            GlobalActionRegistry.onToggleAc = null
+            GlobalActionRegistry.onToggleInit = null
+            GlobalActionRegistry.onToggleHealth = null
+            GlobalActionRegistry.onToggleCond = null
+            GlobalActionRegistry.onToggleSpeed = null
+            GlobalActionRegistry.onToggleLevel = null
+            GlobalActionRegistry.onToggleRest = null
+            GlobalActionRegistry.onToggleEditMode = null
+            GlobalActionRegistry.onToggleExpansion = null
+            GlobalActionRegistry.onAddItem = null
+        }
+    }
+
     val leftHaze = remember { HazeState() }
     val rightHaze = remember { HazeState() }
     val density = LocalDensity.current
@@ -1427,27 +1638,6 @@ fun CharacterDetailMainContent(
     var dragStartWidthDp by remember { mutableStateOf(0.dp) }
     var dragStartPointerXDp by remember { mutableStateOf(0.dp) }
 
-    val desktopHoverSectionModifier = if (isDesktop) {
-        Modifier.pointerInput(effectiveLeftColumnWidth) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Main)
-                    if (event.type == PointerEventType.Move) {
-                        val position = event.changes.firstOrNull()?.position ?: continue
-                        val thresholdPx = with(density) { effectiveLeftColumnWidth.toPx() }
-                        val newSection = if (position.x < thresholdPx) "left" else "right"
-
-                        if (state.activeSection != newSection) {
-                            state.activeSection = newSection
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
-
     val splitterDragModifier = Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
@@ -1485,7 +1675,6 @@ fun CharacterDetailMainContent(
             .fillMaxSize()
             .padding(paddingValues)
             .background(Color.Transparent)
-            .then(desktopHoverSectionModifier)
             .then(splitterDragModifier)
             .pointerInput(Unit) {
                 detectTapGestures {
@@ -1495,11 +1684,31 @@ fun CharacterDetailMainContent(
     ) {
         if (isDesktop) {
             // LEFT COLUMN: Fixed Stats
-            val isLeftActive = state.activeSection == "left"
+            val isLeftActive = state.hoveredSection == "left" || (state.hoveredSection == null && state.activeSection == "left")
             Box(
                 modifier = Modifier
                     .width(effectiveLeftColumnWidth)
                     .fillMaxHeight()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                when (event.type) {
+                                    PointerEventType.Move, PointerEventType.Enter -> {
+                                        state.hoveredSection = "left"
+                                        if (state.activeSection != "left") {
+                                            state.activeSection = "left"
+                                        }
+                                    }
+                                    PointerEventType.Exit -> {
+                                        if (state.hoveredSection == "left") {
+                                            state.hoveredSection = null
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     .pointerInput(Unit) {
                         detectTapGestures {
                             state.activeSection = "left"
@@ -1685,11 +1894,41 @@ fun CharacterDetailMainContent(
         }
 
         // RIGHT COLUMN (or full width on mobile)
-        val isRightActive = !isDesktop || state.activeSection == "right"
+        val isRightActive = !isDesktop || state.hoveredSection == "right" || (state.hoveredSection == null && state.activeSection == "right")
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .run {
+                    if (isDesktop) {
+                        this.pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    when (event.type) {
+                                        PointerEventType.Move, PointerEventType.Enter -> {
+                                            state.hoveredSection = "right"
+                                            if (state.activeSection != "right") {
+                                                state.activeSection = "right"
+                                            }
+                                        }
+                                        PointerEventType.Exit -> {
+                                            if (state.hoveredSection == "right") {
+                                                state.hoveredSection = null
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                state.activeSection = "right"
+                                focusManager.clearFocus()
+                            }
+                        }
+                    } else this
+                }
                 .background(if (isDesktop && isRightActive) colorScheme.primary.copy(alpha = 0.02f) else Color.Transparent)
                 .run {
                     if (isDesktop && isRightActive) this.then(Modifier.border(1.dp, colorScheme.primary.copy(alpha = 0.1f))) else this

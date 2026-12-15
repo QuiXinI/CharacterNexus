@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import ru.quasaris.characternexus.backend.CharacterRepository
+import ru.quasaris.characternexus.backend.KeybindAction
 import ru.quasaris.characternexus.backend.SettingsManager
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.backend.storage.FileSystemCharacterStorage
@@ -84,10 +85,70 @@ fun runApp(settingsManager: SettingsManager) = application {
         },
         title = "Character Nexus",
         icon = painterResource("icon.png"),
-        onKeyEvent = {
-            if (it.type == KeyEventType.KeyDown) {
-                when (it.key) {
-                    Key.Escape -> BackNavigationManager.pop()
+        onKeyEvent = { event ->
+            if (event.type == KeyEventType.KeyDown) {
+                println("[KeybindDebug] Window onKeyEvent: key=${event.key}, keyCode=${event.key.keyCode}")
+                val keybinds = GlobalActionRegistry.getKeybinds?.invoke() ?: emptyMap()
+                val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
+                println("[KeybindDebug] Window matched action: $action")
+
+                if (action != null) {
+                    when (action) {
+                        KeybindAction.OPEN_DRAWER -> {
+                            GlobalActionRegistry.toggleDrawer()
+                            return@Window true
+                        }
+                        KeybindAction.BACK -> {
+                            GlobalActionRegistry.onBack?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.SWITCH_FOCUS -> {
+                            GlobalActionRegistry.onSwitchFocus?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.PREV_TAB -> {
+                            GlobalActionRegistry.onPrevTab?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.NEXT_TAB -> {
+                            GlobalActionRegistry.onNextTab?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_AC -> {
+                            GlobalActionRegistry.onToggleAc?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_INIT -> {
+                            GlobalActionRegistry.onToggleInit?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_HEALTH -> {
+                            GlobalActionRegistry.onToggleHealth?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_COND -> {
+                            GlobalActionRegistry.onToggleCond?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_SPEED -> {
+                            GlobalActionRegistry.onToggleSpeed?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_LEVEL -> {
+                            GlobalActionRegistry.onToggleLevel?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_REST -> {
+                            GlobalActionRegistry.onToggleRest?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_EDIT_MODE -> {
+                            GlobalActionRegistry.onToggleEditMode?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.TOGGLE_EXPANSION -> {
+                            GlobalActionRegistry.onToggleExpansion?.invoke()?.let { return@Window true }
+                        }
+                        KeybindAction.ADD_ITEM -> {
+                            GlobalActionRegistry.onAddItem?.invoke()?.let { return@Window true }
+                        }
+                    }
+                }
+
+                when (event.key) {
+                    Key.Escape -> {
+                        GlobalActionRegistry.onBack?.invoke()?.let { return@Window true }
+                        BackNavigationManager.pop()
+                        true
+                    }
                     Key.Tab -> {
                         GlobalActionRegistry.toggleDrawer()
                         true
