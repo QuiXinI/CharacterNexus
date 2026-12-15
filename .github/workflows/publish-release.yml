@@ -1,0 +1,100 @@
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'ID запуска Build, откуда взять артефакты (число из URL запуска)'
+        required: true
+      tag:
+        description: 'Тег релиза, например v13.13.1'
+        required: true
+      title:
+        description: 'Название релиза'
+        required: true
+      notes:
+        description: 'Описание релиза (пусто = взять последнюю запись из changelog.md)'
+        required: false
+      artifacts:
+        description: 'Артефакты через запятую'
+        required: false
+        default: 'android-release-apk,windows-portable-zip,linux-flatpak-bundle,linux-aur-package'
+      prerelease:
+        description: 'Пометить как пре-релиз'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+      TITLE: ${{ inputs.title }}
+      NOTES: ${{ inputs.notes }}
+      ARTIFACTS: ${{ inputs.artifacts }}
+      PRERELEASE: ${{ inputs.prerelease }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download selected artifacts
+        run: |
+          mkdir release-artifacts
+          IFS=',' read -ra NAMES <<< "$ARTIFACTS"
+          for n in "${NAMES[@]}"; do
+            n="$(echo "$n" | xargs)"
+            [ -z "$n" ] && continue
+            gh run download "$RUN_ID" -R "$REPO" -n "$n" -D release-artifacts \
+              || echo "::warning::Артефакт '$n' не найден в запуске $RUN_ID"
+          done
+          ls -R release-artifacts
+          if [ -z "$(ls -A release-artifacts)" ]; then
+            echo "::error::Не скачано ни одного артефакта"
+            exit 1
+          fi
+
+      - name: Get commit of that build
+        id: sha
+        run: |
+          SHA=$(gh run view "$RUN_ID" -R "$REPO" --json headSha -q .headSha)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare notes
+        run: |
+          if [ -n "$NOTES" ]; then
+            printf '%s\n' "$NOTES" > release_notes.md
+          else
+            python3 - <<'EOF'
+          import re
+          c = open("changelog.md", encoding="utf-8").read()
+          m = re.search(r"^##\s+.+?$\r?\n((?:(?!^##\s+).)*)", c, re.M | re.S)
+          open("release_notes.md", "w", encoding="utf-8").write((m.group(1).strip() if m else "") + "\n")
+          EOF
+          fi
+
+      - name: Create release
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          ARGS=()
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Тег $TAG уже существует, использую его"
+          else
+            ARGS+=(--target "$SHA")
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          else
+            ARGS+=(--latest)
+          fi
+          gh release create "$TAG" release-artifacts/* \
+            --title "$TITLE" \
+            --notes-file release_notes.md \
+            "${ARGS[@]}"

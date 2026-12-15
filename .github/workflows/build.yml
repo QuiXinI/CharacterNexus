@@ -1,15 +1,14 @@
-name: Release Build & Publish
+name: Build
 
 on:
   push:
     branches:
       - master
-    tags:
-      - 'v*'
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-android:
@@ -148,7 +147,7 @@ jobs:
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           cd packaging/flatpak
-          flatpak-builder --repo=repo --force-build-dir build-dir ru.quasaris.characternexus.yml
+          flatpak-builder --user --repo=repo --force-clean build-dir ru.quasaris.characternexus.yml
           flatpak build-bundle repo "Character-Nexus-${VERSION}.flatpak" ru.quasaris.characternexus
 
       - name: Upload Flatpak Bundle Artifact
@@ -195,12 +194,15 @@ jobs:
       - name: Build Arch Linux Package using Docker
         run: |
           docker run --rm -v ${{ github.workspace }}/packaging/aur:/build archlinux:base-devel bash -c "
-            pacman -Sy --noconfirm jre21-openjdk
+            pacman -Syu --noconfirm jre21-openjdk
             useradd -m builder && passwd -d builder
             chown -R builder:builder /build
             cd /build
             su builder -c 'makepkg --noconfirm'
           "
+
+      - name: Fix ownership after Docker build
+        run: sudo chown -R "$(id -u):$(id -g)" packaging/aur
 
       - name: Normalize AUR package filename
         run: |
@@ -215,62 +217,3 @@ jobs:
         with:
           name: linux-aur-package
           path: packaging/aur/Character-Nexus-*.pkg.tar.zst
-
-  publish-release:
-    needs: [build-android, build-windows, build-linux-flatpak, build-linux-aur]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-          merge-multiple: true
-          if-no-files-found: ignore
-
-      - name: Display structure of downloaded files
-        run: ls -R release-artifacts
-
-      - name: Get Version
-        id: version
-        run: echo "version=$(tr -d '[:space:]' < version.txt)" >> $GITHUB_OUTPUT
-
-      - name: Extract Latest Changelog Entry
-        id: changelog
-        run: |
-          python3 -c '
-          import re, os
-
-          with open("changelog.md", "r", encoding="utf-8") as f:
-              content = f.read()
-
-          match = re.search(r"^##\s+(.+?)$\r?\n((?:(?!^##\s+).)*)", content, re.MULTILINE | re.DOTALL)
-          if match:
-              title = match.group(1).strip()
-              body = match.group(2).strip()
-          else:
-              title = "Beta " + open("version.txt", "r", encoding="utf-8").read().strip()
-              body = "Automated release build."
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as go:
-              go.write(f"title={title}\n")
-
-          with open("release_notes.md", "w", encoding="utf-8") as rn:
-              rn.write(body + "\n")
-          '
-
-      - name: Create GitHub Release and Upload Artifacts
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: ${{ steps.changelog.outputs.title }}
-          body_path: release_notes.md
-          files: |
-            release-artifacts/*
-          draft: false
-          prerelease: false
-          make_latest: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
