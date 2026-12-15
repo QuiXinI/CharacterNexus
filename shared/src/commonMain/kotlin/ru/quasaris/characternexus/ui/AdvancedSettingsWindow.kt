@@ -28,6 +28,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.model.AdvantageLogic
+import ru.quasaris.characternexus.model.DiceFabPlacement
 import ru.quasaris.characternexus.model.DiceRollPosition
 import ru.quasaris.characternexus.model.SlotAlignment
 import ru.quasaris.characternexus.model.SlotFillDirection
@@ -239,7 +240,7 @@ fun DiceRollSettingsSection(
     val colorScheme = MaterialTheme.colorScheme
     val rollPassThrough by settingsViewModel.rollPassThrough.collectAsState()
     val rollPosition by settingsViewModel.rollPosition.collectAsState()
-    val diceFabEnabled by settingsViewModel.diceFabEnabled.collectAsState()
+    val diceFabPlacement by settingsViewModel.diceFabPlacement.collectAsState()
     val renderDiceInOrder by settingsViewModel.renderDiceInOrder.collectAsState()
     val collapseActionsOnEdit by settingsViewModel.collapseActionsOnEdit.collectAsState()
     val collapseSpellsOnEdit by settingsViewModel.collapseSpellsOnEdit.collectAsState()
@@ -325,27 +326,35 @@ fun DiceRollSettingsSection(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Кнопка броска (FAB)",
-                    fontSize = 16.sp,
-                    color = colorScheme.onSurface
-                )
-                Text(
-                    text = "Позволяет быстро бросать кубы из любого места",
-                    fontSize = 12.sp,
-                    color = colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = diceFabEnabled,
-                onCheckedChange = { settingsViewModel.updateDiceFabEnabled(it) }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Кнопка броска кубов",
+                fontSize = 16.sp,
+                color = colorScheme.onSurface
             )
+            Text(
+                text = "Плавающая кнопка (FAB) или закреплённая слева в панели вкладок",
+                fontSize = 12.sp,
+                color = colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                DiceFabPlacement.entries.forEachIndexed { index, placement ->
+                    SegmentedButton(
+                        selected = diceFabPlacement == placement,
+                        onClick = { settingsViewModel.updateDiceFabPlacement(placement) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = DiceFabPlacement.entries.size)
+                    ) {
+                        Text(
+                            text = when (placement) {
+                                DiceFabPlacement.OFF -> "Выкл"
+                                DiceFabPlacement.FAB -> "FAB"
+                                DiceFabPlacement.PINNED -> "Фиксированная"
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         Row(

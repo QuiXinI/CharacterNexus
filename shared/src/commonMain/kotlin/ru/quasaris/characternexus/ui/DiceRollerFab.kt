@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,6 +50,101 @@ enum class DiceType(val sides: Int, val iconRes: DrawableResource) {
     D12(12, Res.drawable.ic_d12_dice),
     D20(20, Res.drawable.ic_d20_dice),
     D100(100, Res.drawable.ic_d10_dice)
+}
+
+/** Раскладка меню кубов: радиальная (FAB) или сетка (фиксированная кнопка). */
+enum class DiceFabLayout { RADIAL, GRID }
+
+// Позиции ячеек кубов сетки (3×3 от верхнего левого угла (0,0), где находится кнопка броска).
+// Шаг 56dp = 52dp кнопка + 4dp зазор.
+private val GridCellPositions: List<Pair<Dp, Dp>> = listOf(
+    56.dp to 0.dp,     // d2  (строка 0, колонка 1)
+    112.dp to 0.dp,    // d4  (строка 0, колонка 2)
+    0.dp to 56.dp,     // d6  (строка 1, колонка 0)
+    56.dp to 56.dp,    // d8  (строка 1, колонка 1)
+    112.dp to 56.dp,   // d10 (строка 1, колонка 2)
+    0.dp to 112.dp,    // d12 (строка 2, колонка 0)
+    56.dp to 112.dp,   // d20 (строка 2, колонка 1)
+    112.dp to 112.dp   // d100 (строка 2, колонка 2)
+)
+
+/**
+ * Состояние фиксированной кнопки броска (замена FAB): раскрытие и пул кубов.
+ * Хранится выше триггера и сетки, чтобы переживать перекомпозицию панели вкладок.
+ */
+class PinnedDiceRollerState {
+    var isExpanded by mutableStateOf(false)
+    val dicePool = mutableStateMapOf<Int, Int>()
+
+    val isAnyDiceSelected: Boolean get() = dicePool.values.any { it > 0 }
+
+    fun resetPool() {
+        dicePool.keys.forEach { dicePool[it] = 0 }
+    }
+}
+
+@Composable
+fun rememberPinnedDiceRollerState(): PinnedDiceRollerState = remember { PinnedDiceRollerState() }
+
+/**
+ * Фиксированная кнопка броска — та же логика и рендер, что у FAB (DiceRollerFabStateless),
+ * но в сеточной раскладке, без перетаскивания и с компактным якорем.
+ * Рисуется либо в панели вкладок (закрытая), либо в корне окна с offset = позиции кнопки
+ * (раскрытый оверлей) — состояние общее, поэтому переход бесшовный.
+ */
+@Composable
+fun PinnedDiceRoller(
+    state: PinnedDiceRollerState,
+    onRoll: (Map<Int, Int>) -> Unit,
+    modifier: Modifier = Modifier,
+    offset: IntOffset = IntOffset.Zero,
+    hazeState: HazeState? = null,
+    isOled: Boolean = false,
+    alpha: Float = 1.0f,
+    forceBlurEnabled: Boolean = true,
+    settingsViewModel: SettingsViewModel? = null
+) {
+    DiceRollerFabStateless(
+        isExpanded = state.isExpanded,
+        dicePool = state.dicePool,
+        offset = offset,
+        hazeState = hazeState,
+        topHazeState = null,
+        isOled = isOled,
+        alpha = alpha,
+        forceBlurEnabled = forceBlurEnabled,
+        onToggleExpand = {
+            PlatformUtils.performHapticFeedback(HapticType.CLICK)
+            state.isExpanded = !state.isExpanded
+        },
+        onDiceClick = { sides ->
+            PlatformUtils.performHapticFeedback(HapticType.CLICK)
+            state.dicePool[sides] = (state.dicePool[sides] ?: 0) + 1
+        },
+        onDiceLongClick = { sides ->
+            val current = state.dicePool[sides] ?: 0
+            if (current > 0) {
+                PlatformUtils.performHapticFeedback(HapticType.ERROR)
+                state.dicePool[sides] = current - 1
+            }
+        },
+        onRollClick = {
+            onRoll(state.dicePool.toMap())
+            state.resetPool()
+            state.isExpanded = false
+        },
+        onResetAndDrag = {
+            PlatformUtils.performHapticFeedback(HapticType.ERROR)
+            state.resetPool()
+            state.isExpanded = false
+        },
+        onPositionChange = {},
+        modifier = modifier,
+        settingsViewModel = settingsViewModel,
+        layout = DiceFabLayout.GRID,
+        draggable = false,
+        anchorSize = 52.dp
+    )
 }
 
 
@@ -156,7 +252,10 @@ fun DiceRollerFabStateless(
     onDragEnd: () -> Unit = {},
     onPositionChange: (androidx.compose.ui.geometry.Offset) -> Unit,
     modifier: Modifier = Modifier,
-    settingsViewModel: SettingsViewModel? = null
+    settingsViewModel: SettingsViewModel? = null,
+    layout: DiceFabLayout = DiceFabLayout.RADIAL,
+    draggable: Boolean = true,
+    anchorSize: Dp = 72.dp
 ) {
     val density = LocalDensity.current
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
@@ -197,13 +296,13 @@ fun DiceRollerFabStateless(
         label = "DragScale"
     )
 
-    // Якорь фиксированного размера (72dp) гарантирует, что центр FAB не смещается при раскрытии меню
+    // Якорь фиксированного размера не смещается при раскрытии меню
     Box(
         modifier = modifier
             .offset { offset }
-            .size(72.dp)
+            .size(anchorSize)
             .then(
-                if (topHazeState != null) {
+                if (topHazeState != null && topHazeState != hazeState) {
                     // FAB пишет свой (уже размытый) результат для верхнего оверлея; zIndex выше экрана
                     Modifier.hazeSource(state = topHazeState, zIndex = 1f)
                 } else Modifier
@@ -211,17 +310,58 @@ fun DiceRollerFabStateless(
         contentAlignment = Alignment.Center
     ) {
         // Контейнер для меню с "unbounded" размером позволяет костям вылетать за пределы якоря
+        val menuContainerSize = if (layout == DiceFabLayout.GRID) 320.dp else 280.dp
         Box(
             modifier = Modifier
                 .wrapContentSize(unbounded = true)
-                .size(280.dp),
+                .size(menuContainerSize),
             contentAlignment = Alignment.Center
         ) {
-            if (isExpanded) {
+            if (isExpanded && layout == DiceFabLayout.GRID) {
+                val surfaceColor = MaterialTheme.colorScheme.surface
+                val bgOffsetX = with(density) { 56.dp.toPx() }.roundToInt()
+                val bgOffsetY = with(density) { 56.dp.toPx() }.roundToInt()
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
+                        .offset { IntOffset(bgOffsetX, bgOffsetY) }
+                        .size(184.dp)
+                        .outerShadow(
+                            shape = RoundedCornerShape(32.dp),
+                            color = Color.Black.copy(alpha = if (isOled) 0.6f else 0.25f),
+                            blur = 16.dp,
+                            offsetY = 4.dp
+                        )
+                        .clip(RoundedCornerShape(32.dp))
+                        .run {
+                            if (effectiveForceBlur && hazeState != null && !isOled) {
+                                this.background(Color.Transparent)
+                            } else {
+                                this.background(if (isOled) Color.Black.copy(alpha = alpha) else surfaceColor.copy(alpha = alpha))
+                            }
+                        }
+                ) {
+                    if (effectiveForceBlur && hazeState != null && !isOled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(surfaceColor.copy(alpha = alpha * 0.4f))
+                                .hazeEffect(state = hazeState, style = rememberEffectiveHazeStyle(blurRadius = blurRadius, tintAlpha = 0.15f))
+                        )
+                    }
+                }
+            }
+
+            if (isExpanded) {
+                val backdropShape = if (layout == DiceFabLayout.GRID) RoundedCornerShape(32.dp) else CircleShape
+                val backdropOffset = if (layout == DiceFabLayout.GRID) {
+                    IntOffset(with(density) { 56.dp.toPx() }.roundToInt(), with(density) { 56.dp.toPx() }.roundToInt())
+                } else IntOffset.Zero
+                val backdropSize = if (layout == DiceFabLayout.GRID) 184.dp else 280.dp
+                Box(
+                    modifier = Modifier
+                        .offset { backdropOffset }
+                        .size(backdropSize)
+                        .clip(backdropShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -231,9 +371,17 @@ fun DiceRollerFabStateless(
             }
 
             DiceType.entries.forEachIndexed { index, dice ->
-                val angle = index * (2 * PI / 8) - PI / 2
-                val diceOffsetX = with(density) { (radialRadius.toPx() * cos(angle)).roundToInt() }
-                val diceOffsetY = with(density) { (radialRadius.toPx() * sin(angle)).roundToInt() }
+                val diceOffsetX: Int
+                val diceOffsetY: Int
+                if (layout == DiceFabLayout.RADIAL) {
+                    val angle = index * (2 * PI / 8) - PI / 2
+                    diceOffsetX = with(density) { (radialRadius.toPx() * cos(angle)).roundToInt() }
+                    diceOffsetY = with(density) { (radialRadius.toPx() * sin(angle)).roundToInt() }
+                } else {
+                    val (cellX, cellY) = GridCellPositions[index]
+                    diceOffsetX = with(density) { cellX.toPx() }.roundToInt()
+                    diceOffsetY = with(density) { cellY.toPx() }.roundToInt()
+                }
 
                 AnimatedVisibility(
                     visible = isExpanded,
@@ -256,38 +404,53 @@ fun DiceRollerFabStateless(
             }
         }
 
-        val surfaceColor = MaterialTheme.colorScheme.surface
+        val centralButtonSize = if (layout == DiceFabLayout.GRID) anchorSize else if (isExpanded) anchorSize - 8.dp else anchorSize
+        val colorScheme = MaterialTheme.colorScheme
+        val surfaceColor = colorScheme.surface
+        val buttonShape = if (layout == DiceFabLayout.GRID && !isExpanded) RoundedCornerShape(16.dp) else CircleShape
+        val buttonBgColor = if (layout == DiceFabLayout.GRID && !isExpanded) {
+            if (isOled) Color.Black.copy(alpha = alpha) else colorScheme.surfaceContainer.copy(alpha = alpha)
+        } else {
+            if (isOled) Color.Black.copy(alpha = alpha) else surfaceColor.copy(alpha = alpha)
+        }
+        val buttonBlur = if (layout == DiceFabLayout.GRID && !isExpanded) 4.dp else if (isAnyDiceSelected) 16.dp else 10.dp
+        val buttonOffsetY = if (layout == DiceFabLayout.GRID && !isExpanded) 2.dp else 4.dp
+
         Box(
             modifier = Modifier
-                .size(if (isExpanded) 64.dp else 72.dp)
+                .size(centralButtonSize)
                 .scale(fabScale * dragScale)
                 .outerShadow(
-                    shape = CircleShape,
+                    shape = buttonShape,
                     color = Color.Black.copy(alpha = if (isOled) 0.6f else 0.25f),
-                    blur = if (isAnyDiceSelected) 16.dp else 10.dp,
-                    offsetY = 4.dp
+                    blur = buttonBlur,
+                    offsetY = buttonOffsetY
                 )
-                .clip(CircleShape)
+                .clip(buttonShape)
                 .run {
                     if (effectiveForceBlur && hazeState != null && !isOled) {
                         this.background(Color.Transparent)
                     } else {
-                        this.background(if (isOled) Color.Black.copy(alpha = alpha) else surfaceColor.copy(alpha = alpha))
+                        this.background(buttonBgColor)
                     }
                 }
-                .pointerInput(isExpanded) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = {
-                            if (isExpanded) onResetAndDrag() else onDragStart()
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            onPositionChange(dragAmount)
-                        },
-                        onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() }
-                    )
-                }
+                .then(
+                    if (draggable) {
+                        Modifier.pointerInput(isExpanded) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    if (isExpanded) onResetAndDrag() else onDragStart()
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onPositionChange(dragAmount)
+                                },
+                                onDragEnd = { onDragEnd() },
+                                onDragCancel = { onDragEnd() }
+                            )
+                        }
+                    } else Modifier
+                )
                 .clickable(
                     onClick = {
                         if (isExpanded) {
@@ -298,16 +461,19 @@ fun DiceRollerFabStateless(
             contentAlignment = Alignment.Center
         ) {
             if (effectiveForceBlur && hazeState != null && !isOled) {
+                val hazeBgColor = if (layout == DiceFabLayout.GRID && !isExpanded) colorScheme.surfaceContainer else surfaceColor
                 Box(
                     modifier = Modifier
                         .wrapContentSize(unbounded = true)
                         .size(160.dp)
-                        .background(surfaceColor.copy(alpha = alpha * 0.4f))
+                        .background(hazeBgColor.copy(alpha = alpha * 0.4f))
                         .hazeEffect(state = hazeState, style = rememberEffectiveHazeStyle(blurRadius = blurRadius, tintAlpha = 0.15f))
                 )
             }
 
             val showRollText = isExpanded && isAnyDiceSelected
+            val iconSize = anchorSize * 0.5f
+            val rollFontSize = (anchorSize.value / 72f * 10f).sp
             AnimatedContent(
                 targetState = showRollText,
                 transitionSpec = {
@@ -320,7 +486,7 @@ fun DiceRollerFabStateless(
                         text = "БРОСОК",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
+                            fontSize = rollFontSize,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = alpha)
                         )
                     )
@@ -328,7 +494,7 @@ fun DiceRollerFabStateless(
                     Icon(
                         painter = painterResource(Res.drawable.ic_d20_dice),
                         contentDescription = "Dice Roller",
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(iconSize),
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha)
                     )
                 }
@@ -339,9 +505,10 @@ fun DiceRollerFabStateless(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DiceButton(
+internal fun DiceButton(
     dice: DiceType,
     count: Int,
+    modifier: Modifier = Modifier,
     hazeState: HazeState?,
     isOled: Boolean,
     alpha: Float,
@@ -355,7 +522,7 @@ private fun DiceButton(
     val effectiveForceBlur = forceBlurEnabled && !isPotato
 
     Box(
-        modifier = Modifier.size(52.dp),
+        modifier = modifier.size(52.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(

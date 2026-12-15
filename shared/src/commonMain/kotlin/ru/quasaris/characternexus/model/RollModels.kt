@@ -48,6 +48,13 @@ enum class DiceRollPosition {
 }
 
 @Serializable
+enum class DiceFabPlacement {
+    OFF,   // Кубы выключены
+    FAB,   // Плавающая кнопка
+    PINNED // Фиксированная кнопка в панели вкладок
+}
+
+@Serializable
 data class RollResult(
     val title: String,
     val total: Int,

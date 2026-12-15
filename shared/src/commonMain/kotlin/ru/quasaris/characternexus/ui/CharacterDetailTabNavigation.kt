@@ -733,7 +733,8 @@ fun DesktopTabActions(
 fun TabNavigationBar(
     currentTab: DisplayTab,
     onShowTabSheet: () -> Unit,
-    actions: @Composable () -> Unit = {}
+    actions: @Composable () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -744,14 +745,19 @@ fun TabNavigationBar(
             .background(colorScheme.surface)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(modifier = Modifier.weight(1f))
+        leading?.invoke()
 
         Surface(
-            color = colorScheme.primary.copy(alpha = 0.1f),
+            color = colorScheme.surfaceContainer,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
+                .outerShadow(
+                    shape = RoundedCornerShape(16.dp),
+                    blur = 4.dp,
+                    offsetY = 2.dp
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -778,7 +784,9 @@ fun TabNavigationBar(
             }
         }
 
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        Box(modifier = Modifier.weight(1f))
+
+        Box(contentAlignment = Alignment.CenterEnd) {
             actions()
         }
     }

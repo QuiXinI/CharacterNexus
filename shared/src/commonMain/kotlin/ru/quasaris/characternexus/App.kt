@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
@@ -141,7 +146,8 @@ fun App(
     val rollPosition = getRollPosition()
     val rollCloseButtonPos = getRollCloseButtonPosition()
 
-    val diceFabEnabled by settingsViewModel.diceFabEnabled.collectAsState()
+    val diceFabPlacement by settingsViewModel.diceFabPlacement.collectAsState()
+    val isFloatingDiceFab = diceFabPlacement == DiceFabPlacement.FAB
     val diceFabOffsetX by settingsViewModel.diceFabOffsetX.collectAsState()
     val diceFabOffsetY by settingsViewModel.diceFabOffsetY.collectAsState()
     val diceFabAlpha by settingsViewModel.diceFabAlpha.collectAsState()
@@ -207,8 +213,15 @@ fun App(
             ) {
                 val colorScheme = MaterialTheme.colorScheme
                 val isOled = colorScheme.background == Color.Black
+                val pinnedDiceState = rememberPinnedDiceRollerState()
+                var pinnedRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+                var pinnedTriggerTopLeft by remember { mutableStateOf(Offset.Zero) }
 
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onGloballyPositioned { pinnedRootTopLeft = it.boundsInRoot().topLeft }
+                ) {
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
@@ -811,7 +824,9 @@ fun App(
                                                     blurPopups = effectiveBlurPopups,
                                                     settingsViewModel = settingsViewModel,
                                                     spellbookManager = spellbookManager,
-                                                    magicItemManager = safeMagicItemManager
+                                                    magicItemManager = safeMagicItemManager,
+                                                    pinnedDiceState = pinnedDiceState,
+                                                    onPinnedTriggerPositioned = { pinnedTriggerTopLeft = it }
                                                 )
                                             }
                                         }
@@ -1106,7 +1121,7 @@ fun App(
                                 val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
                                 val isOnCharacterScreen = currentRoute?.startsWith("edit/") == true
 
-                                if (!isKeyboardVisible && diceFabEnabled && isOnCharacterScreen && !isFullscreenDialogOpen) {
+                                if (!isKeyboardVisible && isFloatingDiceFab && isOnCharacterScreen && !isFullscreenDialogOpen) {
                                     DiceRollerFab(
                                         onRoll = { pool: Map<Int, Int> ->
                                             val res = DiceRoller.rollPool(pool)
@@ -1137,6 +1152,56 @@ fun App(
                                                 y / density.density
                                             )
                                         },
+                                        settingsViewModel = settingsViewModel
+                                    )
+                                }
+
+                                val isPinnedDiceFab = diceFabPlacement == DiceFabPlacement.PINNED
+
+                                if (pinnedDiceState.isExpanded) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                if (overlayHazeState != null) {
+                                                    Modifier.hazeSource(state = overlayHazeState, zIndex = 0f)
+                                                } else Modifier
+                                            )
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { pinnedDiceState.isExpanded = false }
+                                    )
+                                }
+
+                                if (isPinnedDiceFab && isOnCharacterScreen && !isKeyboardVisible && !isFullscreenDialogOpen && pinnedTriggerTopLeft != Offset.Zero) {
+                                    PinnedDiceRoller(
+                                        state = pinnedDiceState,
+                                        onRoll = { pool ->
+                                            if (pool.values.any { it > 0 }) {
+                                                val res = DiceRoller.rollPool(pool)
+                                                val hapticType = when {
+                                                    res.isCriticalSuccess -> HapticType.SUCCESS
+                                                    res.isCriticalFailure -> HapticType.ERROR
+                                                    else -> HapticType.CLICK
+                                                }
+                                                PlatformUtils.performHapticFeedback(hapticType)
+                                                rollHistory = (listOf(res) + rollHistory).take(
+                                                    maxOf(
+                                                        1,
+                                                        historyLimit
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        offset = IntOffset(
+                                            x = (pinnedTriggerTopLeft.x - pinnedRootTopLeft.x).roundToInt(),
+                                            y = (pinnedTriggerTopLeft.y - pinnedRootTopLeft.y).roundToInt()
+                                        ),
+                                        hazeState = overlayHazeState,
+                                        isOled = isOled,
+                                        alpha = diceFabAlpha,
+                                        forceBlurEnabled = masterBlurEnabled && diceFabBlurEnabled,
                                         settingsViewModel = settingsViewModel
                                     )
                                 }

@@ -130,6 +130,9 @@ class SettingsViewModel(
     private val _diceFabEnabled = MutableStateFlow(settingsManager.settings.diceFabEnabled)
     val diceFabEnabled = _diceFabEnabled.asStateFlow()
 
+    private val _diceFabPlacement = MutableStateFlow(settingsManager.settings.diceFabPlacement)
+    val diceFabPlacement = _diceFabPlacement.asStateFlow()
+
     private val _scaleFactor = MutableStateFlow(settingsManager.settings.scaleFactor)
     val scaleFactor: StateFlow<Float> = _scaleFactor.asStateFlow()
 
@@ -552,6 +555,11 @@ class SettingsViewModel(
         settingsManager.save()
     }
 
+    fun updateDiceFabPlacement(placement: DiceFabPlacement) {
+        _diceFabPlacement.value = placement
+        settingsManager.diceFabPlacement = placement
+    }
+
     fun updateScaleFactor(newScale: Float) {
         val roundedScale = (newScale * 10f).roundToInt() / 10f
         _scaleFactor.value = roundedScale
@@ -841,6 +849,7 @@ class SettingsViewModel(
         _diceFabAlpha.value = s.diceFabAlpha
         _diceFabBlurEnabled.value = s.diceFabBlurEnabled
         _diceFabEnabled.value = s.diceFabEnabled
+        _diceFabPlacement.value = s.diceFabPlacement
         _scaleFactor.value = s.scaleFactor
         
         _lastModuleExportName.value = s.lastModuleExportName

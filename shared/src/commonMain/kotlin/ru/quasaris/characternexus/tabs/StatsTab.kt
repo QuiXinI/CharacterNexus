@@ -38,6 +38,14 @@ import ru.quasaris.characternexus.backend.getProficiencyBonus
 import ru.quasaris.characternexus.backend.calculateModifier
 import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import ru.quasaris.characternexus.model.DiceFabPlacement
+import ru.quasaris.characternexus.ui.PinnedDiceRoller
+import ru.quasaris.characternexus.ui.PinnedDiceRollerState
+import ru.quasaris.characternexus.ui.rememberPinnedDiceRollerState
+import ru.quasaris.characternexus.backend.DiceRoller
+import ru.quasaris.characternexus.backend.SettingsViewModel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ViewList
@@ -98,7 +106,12 @@ fun StatsTab(
     state: CharacterDetailState? = null,
     header: @Composable () -> Unit = {},
     isDesktop: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    diceFabPlacement: DiceFabPlacement = DiceFabPlacement.FAB,
+    pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
+    onPinnedTriggerPositioned: (Offset) -> Unit = {},
+    settingsViewModel: SettingsViewModel? = null,
+    isOled: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     
@@ -112,39 +125,56 @@ fun StatsTab(
         header()
         
         if (isDesktop) {
-            Surface(
-                onClick = { if (state != null) state.isAdvancedMode = !state.isAdvancedMode },
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .outerShadow(
-                        shape = RoundedCornerShape(16.dp),
-                        blur = 4.dp,
-                        offsetY = 2.dp
-                    ),
-                shape = RoundedCornerShape(16.dp),
-                color = colorScheme.surfaceContainer,
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
+                if (diceFabPlacement == DiceFabPlacement.PINNED) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .onGloballyPositioned { coords ->
+                                onPinnedTriggerPositioned(coords.boundsInRoot().topLeft)
+                            }
+                    )
+                }
+
+                Surface(
+                    onClick = { if (state != null) state.isAdvancedMode = !state.isAdvancedMode },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .weight(1f)
+                        .outerShadow(
+                            shape = RoundedCornerShape(16.dp),
+                            blur = 4.dp,
+                            offsetY = 2.dp
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colorScheme.surfaceContainer,
                 ) {
-                    Icon(
-                        imageVector = if (isAdvancedMode) Icons.Default.ViewList else Icons.Default.GridView,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = colorScheme.primary
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = if (isAdvancedMode) "Расширенный Режим" else "Компактный режим",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Black,
-                        color = colorScheme.primary
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isAdvancedMode) Icons.Default.ViewList else Icons.Default.GridView,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = colorScheme.primary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = if (isAdvancedMode) "Расширенный Режим" else "Компактный режим",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Black,
+                            color = colorScheme.primary
+                        )
+                    }
                 }
             }
         } else {

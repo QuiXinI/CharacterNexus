@@ -466,6 +466,7 @@ class CharacterDetailState(
         val diceFabBlurEnabledVal by settingsViewModel.diceFabBlurEnabled.collectAsState()
         val masterBlurEnabledVal by settingsViewModel.masterBlurEnabled.collectAsState()
         val diceFabEnabledVal by settingsViewModel.diceFabEnabled.collectAsState()
+        val diceFabPlacementVal by settingsViewModel.diceFabPlacement.collectAsState()
         val advantageLogicVal by settingsViewModel.advantageLogic.collectAsState()
         val interfaceModeVal by settingsViewModel.interfaceMode.collectAsState()
         val desktopLeftColumnWidthVal by settingsViewModel.desktopLeftColumnWidth.collectAsState()
@@ -473,7 +474,7 @@ class CharacterDetailState(
         LaunchedEffect(
             useNewACVal, useNewInitVal, useNewCondVal, useNewSpeedVal,
             diceFabOffsetXVal, diceFabOffsetYVal, diceFabAlphaSettingVal,
-            diceFabBlurEnabledVal, masterBlurEnabledVal, diceFabEnabledVal, advantageLogicVal,
+            diceFabBlurEnabledVal, masterBlurEnabledVal, diceFabEnabledVal, diceFabPlacementVal, advantageLogicVal,
             interfaceModeVal, desktopLeftColumnWidthVal
         ) {
             if (useNewAC != useNewACVal) useNewAC = useNewACVal
@@ -486,6 +487,7 @@ class CharacterDetailState(
             if (diceFabBlurEnabled != diceFabBlurEnabledVal) diceFabBlurEnabled = diceFabBlurEnabledVal
             if (masterBlurEnabled != masterBlurEnabledVal) masterBlurEnabled = masterBlurEnabledVal
             if (diceFabEnabled != diceFabEnabledVal) diceFabEnabled = diceFabEnabledVal
+            if (diceFabPlacement != diceFabPlacementVal) diceFabPlacement = diceFabPlacementVal
             if (advantageLogic != advantageLogicVal) advantageLogic = advantageLogicVal
             if (interfaceMode != interfaceModeVal) interfaceMode = interfaceModeVal
             if (desktopLeftColumnWidthDp.value != desktopLeftColumnWidthVal) desktopLeftColumnWidthDp = desktopLeftColumnWidthVal.dp
@@ -510,6 +512,7 @@ class CharacterDetailState(
     var diceFabBlurEnabled by mutableStateOf(true)
     var masterBlurEnabled by mutableStateOf(true)
     var diceFabEnabled by mutableStateOf(true)
+    var diceFabPlacement by mutableStateOf(DiceFabPlacement.PINNED)
     var advantageLogic by mutableStateOf(AdvantageLogic.TOTAL)
 
     val effectiveDiceFabBlur by derivedStateOf { masterBlurEnabled && diceFabBlurEnabled }

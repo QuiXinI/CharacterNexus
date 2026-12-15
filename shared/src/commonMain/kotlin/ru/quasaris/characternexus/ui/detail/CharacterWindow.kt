@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,11 +44,14 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +74,7 @@ import androidx.compose.foundation.text.BasicTextField
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import dev.chrisbanes.haze.*
 
 import ru.quasaris.characternexus.ui.*
@@ -109,7 +114,9 @@ fun CharacterWindow(
     blurPopups: Boolean = false,
     settingsViewModel: SettingsViewModel? = null,
     spellbookManager: SpellbookManager? = null,
-    magicItemManager: MagicItemManager? = null
+    magicItemManager: MagicItemManager? = null,
+    pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
+    onPinnedTriggerPositioned: (Offset) -> Unit = {}
 ) {
     if (character == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -749,7 +756,10 @@ fun CharacterWindow(
                         onExportSheetClick = { showExportSheetSaver = true },
                         onExportPortraitClick = { showExportPortraitSaver = true },
                         onDebugClick = { showDebugLogs = true },
-                        settingsViewModel = settingsViewModel
+                        settingsViewModel = settingsViewModel,
+                        diceFabPlacement = state.diceFabPlacement,
+                        pinnedDiceState = pinnedDiceState,
+                        onPinnedTriggerPositioned = onPinnedTriggerPositioned
                     )
                 }
             }
@@ -789,7 +799,10 @@ fun CharacterWindow(
                     onOpenDrawer = onOpenDrawer,
                     handleRestoration = handleRestoration,
                     desktopPagerState = desktopPagerState,
-                    magicItemManager = magicItemManager
+                    magicItemManager = magicItemManager,
+                    pinnedDiceState = pinnedDiceState,
+                    onPinnedTriggerPositioned = onPinnedTriggerPositioned,
+                    isOled = isOled
                 )
 
                 if (!isDesktop) {
@@ -909,7 +922,10 @@ fun CharacterDetailTopBar(
     onExportSheetClick: () -> Unit,
     onExportPortraitClick: () -> Unit,
     onDebugClick: () -> Unit = {},
-    settingsViewModel: SettingsViewModel? = null
+    settingsViewModel: SettingsViewModel? = null,
+    diceFabPlacement: DiceFabPlacement = DiceFabPlacement.FAB,
+    pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
+    onPinnedTriggerPositioned: (androidx.compose.ui.geometry.Offset) -> Unit = {}
 ) {
     // Единый Surface обёртывает Хедер, Табы и Выпадающие Панели!
     Surface(
@@ -1011,6 +1027,17 @@ fun CharacterDetailTopBar(
             TabNavigationBar(
                 currentTab = currentTab,
                 onShowTabSheet = { onShowTabSheet() },
+                leading = if (diceFabPlacement == DiceFabPlacement.PINNED) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .onGloballyPositioned { coords ->
+                                    onPinnedTriggerPositioned(coords.boundsInRoot().topLeft)
+                                }
+                        )
+                    }
+                } else null,
                 actions = {
                     TabActions(
                         tab = currentTab,
@@ -1020,6 +1047,7 @@ fun CharacterDetailTopBar(
                     )
                 }
             )
+
 
             val panelsSpringSpec = remember {
                 spring<IntSize>(
@@ -1341,7 +1369,10 @@ fun CharacterDetailMainContent(
     committedDesktopTabs: List<DisplayTab> = emptyList(),
     onSelectDesktopTab: (DisplayTab) -> Unit = {},
     mobilePagerAlpha: Float = 1f,
-    desktopPagerAlpha: Float = 1f
+    desktopPagerAlpha: Float = 1f,
+    pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
+    onPinnedTriggerPositioned: (Offset) -> Unit = {},
+    isOled: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     val keybinds by settingsViewModel?.keybinds?.collectAsState() ?: remember { mutableStateOf(emptyMap<KeybindAction, Key>()) }
@@ -1623,7 +1654,12 @@ fun CharacterDetailMainContent(
                         state = state,
                         isDesktop = true,
                         modifier = Modifier.weight(1f),
-                        popupHazeState = popupHazeState
+                        popupHazeState = popupHazeState,
+                        diceFabPlacement = state.diceFabPlacement,
+                        pinnedDiceState = pinnedDiceState,
+                        onPinnedTriggerPositioned = onPinnedTriggerPositioned,
+                        settingsViewModel = settingsViewModel,
+                        isOled = isOled
                     )
                 }
             }

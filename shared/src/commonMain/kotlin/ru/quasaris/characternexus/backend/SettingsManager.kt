@@ -112,6 +112,7 @@ data class AppSettings(
     var diceFabAlpha: Float = 1.0f,
     var diceFabBlurEnabled: Boolean = true,
     var diceFabEnabled: Boolean = true,
+    var diceFabPlacement: DiceFabPlacement = DiceFabPlacement.PINNED,
     var renderDiceInOrder: Boolean = true,
     var collapseActionsOnEdit: Boolean = true,
     var collapseSpellsOnEdit: Boolean = true,
@@ -148,6 +149,10 @@ class SettingsManager {
                         fullStackTrace = loaded.lastCrashLog ?: ""
                     )
                     loaded.crashLogs = listOf(entry)
+                }
+                // Миграция со старого boolean-переключателя: FAB был выключен -> режим OFF.
+                if (!loaded.diceFabEnabled) {
+                    loaded.diceFabPlacement = DiceFabPlacement.OFF
                 }
                 loaded
             } else {
@@ -268,6 +273,7 @@ class SettingsManager {
     var diceFabAlpha: Float get() = settings.diceFabAlpha; set(value) { settings.diceFabAlpha = value; save() }
     var diceFabBlurEnabled: Boolean get() = settings.diceFabBlurEnabled; set(value) { settings.diceFabBlurEnabled = value; save() }
     var diceFabEnabled: Boolean get() = settings.diceFabEnabled; set(value) { settings.diceFabEnabled = value; save() }
+    var diceFabPlacement: DiceFabPlacement get() = settings.diceFabPlacement; set(value) { settings.diceFabPlacement = value; save() }
     var blurRadius: Int get() = settings.blurRadius; set(value) { settings.blurRadius = value; save() }
     var customBlurRadius: Int get() = settings.customBlurRadius; set(value) { settings.customBlurRadius = value; save() }
     var veryResponsiveHaptics: Boolean get() = settings.veryResponsiveHaptics; set(value) { settings.veryResponsiveHaptics = value; save() }
