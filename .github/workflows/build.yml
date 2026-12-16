@@ -132,7 +132,7 @@ jobs:
       - name: Install Flatpak and Flatpak Builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder imagemagick
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.freedesktop.Platform//23.08 org.freedesktop.Sdk//23.08
 
@@ -140,11 +140,17 @@ jobs:
         run: |
           mkdir -p packaging/flatpak/app-dist/desktop
           cp -r desktopApp/build/compose/binaries/main-release/app/*/. packaging/flatpak/app-dist/
+          # Лаунчер называется "Character Nexus" (с пробелом), а манифест ждёт `characternexus`
           printf '#!/bin/sh\nexec "/app/bin/Character Nexus" "$@"\n' > packaging/flatpak/app-dist/bin/characternexus
           chmod +x packaging/flatpak/app-dist/bin/characternexus
           ls -R packaging/flatpak/app-dist | head -40
-          cp packaging/aur/characternexus.desktop packaging/flatpak/app-dist/desktop/
-          cp desktopApp/src/main/resources/icon.png packaging/flatpak/app-dist/icon.png
+          # .desktop из AUR переделываем под Flatpak: свой Exec и Icon = app id
+          sed -e 's|^Exec=.*|Exec=characternexus|' \
+              -e 's|^Icon=.*|Icon=ru.quasaris.characternexus|' \
+              -e '/^TryExec=/d' \
+              packaging/aur/characternexus.desktop > packaging/flatpak/app-dist/desktop/characternexus.desktop
+          # Flatpak принимает иконки максимум 512x512, манифест кладёт её в 256x256
+          convert desktopApp/src/main/resources/icon.png -resize 256x256 packaging/flatpak/app-dist/icon.png
 
       - name: Build Flatpak Bundle
         run: |
