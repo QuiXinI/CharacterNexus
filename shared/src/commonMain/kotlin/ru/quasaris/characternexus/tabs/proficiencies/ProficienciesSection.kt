@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,6 +56,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -413,6 +416,26 @@ fun ProficienciesSection(
         ChipDragController(scope, haptic, retargetSlopPx = with(density) { 6.dp.toPx() })
     }
 
+    var editingLinkItem by remember { mutableStateOf<ProficiencyItem?>(null) }
+
+    if (editingLinkItem != null) {
+        ProficiencyLinkDialog(
+            item = editingLinkItem!!,
+            onDismiss = { editingLinkItem = null },
+            onSave = { newLink ->
+                val item = editingLinkItem!!
+                val sections = state.proficiencies.sections
+                val updatedSections = sections.map { s ->
+                    if (s.items.any { it.id == item.id }) {
+                        s.copy(items = s.items.map { if (it.id == item.id) it.copy(link = newLink) else it })
+                    } else s
+                }
+                state.proficiencies = state.proficiencies.copy(sections = updatedSections)
+                editingLinkItem = null
+            }
+        )
+    }
+
     controller.sectionsProvider = { state.proficiencies.sections }
     controller.onCommit = { itemId, toSectionId, toIndex ->
         val sections = state.proficiencies.sections
@@ -461,7 +484,7 @@ fun ProficienciesSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .onGloballyPositioned { controller.container = it }
-                .chipDragGestures(controller)
+                .run { if (isEditMode) this.chipDragGestures(controller) else this }
         ) {
             val sections = state.proficiencies.sections
 
@@ -499,7 +522,8 @@ fun ProficienciesSection(
                                 state.proficiencies = state.proficiencies.copy(
                                     sections = state.proficiencies.sections.filter { it.id != section.id }
                                 )
-                            }
+                            },
+                            onOpenLinkDialog = { editingLinkItem = it }
                         )
                     }
                 }
@@ -556,6 +580,7 @@ private fun ProficiencySectionRow(
     sectionHandle: Modifier,
     onSectionChange: (ProficiencySection) -> Unit,
     onDeleteSection: () -> Unit,
+    onOpenLinkDialog: (ProficiencyItem) -> Unit,
 ) {
     val sectionShape = RoundedCornerShape(12.dp)
     var isEditingTitle by remember { mutableStateOf(false) }
@@ -666,6 +691,7 @@ private fun ProficiencySectionRow(
                         onDelete = {
                             onSectionChange(section.copy(items = section.items.filter { it.id != item.id }))
                         },
+                        onOpenLinkDialog = { onOpenLinkDialog(item) },
                         modifier = Modifier.align(Alignment.CenterVertically)
                     )
                 }
@@ -711,6 +737,7 @@ private fun ProficiencyChip(
     onToggle: () -> Unit,
     onNameChange: (String) -> Unit,
     onDelete: () -> Unit,
+    onOpenLinkDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ProficiencyChipBody(
@@ -719,6 +746,7 @@ private fun ProficiencyChip(
         onToggle = onToggle,
         onNameChange = onNameChange,
         onDelete = onDelete,
+        onOpenLinkDialog = onOpenLinkDialog,
         modifier = modifier
             .trackBounds(controller.chipCoords, item.id)
             .animatePlacement()
@@ -733,8 +761,10 @@ private fun ProficiencyChipBody(
     onToggle: (() -> Unit)? = null,
     onNameChange: (String) -> Unit = {},
     onDelete: () -> Unit = {},
+    onOpenLinkDialog: () -> Unit = {},
     shadowElevation: Dp = 0.dp,
 ) {
+    val uriHandler = LocalUriHandler.current
     val accentColor = MaterialTheme.colorScheme.primary
     val baseColor by animateColorAsState(
         if (item.isActive) accentColor.copy(alpha = 0.15f)
@@ -783,7 +813,44 @@ private fun ProficiencyChipBody(
                 )
             )
 
+            if (!item.link.isNullOrBlank()) {
+                Icon(
+                    imageVector = Icons.Default.Link,
+                    contentDescription = "Link",
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (isEditMode) {
+                                onOpenLinkDialog()
+                            } else {
+                                try {
+                                    val trimmed = item.link.trim()
+                                    val formatted = if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+                                        "https://$trimmed"
+                                    } else {
+                                        trimmed
+                                    }
+                                    uriHandler.openUri(formatted)
+                                } catch (_: Exception) {}
+                            }
+                        },
+                    tint = contentColor.copy(alpha = 0.7f)
+                )
+            }
+
             if (isEditMode) {
+                Icon(
+                    imageVector = Icons.Default.Link,
+                    contentDescription = "Edit link",
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable { onOpenLinkDialog() },
+                    tint = contentColor.copy(alpha = 0.6f)
+                )
+
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Delete",
@@ -796,20 +863,51 @@ private fun ProficiencyChipBody(
         }
     }
 
-    if (onToggle != null) {
-        NoMinTouchTarget {
+    if (isEditMode) {
+        if (onToggle != null) {
+            NoMinTouchTarget {
+                Surface(
+                    onClick = onToggle,
+                    modifier = modifier,
+                    shape = ChipShape,
+                    color = containerColor,
+                    border = BorderStroke(1.dp, borderColor),
+                    content = content
+                )
+            }
+        } else {
             Surface(
-                onClick = onToggle,
                 modifier = modifier,
                 shape = ChipShape,
                 color = containerColor,
+                shadowElevation = shadowElevation,
                 border = BorderStroke(1.dp, borderColor),
                 content = content
             )
         }
     } else {
         Surface(
-            modifier = modifier,
+            modifier = modifier
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        if (!item.link.isNullOrBlank()) {
+                            try {
+                                val trimmed = item.link.trim()
+                                val formatted = if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+                                    "https://$trimmed"
+                                } else {
+                                    trimmed
+                                }
+                                uriHandler.openUri(formatted)
+                            } catch (_: Exception) {}
+                        }
+                    },
+                    onLongClick = {
+                        onOpenLinkDialog()
+                    }
+                ),
             shape = ChipShape,
             color = containerColor,
             shadowElevation = shadowElevation,
@@ -817,6 +915,57 @@ private fun ProficiencyChipBody(
             content = content
         )
     }
+}
+
+@Composable
+private fun ProficiencyLinkDialog(
+    item: ProficiencyItem,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit
+) {
+    var linkText by remember(item) { mutableStateOf(item.link ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ссылка для владения «${item.name}»") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Введите URL-адрес для открытия по нажатию:", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = linkText,
+                    onValueChange = { linkText = it },
+                    placeholder = { Text("https://example.com") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmed = linkText.trim()
+                    onSave(if (trimmed.isEmpty()) null else trimmed)
+                }
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!item.link.isNullOrBlank()) {
+                    TextButton(
+                        onClick = { onSave(null) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Удалить ссылку")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Отмена")
+                }
+            }
+        }
+    )
 }
 
 @Composable

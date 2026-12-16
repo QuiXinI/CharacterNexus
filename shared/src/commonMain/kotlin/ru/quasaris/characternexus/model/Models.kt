@@ -397,7 +397,8 @@ data class CargoState(
 data class ProficiencyItem(
     val id: String = generateUuid(),
     val name: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val link: String? = null
 )
 
 @Immutable
