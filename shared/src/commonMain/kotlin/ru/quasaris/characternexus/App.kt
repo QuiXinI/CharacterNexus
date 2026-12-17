@@ -34,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Offset
@@ -266,7 +268,15 @@ fun App(
                         var pendingCharacterDeleteList by remember { mutableStateOf<List<CharacterSummary>?>(null) }
                         var pendingModuleDeleteList by remember { mutableStateOf<List<InstalledModule>?>(null) }
 
-                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val density = LocalDensity.current
+                        var containerSize by remember { mutableStateOf(IntSize.Zero) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { containerSize = it }
+                        ) {
+                            val maxWidth = with(density) { containerSize.width.toDp() }
+                            val maxHeight = with(density) { containerSize.height.toDp() }
                             val useRail = maxWidth >= 600.dp
                             val isFold = displayFold.isPresent
                             val isLandscape = maxWidth > maxHeight
@@ -1239,17 +1249,21 @@ fun App(
                                 val diceRollHazeStyle =
                                     rememberEffectiveHazeStyle(blurRadius = blurRadius)
 
-                                BoxWithConstraints(
+                                var badgeContainerSize by remember { mutableStateOf(IntSize.Zero) }
+                                Box(
                                     modifier = Modifier
                                         .align(if (isFullWidth) Alignment.TopCenter else Alignment.TopEnd)
                                         .run { if (isFullWidth) fillMaxWidth() else this }
                                         .statusBarsPadding()
                                         .padding(16.dp)
                                         .zIndex(999f)
+                                        .onSizeChanged { badgeContainerSize = it }
                                 ) {
+                                    val bWidth = with(density) { badgeContainerSize.width.toDp() }
+                                    val bHeight = with(density) { badgeContainerSize.height.toDp() }
                                     val badgeMaxWidth =
-                                        if (isFullWidth) maxWidth else maxWidth * 0.25f
-                                    val badgeMaxHeight = maxHeight * 0.05f
+                                        if (isFullWidth) bWidth else bWidth * 0.25f
+                                    val badgeMaxHeight = bHeight * 0.05f
 
                                     AnimatedVisibility(
                                         visible = potatoNotificationMessage != null,

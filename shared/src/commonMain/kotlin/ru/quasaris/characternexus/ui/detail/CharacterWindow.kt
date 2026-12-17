@@ -126,42 +126,7 @@ fun CharacterWindow(
         return
     }
 
-    var isFullyLoaded by remember { mutableStateOf(false) }
-    LaunchedEffect(character.uuid) {
-        delay(250)
-        isFullyLoaded = true
-    }
-
     val colorScheme = MaterialTheme.colorScheme
-
-    if (!isFullyLoaded) {
-        Scaffold(
-            containerColor = colorScheme.background,
-            topBar = {
-                TopAppBar(
-                    title = { Text(character.name.ifBlank { "Загрузка..." }) },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Назад")
-                        }
-                    }
-                )
-            }
-        ) { paddingValues ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(48.dp),
-                    color = colorScheme.primary
-                )
-            }
-        }
-        return
-    }
 
     val state = rememberCharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
     state.CollectSettings()

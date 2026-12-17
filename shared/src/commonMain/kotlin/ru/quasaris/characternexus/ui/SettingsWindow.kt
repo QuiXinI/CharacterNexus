@@ -25,6 +25,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -138,8 +140,14 @@ fun SettingsWindow(
         )
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val totalWidth = maxWidth
+    var containerWidth by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { containerWidth = with(density) { it.width.toDp() } }
+    ) {
+        val totalWidth = containerWidth
         val isWideScreen = totalWidth >= Dimensions.DesktopSplitThreshold || isVerticalFold
 
         if (isWideScreen) {

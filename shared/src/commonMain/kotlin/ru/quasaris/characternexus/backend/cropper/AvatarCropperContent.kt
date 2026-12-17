@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -66,9 +69,12 @@ fun AvatarCropperContent(
             onBack = onDismiss,
             modifier = Modifier.fillMaxSize()
         ) { _ ->
-            BoxWithConstraints(
+            var containerSize by remember { mutableStateOf(IntSize.Zero) }
+            val density = LocalDensity.current
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { containerSize = it }
                     .focusRequester(focusRequester)
                     .focusable()
                     .cropperInteractions(state)
@@ -110,6 +116,8 @@ fun AvatarCropperContent(
                         } else this
                     }
             ) {
+                val maxWidth = with(density) { containerSize.width.toDp() }
+                val maxHeight = with(density) { containerSize.height.toDp() }
                 val isWide = maxWidth > maxHeight
                 val sidePanelWidth = 140.dp.coerceAtLeast(maxWidth * 0.08f)
 
@@ -419,19 +427,20 @@ fun VerticalSlider(
         }
 
         // Thumb
-        BoxWithConstraints(
+        var trackHeight by remember { mutableFloatStateOf(0f) }
+        Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth()
+                .onSizeChanged { trackHeight = it.height.toFloat() }
         ) {
-            val trackHeight = constraints.maxHeight.toFloat()
-            val thumbY = trackHeight * (1f - fraction)
+            val thumbY = if (trackHeight > 0f) trackHeight * (1f - fraction) else 0f
             val thumbSize = 22.dp
 
             Box(
                 modifier = Modifier
                     .size(thumbSize)
-                    .offset(y = with(androidx.compose.ui.platform.LocalDensity.current) { (thumbY - thumbSize.toPx() / 2f).toDp() })
+                    .offset(y = with(LocalDensity.current) { (thumbY - thumbSize.toPx() / 2f).toDp() })
                     .background(thumbColor, shape = RoundedCornerShape(50))
             )
         }
