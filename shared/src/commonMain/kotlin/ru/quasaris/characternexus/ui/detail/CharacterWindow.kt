@@ -300,7 +300,7 @@ fun CharacterWindow(
 
     LaunchedEffect(isMobileTabEditing, liveEnabledMobileTabs) {
         if (!isMobileTabEditing) {
-            if (committedMobileTabs != liveEnabledMobileTabs) {
+            if (!hasSameTabStructure(committedMobileTabs, liveEnabledMobileTabs)) {
                 isMobilePagerFading = true
             } else {
                 committedMobileTabs = liveEnabledMobileTabs
@@ -322,7 +322,7 @@ fun CharacterWindow(
 
     LaunchedEffect(isDesktopTabEditing, liveEnabledDesktopTabs) {
         if (!isDesktopTabEditing) {
-            if (committedDesktopTabs != liveEnabledDesktopTabs) {
+            if (!hasSameTabStructure(committedDesktopTabs, liveEnabledDesktopTabs)) {
                 isDesktopPagerFading = true
             } else {
                 committedDesktopTabs = liveEnabledDesktopTabs
@@ -526,22 +526,25 @@ fun CharacterWindow(
                 .onFocusChanged {
                     isRootFocused = it.isFocused
                     isRootHasFocus = it.hasFocus
+                    GlobalActionRegistry.isTextFieldFocused = !it.isFocused && it.hasFocus
                 }
                 .focusable()
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
-                        println("[KeybindDebug] PREVIEW KeyDown: key=${event.key}, keyCode=${event.key.keyCode}, isRootFocused=$isRootFocused, isRootHasFocus=$isRootHasFocus")
-                        val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
-                        println("[KeybindDebug] PREVIEW matched action: $action (keybinds map size=${keybinds.size})")
-
                         if (event.key == Key.Escape) {
+                            if (!isRootFocused) {
+                                focusManager.clearFocus()
+                                rootFocusRequester.requestFocus()
+                                GlobalActionRegistry.isTextFieldFocused = false
+                                return@onPreviewKeyEvent true
+                            }
                             val isAnyDesktopOverlayOpen = isDesktop && (isAnyFullscreenDialogOpen || state.isAnyPanelVisible)
                             if (isAnyDesktopOverlayOpen) {
-                                println("[KeybindDebug] ESCAPE closed overlay/widget via preview")
                                 if (isAnyFullscreenDialogOpen) state.closeFullscreenDialogs()
                                 else state.closeWidgets()
                                 focusManager.clearFocus()
                                 rootFocusRequester.requestFocus()
+                                GlobalActionRegistry.isTextFieldFocused = false
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -550,8 +553,29 @@ fun CharacterWindow(
                 }
                 .onKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
+                        val isTextActive = GlobalActionRegistry.isTextFieldFocused || (!isRootFocused && isRootHasFocus)
+                        if (isTextActive) {
+                            if (event.key == Key.Escape) {
+                                val isAnyDesktopOverlayOpen = isDesktop && (isAnyFullscreenDialogOpen || state.isAnyPanelVisible)
+                                if (isAnyDesktopOverlayOpen) {
+                                    if (isAnyFullscreenDialogOpen) state.closeFullscreenDialogs()
+                                    else state.closeWidgets()
+                                } else {
+                                    onNavigateBack()
+                                }
+                                focusManager.clearFocus()
+                                rootFocusRequester.requestFocus()
+                                GlobalActionRegistry.isTextFieldFocused = false
+                                return@onKeyEvent true
+                            }
+                            if (event.key == Key.Tab) {
+                                onOpenDrawer?.invoke()
+                                return@onKeyEvent true
+                            }
+                            return@onKeyEvent false
+                        }
+
                         val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
-                        println("[KeybindDebug] KEY EVENT KeyDown: key=${event.key}, keyCode=${event.key.keyCode}, matchedAction=$action, activeSection=${state.activeSection}, hoveredSection=${state.hoveredSection}, keybinds size=${keybinds.size}")
                         if (action != null) {
                             val targetSection = if (isDesktop) (state.hoveredSection ?: state.activeSection) else "right"
                             println("[KeybindDebug] EXECUTING action $action with targetSection=$targetSection")
@@ -1575,6 +1599,7 @@ fun CharacterDetailMainContent(
         }
 
         onDispose {
+            GlobalActionRegistry.isTextFieldFocused = false
             GlobalActionRegistry.isCharacterScreenActive = { false }
             GlobalActionRegistry.getKeybinds = { emptyMap() }
             GlobalActionRegistry.onOpenDrawer = null
@@ -2299,4 +2324,16 @@ fun TabContent(
             )
         }
     }
+}
+
+private fun hasSameTabStructure(a: List<DisplayTab>, b: List<DisplayTab>): Boolean {
+    if (a.size != b.size) return false
+    for (i in a.indices) {
+        val t1 = a[i]
+        val t2 = b[i]
+        if (t1.key != t2.key || t1.title != t2.title || t1.iconName != t2.iconName || t1.isDisabled != t2.isDisabled) {
+            return false
+        }
+    }
+    return true
 }

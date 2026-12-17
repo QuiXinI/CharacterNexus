@@ -87,73 +87,88 @@ fun runApp(settingsManager: SettingsManager) = application {
         icon = painterResource("icon.png"),
         onKeyEvent = { event ->
             if (event.type == KeyEventType.KeyDown) {
-                println("[KeybindDebug] Window onKeyEvent: key=${event.key}, keyCode=${event.key.keyCode}")
-                val keybinds = GlobalActionRegistry.getKeybinds?.invoke() ?: emptyMap()
-                val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
-                println("[KeybindDebug] Window matched action: $action")
+                val isTextFieldFocused = GlobalActionRegistry.isTextFieldFocused
 
-                if (action != null) {
-                    when (action) {
-                        KeybindAction.OPEN_DRAWER -> {
-                            GlobalActionRegistry.toggleDrawer()
-                            return@Window true
-                        }
-                        KeybindAction.BACK -> {
+                if (isTextFieldFocused) {
+                    when (event.key) {
+                        Key.Escape -> {
                             GlobalActionRegistry.onBack?.invoke()?.let { return@Window true }
+                            BackNavigationManager.pop()
+                            true
                         }
-                        KeybindAction.SWITCH_FOCUS -> {
-                            GlobalActionRegistry.onSwitchFocus?.invoke()?.let { return@Window true }
+                        Key.Tab -> {
+                            GlobalActionRegistry.toggleDrawer()
+                            true
                         }
-                        KeybindAction.PREV_TAB -> {
-                            GlobalActionRegistry.onPrevTab?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.NEXT_TAB -> {
-                            GlobalActionRegistry.onNextTab?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_AC -> {
-                            GlobalActionRegistry.onToggleAc?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_INIT -> {
-                            GlobalActionRegistry.onToggleInit?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_HEALTH -> {
-                            GlobalActionRegistry.onToggleHealth?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_COND -> {
-                            GlobalActionRegistry.onToggleCond?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_SPEED -> {
-                            GlobalActionRegistry.onToggleSpeed?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_LEVEL -> {
-                            GlobalActionRegistry.onToggleLevel?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_REST -> {
-                            GlobalActionRegistry.onToggleRest?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_EDIT_MODE -> {
-                            GlobalActionRegistry.onToggleEditMode?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.TOGGLE_EXPANSION -> {
-                            GlobalActionRegistry.onToggleExpansion?.invoke()?.let { return@Window true }
-                        }
-                        KeybindAction.ADD_ITEM -> {
-                            GlobalActionRegistry.onAddItem?.invoke()?.let { return@Window true }
-                        }
+                        else -> false
                     }
-                }
+                } else {
+                    val keybinds = GlobalActionRegistry.getKeybinds?.invoke() ?: emptyMap()
+                    val action = keybinds.entries.find { it.value.keyCode == event.key.keyCode }?.key
 
-                when (event.key) {
-                    Key.Escape -> {
-                        GlobalActionRegistry.onBack?.invoke()?.let { return@Window true }
-                        BackNavigationManager.pop()
-                        true
+                    if (action != null) {
+                        when (action) {
+                            KeybindAction.OPEN_DRAWER -> {
+                                GlobalActionRegistry.toggleDrawer()
+                                return@Window true
+                            }
+                            KeybindAction.BACK -> {
+                                GlobalActionRegistry.onBack?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.SWITCH_FOCUS -> {
+                                GlobalActionRegistry.onSwitchFocus?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.PREV_TAB -> {
+                                GlobalActionRegistry.onPrevTab?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.NEXT_TAB -> {
+                                GlobalActionRegistry.onNextTab?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_AC -> {
+                                GlobalActionRegistry.onToggleAc?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_INIT -> {
+                                GlobalActionRegistry.onToggleInit?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_HEALTH -> {
+                                GlobalActionRegistry.onToggleHealth?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_COND -> {
+                                GlobalActionRegistry.onToggleCond?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_SPEED -> {
+                                GlobalActionRegistry.onToggleSpeed?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_LEVEL -> {
+                                GlobalActionRegistry.onToggleLevel?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_REST -> {
+                                GlobalActionRegistry.onToggleRest?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_EDIT_MODE -> {
+                                GlobalActionRegistry.onToggleEditMode?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.TOGGLE_EXPANSION -> {
+                                GlobalActionRegistry.onToggleExpansion?.invoke()?.let { return@Window true }
+                            }
+                            KeybindAction.ADD_ITEM -> {
+                                GlobalActionRegistry.onAddItem?.invoke()?.let { return@Window true }
+                            }
+                        }
                     }
-                    Key.Tab -> {
-                        GlobalActionRegistry.toggleDrawer()
-                        true
+
+                    when (event.key) {
+                        Key.Escape -> {
+                            GlobalActionRegistry.onBack?.invoke()?.let { return@Window true }
+                            BackNavigationManager.pop()
+                            true
+                        }
+                        Key.Tab -> {
+                            GlobalActionRegistry.toggleDrawer()
+                            true
+                        }
+                        else -> false
                     }
-                    else -> false
                 }
             } else {
                 false
