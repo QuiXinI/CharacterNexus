@@ -25,6 +25,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,9 +75,11 @@ fun DesktopNavigationRail(
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
     )
 
-    BoxWithConstraints(
+    var containerWidthPx by remember { mutableFloatStateOf(0f) }
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerWidthPx = it.width.toFloat() }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -94,7 +97,7 @@ fun DesktopNavigationRail(
                 }
             }
     ) {
-        val totalWidthPx = with(density) { maxWidth.toPx() }
+        val totalWidthPx = containerWidthPx
         val collapsedWidthPx = with(density) { collapsedWidth.toPx() }
 
         var currentRailWidthPx by remember { mutableFloatStateOf(collapsedWidthPx) }
