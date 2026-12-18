@@ -37,6 +37,7 @@ import dev.chrisbanes.haze.HazeState
 import org.jetbrains.compose.resources.painterResource
 import characternexus.shared.generated.resources.Res
 import characternexus.shared.generated.resources.*
+import ru.quasaris.characternexus.ui.components.CoffeeButlerSection
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.generated.BuildConstants
 import ru.quasaris.characternexus.model.ExportFormat
@@ -238,6 +239,10 @@ fun SettingsWindow(
                             HorizontalDivider(color = colorScheme.outlineVariant)
 
                             ResetButtonSection(onClick = { showResetDialog = true })
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            CoffeeButlerSection()
                         }
                     }
                 }
@@ -391,6 +396,10 @@ fun SettingsWindow(
                     HorizontalDivider(color = colorScheme.outlineVariant)
 
                     ResetButtonSection(onClick = { showResetDialog = true })
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    CoffeeButlerSection()
                 }
             }
         }

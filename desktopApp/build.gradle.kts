@@ -63,7 +63,7 @@ compose.desktop {
         mainClass = "ru.quasaris.characternexus.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Deb)
             
             packageName = "Character Nexus"
             packageVersion = rootProject.extra["appVersion3Part"] as String
