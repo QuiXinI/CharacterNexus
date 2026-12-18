@@ -4,6 +4,9 @@ import ru.quasaris.characternexus.model.Character
 import ru.quasaris.characternexus.model.CharacterSummary
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.model.AppThemeMode
+import ru.quasaris.characternexus.util.SyncOverlayState
+import ru.quasaris.characternexus.util.SyncUriHandler
+import ru.quasaris.characternexus.ui.SyncOverlayDialogs
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -180,11 +183,17 @@ fun App(
     val avatarColor = lastCharacter?.themeSeedColorArgb ?: initialLastCharacterSeedColor
 
     val displayFold = rememberDisplayFold()
+    val syncOverlayState = remember { SyncOverlayState() }
+    val currentUriHandler = LocalUriHandler.current
+    val syncUriHandler = remember(currentUriHandler, syncOverlayState) {
+        SyncUriHandler(currentUriHandler, syncOverlayState)
+    }
 
     AppScaleProvider(scaleFactor = scaleFactor) {
         CompositionLocalProvider(
             LocalPotatoMode provides potatoModeEnabled,
-            LocalDisplayFold provides displayFold
+            LocalDisplayFold provides displayFold,
+            LocalUriHandler provides syncUriHandler
         ) {
             quasarisTheme(
                 themeBehavior = themeBehavior,
@@ -213,6 +222,7 @@ fun App(
                 customOnSurfaceVariant = customOnSurfaceVariant,
                 customOutline = customOutline
             ) {
+                SyncOverlayDialogs(syncOverlayState)
                 val colorScheme = MaterialTheme.colorScheme
                 val isOled = colorScheme.background == Color.Black
                 val pinnedDiceState = rememberPinnedDiceRollerState()
