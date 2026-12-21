@@ -73,7 +73,7 @@ fun CharacterDetailDialogs(
             )
         }
 
-        if (state.isAttackConfigOpen && state.editingAttack != null) {
+        if (state.isAttackConfigOpen && state.editingAttack != null && !state.isFullscreenDynamicFieldOpen) {
             AttackConfigDialog(
                 attack = state.editingAttack!!,
                 proficiencyBonus = getProficiencyBonus(state.level),
@@ -537,7 +537,7 @@ fun CharacterDetailDialogs(
             )
         }
 
-        if (state.isPotionConfigOpen && state.activePotionConfig != null) {
+        if (state.isPotionConfigOpen && state.activePotionConfig != null && !state.isFullscreenDynamicFieldOpen) {
             PotionConfigDialog(
                 initialPotion = state.activePotionConfig!!,
                 onDismiss = {
@@ -637,7 +637,7 @@ fun CharacterDetailDialogs(
             )
         }
 
-        if (state.isCargoConfigOpen) {
+        if (state.isCargoConfigOpen && !state.isFullscreenDynamicFieldOpen) {
             CargoConfigDialog(
                 Cargo = state.Cargo,
                 onDismiss = { state.isCargoConfigOpen = false },
@@ -718,7 +718,7 @@ fun CharacterDetailDialogs(
         }
         
         // Bonus Config Dialog routing
-        if (state.isBonusConfigOpen && state.activeBonusConfigAttribute != null) {
+        if (state.isBonusConfigOpen && state.activeBonusConfigAttribute != null && !state.isFullscreenDynamicFieldOpen) {
              val attr = state.activeBonusConfigAttribute!!
              val skills = when (attr) {
                  Attribute.STRENGTH -> listOf("Атлетика")
@@ -787,7 +787,7 @@ fun CharacterDetailDialogs(
              )
         }
 
-        if (state.isBonusConfigOpen && state.activeBonusConfigSkill != null) {
+        if (state.isBonusConfigOpen && state.activeBonusConfigSkill != null && !state.isFullscreenDynamicFieldOpen) {
             val skillName = state.activeBonusConfigSkill!!
             val attr = when (skillName) {
                 "Атлетика" -> Attribute.STRENGTH

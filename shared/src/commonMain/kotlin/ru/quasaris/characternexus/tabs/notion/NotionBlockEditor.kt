@@ -38,7 +38,7 @@ import ru.quasaris.characternexus.ui.BackHandler
 import ru.quasaris.characternexus.ui.CharacterDetailState
 import ru.quasaris.characternexus.ui.DeleteConfirmationDialog
 import ru.quasaris.characternexus.util.generateUuid
-import kotlin.time.Duration.Companion.milliseconds
+
 
 @Composable
 fun NotionBlockEditor(
@@ -176,10 +176,7 @@ fun NotionBlockEditor(
 
     LaunchedEffect(isAnyFocused, activeKey, pendingFocusKey) {
         if (!isAnyFocused && activeKey != null && pendingFocusKey == null) {
-            kotlinx.coroutines.delay(150.milliseconds)
-            if (!isAnyFocused && pendingFocusKey == null) {
-                activeKey = null
-            }
+            activeKey = null
         }
     }
 
