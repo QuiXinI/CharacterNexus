@@ -1,5 +1,12 @@
 package ru.quasaris.characternexus.tabs.notion
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +36,7 @@ import ru.quasaris.characternexus.model.RollResult
 import ru.quasaris.characternexus.tabs.BlockContentParser
 import ru.quasaris.characternexus.tabs.BlockIndent
 import ru.quasaris.characternexus.tabs.BlockReorderTree
+import ru.quasaris.characternexus.tabs.BlockRowInfo
 import ru.quasaris.characternexus.tabs.FormattingToolbar
 import ru.quasaris.characternexus.tabs.HyperlinkDialog
 import ru.quasaris.characternexus.tabs.blockStripes
@@ -671,7 +679,8 @@ fun NotionBlockEditor(
                 // Performance optimization: compute tree and visible rows lazily with derivedStateOf
                 val tree by remember { derivedStateOf { parseBlockTree(blocks) } }
                 val folderManager = state?.folderManager
-                val expandedById = remember(tree, folderManager) {
+                val folderItems = folderManager?.items
+                val expandedById = remember(tree, folderItems) {
                     tree.folderIds.associateWith { id -> folderManager?.get(id)?.isExpanded ?: false }
                 }
                 val stripeColor = colorScheme.outlineVariant
@@ -744,76 +753,107 @@ fun NotionBlockEditor(
                         }
                     )
                 } else {
-                    val rows = remember(tree, expandedById) {
-                        tree.visibleRows(tree.model, expandedById)
-                    }
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        rows.forEachIndexed { i, row ->
-                            val item = tree.byKey[row.key] ?: return@forEachIndexed
+                    @Composable
+                    fun RenderSubtree(parentKey: String?, depth: Int) {
+                        val children = tree.model.childrenOf(parentKey)
+                        children.forEachIndexed { idx, key ->
+                            val item = tree.byKey[key] ?: return@forEachIndexed
+                            val absoluteIndex = blocks.indexOfFirst { it.key == item.key }
+                            val row = BlockRowInfo(
+                                key = key,
+                                depth = depth,
+                                parentKey = parentKey,
+                                isFolder = item.block is DynamicContentBlock.FolderRef,
+                                folderId = (item.block as? DynamicContentBlock.FolderRef)?.takeIf { !it.isEnd }?.id,
+                                childCount = tree.model.childrenOf(key).size
+                            )
+                            val isFolder = row.isFolder && !(item.block as DynamicContentBlock.FolderRef).isEnd
+                            val folderId = row.folderId
+                            val isExpanded = folderId?.let { expandedById[it] } ?: false
+
                             if ((item.block as? DynamicContentBlock.FolderRef)?.isEnd == true) return@forEachIndexed
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .blockStripes(row.depth, stripeColor)
-                                    .padding(start = BlockIndent * row.depth)
-                            ) {
-                                NotionBlockRow(
-                                    item = item,
-                                    absoluteIndex = blocks.indexOfFirst { it.key == item.key },
-                                    row = row,
-                                    dragHandleModifier = Modifier,
-                                    isReorderMode = false,
-                                    canEdit = canEdit,
-                                    activeKey = activeKey,
-                                    liveSelections = liveSelections,
-                                    focusRequesterFor = { focusRequesterFor(it) },
-                                    contentPlaceholder = contentPlaceholder,
-                                    isFirstAndOnly = blocks.size == 1,
-                                    isBasicMode = isBasicMode,
-                                    fieldId = field.id,
-                                    statsMap = statsMap,
-                                    hazeState = hazeState,
-                                    popupHazeState = popupHazeState,
-                                    forceBlurEnabled = forceBlurEnabled,
-                                    blurDynamicFields = blurDynamicFields,
-                                    settingsViewModel = settingsViewModel,
-                                    state = state,
-                                    isDesktop = isDesktop,
-                                    onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
-                                    onActivate = { key, offset ->
-                                        activeKey = key
-                                        pendingFocusKey = key
-                                        pendingFocusOffset = offset ?: (blocks.find { it.key == key }?.textContent?.length ?: 0)
-                                        liveSelections[key] = TextRange(pendingFocusOffset)
-                                    },
-                                    onValueChange = { key, newValue -> spliceBlockValue(key, newValue) },
-                                    onBackspaceEmpty = { key -> mergeIntoPrevious(key) },
-                                    onDismissActive = { activeKey = null },
-                                    onUpdateBlockState = { index, newBlock ->
-                                        if (index in blocks.indices) {
-                                            blocks[index] = blocks[index].copy(block = newBlock)
-                                            emit()
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .blockStripes(depth, stripeColor)
+                                        .padding(start = BlockIndent * depth)
+                                ) {
+                                    NotionBlockRow(
+                                        item = item,
+                                        absoluteIndex = absoluteIndex,
+                                        row = row,
+                                        dragHandleModifier = Modifier,
+                                        isReorderMode = false,
+                                        canEdit = canEdit,
+                                        activeKey = activeKey,
+                                        liveSelections = liveSelections,
+                                        focusRequesterFor = { focusRequesterFor(it) },
+                                        contentPlaceholder = contentPlaceholder,
+                                        isFirstAndOnly = blocks.size == 1,
+                                        isBasicMode = isBasicMode,
+                                        fieldId = field.id,
+                                        statsMap = statsMap,
+                                        hazeState = hazeState,
+                                        popupHazeState = popupHazeState,
+                                        forceBlurEnabled = forceBlurEnabled,
+                                        blurDynamicFields = blurDynamicFields,
+                                        settingsViewModel = settingsViewModel,
+                                        state = state,
+                                        isDesktop = isDesktop,
+                                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                                        onActivate = { k, offset ->
+                                            activeKey = k
+                                            pendingFocusKey = k
+                                            pendingFocusOffset = offset ?: (blocks.find { it.key == k }?.textContent?.length ?: 0)
+                                            liveSelections[k] = TextRange(pendingFocusOffset)
+                                        },
+                                        onValueChange = { k, newValue -> spliceBlockValue(k, newValue) },
+                                        onBackspaceEmpty = { k -> mergeIntoPrevious(k) },
+                                        onDismissActive = { activeKey = null },
+                                        onUpdateBlockState = { index, newBlock ->
+                                            if (index in blocks.indices) {
+                                                blocks[index] = blocks[index].copy(block = newBlock)
+                                                emit()
+                                            }
+                                        },
+                                        onRequestDelete = { i -> requestDelete(i) },
+                                        onConvertToResource = { infoId ->
+                                            val i = blocks.indexOfFirst { (it.block as? DynamicContentBlock.InfoBlockRef)?.id == infoId }
+                                            val res = state?.infoBlockManager?.convertToResource(infoId)
+                                            if (i != -1 && res != null) {
+                                                blocks[i] = blocks[i].copy(block = DynamicContentBlock.ResourceRef(res.id))
+                                                emit()
+                                            }
+                                        },
+                                        onRoll = onRoll,
+                                        onLinkRequest = insertLinkAction,
+                                        onInsertResource = insertResourceAction,
+                                        onInsertInfoBlock = insertInfoBlockAction,
+                                        onInsertAttack = insertAttackAction,
+                                        onInsertSpell = insertSpellAction
+                                    )
+                                }
+
+                                if (isFolder && folderId != null) {
+                                    AnimatedVisibility(
+                                        visible = isExpanded,
+                                        enter = expandVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                                        exit = shrinkVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            RenderSubtree(parentKey = key, depth = depth + 1)
                                         }
-                                    },
-                                    onRequestDelete = { idx -> requestDelete(idx) },
-                                    onConvertToResource = { infoId ->
-                                        val idx = blocks.indexOfFirst { (it.block as? DynamicContentBlock.InfoBlockRef)?.id == infoId }
-                                        val res = state?.infoBlockManager?.convertToResource(infoId)
-                                        if (idx != -1 && res != null) {
-                                            blocks[idx] = blocks[idx].copy(block = DynamicContentBlock.ResourceRef(res.id))
-                                            emit()
-                                        }
-                                    },
-                                    onRoll = onRoll,
-                                    onLinkRequest = insertLinkAction,
-                                    onInsertResource = insertResourceAction,
-                                    onInsertInfoBlock = insertInfoBlockAction,
-                                    onInsertAttack = insertAttackAction,
-                                    onInsertSpell = insertSpellAction
-                                )
+                                    }
+                                }
+                                if (idx != children.lastIndex) Spacer(Modifier.height(4.dp))
                             }
-                            if (i != rows.lastIndex) Spacer(Modifier.height(4.dp))
                         }
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        RenderSubtree(parentKey = null, depth = 0)
                     }
                 }
             }
