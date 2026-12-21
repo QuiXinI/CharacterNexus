@@ -43,7 +43,9 @@ sealed class DynamicContentBlock {
         val showNotes: Boolean = false,
         val useSlider: Boolean = false,
         val sliderStep: Double? = null,
-        val id: String = ""
+        val id: String = "",
+        val linkedAttackIds: List<String> = emptyList(),
+        val linkedSpellIds: List<String> = emptyList()
     ) : DynamicContentBlock() {
         fun toTag(): String {
             val parts = mutableListOf<String>()

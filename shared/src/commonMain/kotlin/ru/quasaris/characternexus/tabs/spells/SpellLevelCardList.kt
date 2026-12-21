@@ -42,7 +42,8 @@ internal class SpellCardEnv(
     val forceBlurEnabled: Boolean,
     val settingsViewModel: SettingsViewModel?,
     val onRoll: (RollResult) -> Unit,
-    val onTrackSpell: (SpellCard) -> Unit
+    val onTrackSpell: (SpellCard) -> Unit,
+    val state: ru.quasaris.characternexus.ui.CharacterDetailState? = null
 )
 
 /** Панель «Список заклинаний» внутри уровня: карточки и разделители с перетаскиванием. */

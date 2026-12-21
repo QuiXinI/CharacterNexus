@@ -52,6 +52,299 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import dev.chrisbanes.haze.HazeState
 
+
+
+@Composable
+fun SpellLinkItem(name: String, url: String) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val colorScheme = MaterialTheme.colorScheme
+    TextButton(
+        onClick = {
+            try {
+                val formatted = if (!url.startsWith("http")) "https://$url" else url
+                uriHandler.openUri(formatted)
+            } catch (e: Exception) {}
+        },
+        modifier = Modifier.height(32.dp),
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
+    ) {
+        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(name, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun ComponentMarker(text: String, isHighlighted: Boolean = false) {
+    val colorScheme = MaterialTheme.colorScheme
+    val containerColor = if (isHighlighted) colorScheme.primary else colorScheme.surfaceContainerHighest
+    val contentColor = if (isHighlighted) colorScheme.onPrimary else colorScheme.onSurfaceVariant
+
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(4.dp),
+        modifier = Modifier.height(24.dp).widthIn(min = 24.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = contentColor)
+        }
+    }
+}
+
+@Composable
+fun SpellDamageButton(
+    spell: SpellCard,
+    formula: String,
+    damageTypes: List<DamageType>,
+    statsMap: Map<String, String>,
+    title: String,
+    onRoll: (String, String, AdvantageType) -> Unit,
+    hazeState: HazeState? = null,
+    popupHazeState: HazeState? = null,
+    isOled: Boolean = false,
+    baseLevel: Int = 0,
+    upcastFormula: String = "",
+    isMainDamage: Boolean = true,
+    additionalIndex: Int = -1,
+    availableSlotLevels: List<Int> = emptyList(),
+    remainingSlots: Map<Int, Int> = emptyMap(),
+    allowCantripUpcast: Boolean = false,
+    settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var showPopup by remember { mutableStateOf(false) }
+    var btnSize by remember { mutableStateOf(IntSize.Zero) }
+
+    var selectedUpcastLevel by remember { mutableIntStateOf(baseLevel) }
+    var showLevelPicker by remember { mutableStateOf(false) }
+    var showDistribution by remember { mutableStateOf(false) }
+
+    val upcastableFields = remember(spell) {
+        val list = mutableListOf<Triple<String, String, String>>() // formula, title, upcastFormula
+        if (spell.upcastDamageFormula.isNotBlank()) {
+            list.add(Triple(spell.damageFormula, "Основной урон", spell.upcastDamageFormula))
+        }
+        spell.additionalDamageFormulas.forEachIndexed { idx, formula ->
+            val uFormula = spell.additionalUpcastDamageFormulas.getOrNull(idx)
+            if (!uFormula.isNullOrBlank()) {
+                list.add(Triple(formula, "Дополнительный урон ${idx + 1}", uFormula))
+            }
+        }
+        list
+    }
+
+    fun performRoll(adv: AdvantageType, distributions: List<Int>? = null) {
+        if (distributions != null) {
+            distributions.forEachIndexed { i, levels ->
+                val field = upcastableFields[i]
+                val baseF = field.first
+                val upF = field.third
+                var finalF = baseF
+                repeat(levels) { finalF += " + $upF" }
+                onRoll(finalF, "${field.second}: ${spell.name} ($selectedUpcastLevel ур.)", adv)
+            }
+
+            // Roll non-upcastable additional fields
+            spell.additionalDamageFormulas.forEachIndexed { idx, formula ->
+                val uFormula = spell.additionalUpcastDamageFormulas.getOrNull(idx)
+                if (uFormula.isNullOrBlank()) {
+                    onRoll(formula, "Дополнительный урон ${idx + 1}: ${spell.name}", adv)
+                }
+            }
+            selectedUpcastLevel = baseLevel
+        } else {
+            val diff = selectedUpcastLevel - baseLevel
+            if (diff > 0) {
+                if (spell.upcastOnlyOne) {
+                    // Find if THIS specific field is the one to be upcasted
+                    // If upcastOnlyOne is true, usually only the first upcastable field is increased
+                    val firstUpcastable = upcastableFields.firstOrNull()
+                    val isThisTheOne = if (isMainDamage) {
+                        firstUpcastable?.second == "Основной урон"
+                    } else {
+                        firstUpcastable?.second == "Дополнительный урон ${additionalIndex + 1}"
+                    }
+
+                    if (isThisTheOne) {
+                        var finalF = formula
+                        repeat(diff) { finalF += " + $upcastFormula" }
+                        onRoll(finalF, "$title ($selectedUpcastLevel ур.)", adv)
+                    } else {
+                        onRoll(formula, title, adv)
+                    }
+                } else {
+                    var finalF = formula
+                    if (upcastFormula.isNotBlank()) {
+                        repeat(diff) { finalF += " + $upcastFormula" }
+                    }
+                    onRoll(finalF, if (upcastFormula.isNotBlank()) "$title ($selectedUpcastLevel ур.)" else title, adv)
+                }
+            } else {
+                onRoll(formula, title, adv)
+            }
+            selectedUpcastLevel = baseLevel
+        }
+    }
+
+    val displayFormula = remember(formula) { formula }
+    val displayTitle = remember(title) { title }
+
+    val fullDamageText = remember(displayFormula, damageTypes, statsMap) {
+        val typesText = damageTypes.joinToString("/") { it.displayName }
+        val baseDamage = formatFullDamage(
+            baseFormula = displayFormula,
+            baseDamageBonus = 0,
+            bonuses = emptyList(),
+            stats = statsMap
+        )
+        if (typesText.isNotBlank()) {
+            if (damageTypes.contains(DamageType.HEALING)) {
+                "Лечение: $baseDamage".trim()
+            } else {
+                "$baseDamage $typesText".trim()
+            }
+        } else baseDamage.trim()
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords -> btnSize = coords.size }
+            .outerShadow(
+                shape = RoundedCornerShape(8.dp),
+                blur = 2.dp,
+                offsetY = 1.dp
+            )
+            .combinedClickable(
+                onClick = { 
+                    if (baseLevel > 0 && remainingSlots[baseLevel] == 0 && availableSlotLevels.any { it >= baseLevel }) {
+                        selectedUpcastLevel = baseLevel
+                        showLevelPicker = true
+                    } else {
+                        onRoll(displayFormula, displayTitle, AdvantageType.NONE) 
+                    }
+                },
+                onLongClick = { showPopup = true }
+            ),
+        color = if (damageTypes.contains(DamageType.HEALING)) colorScheme.primary.copy(alpha = 0.08f) else colorScheme.primaryContainer.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(8.dp),
+        shadowElevation = 0.dp
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = if (damageTypes.contains(DamageType.HEALING)) Icons.Default.Favorite else Icons.Default.Whatshot,
+                    contentDescription = null, 
+                    modifier = Modifier.size(16.dp), 
+                    tint = if (damageTypes.contains(DamageType.HEALING)) Color(0xFF00C46F) else colorScheme.primary
+                )
+                Text(
+                    text = fullDamageText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.onSurface
+                )
+            }
+
+            if (showPopup) {
+                val density = LocalDensity.current
+                val sizeDp = with(density) { btnSize.toSize().let { DpSize((it.width / density.density).dp, (it.height / density.density).dp) } }
+                
+                DiceRollAdvantagePopup(settingsViewModel = settingsViewModel, 
+                    onAdvantage = { performRoll(AdvantageType.ADVANTAGE) },
+                    onDisadvantage = { performRoll(AdvantageType.DISADVANTAGE) },
+                    onCritical = { performRoll(AdvantageType.CRITICAL) },
+                    onUpcast = if ((baseLevel > 0 || allowCantripUpcast) && availableSlotLevels.any { it >= baseLevel.coerceAtLeast(1) }) { 
+                        { 
+                            selectedUpcastLevel = baseLevel.coerceAtLeast(1)
+                            showLevelPicker = true 
+                        } 
+                    } else null,
+                    onDismiss = { 
+                        showPopup = false
+                        selectedUpcastLevel = baseLevel
+                    },
+                    hazeState = popupHazeState ?: hazeState,
+                    isOled = isOled,
+                    modifier = Modifier.size(sizeDp)
+                )
+            }
+
+            if (showLevelPicker) {
+                AlertDialog(
+                    onDismissRequest = { showLevelPicker = false },
+                    title = { Text("Выберите уровень ячейки") },
+                    text = {
+                        val levels = remember(availableSlotLevels, baseLevel) {
+                            val set = availableSlotLevels.toMutableSet()
+                            if (baseLevel > 0) set.add(baseLevel)
+                            set.filter { it >= baseLevel.coerceAtLeast(1) }.sorted()
+                        }
+                        ScrollableTabRow(
+                            selectedTabIndex = (levels.indexOf(selectedUpcastLevel)).coerceAtLeast(0),
+                            edgePadding = 8.dp,
+                            containerColor = Color.Transparent,
+                            divider = {},
+                            indicator = {}
+                        ) {
+                            levels.forEach { lvl ->
+                                val hasSlots = (remainingSlots[lvl] ?: 0) > 0
+                                Tab(
+                                    selected = selectedUpcastLevel == lvl,
+                                    onClick = { 
+                                        selectedUpcastLevel = lvl
+                                        showLevelPicker = false
+                                        if (spell.upcastOnlyOne && spell.upcastUserChoice && upcastableFields.size > 1) {
+                                            showDistribution = true
+                                        } else {
+                                            performRoll(AdvantageType.NONE)
+                                        }
+                                    },
+                                    text = { 
+                                        Text(
+                                            lvl.toString(), 
+                                            fontWeight = if (selectedUpcastLevel == lvl) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (hasSlots) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        ) 
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = {
+                        TextButton(onClick = { 
+                            showLevelPicker = false
+                            selectedUpcastLevel = baseLevel
+                        }) { Text("Отмена") }
+                    }
+                )
+            }
+
+            if (showDistribution) {
+                UpcastDistributionDialog(
+                    spellName = spell.name,
+                    totalUpcastPoints = selectedUpcastLevel - baseLevel,
+                    damageFields = upcastableFields,
+                    onDismiss = { 
+                        showDistribution = false
+                        selectedUpcastLevel = baseLevel
+                    },
+                    onConfirm = { dists ->
+                        performRoll(AdvantageType.NONE, dists)
+                        showDistribution = false
+                    }
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SpellCardItem(
@@ -88,7 +381,9 @@ fun SpellCardItem(
     isGrayedOut: Boolean = false,
     settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null,
     onTrackDuration: (SpellCard) -> Unit = {},
-    isTracked: Boolean = false
+    isTracked: Boolean = false,
+    resources: List<DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (DynamicContentBlock.Resource) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
@@ -520,6 +815,22 @@ fun SpellCardItem(
                 }
             }
 
+            if (spell.linkedResourceIds.isNotEmpty() && resources.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                spell.linkedResourceIds.mapNotNull { id -> resources.find { it.id == id } }.forEach { res ->
+                    ru.quasaris.characternexus.tabs.resources.ResourceBlock(
+                        resource = res,
+                        statsMap = statsMap,
+                        onUpdate = onUpdateResource,
+                        hazeState = hazeState,
+                        onDeleteRequest = {},
+                        forceBlurEnabled = forceBlurEnabled,
+                        settingsViewModel = settingsViewModel,
+                        isNested = true
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = isExpanded && (!isEditMode || !collapseOnEdit) && !isCompact,
                 enter = expandIn(expandFrom = Alignment.TopStart) + fadeIn(),
@@ -615,9 +926,33 @@ fun SpellCardItem(
                             textAlign = TextAlign.End
                         )
                     }
+
+                    val linkedResWithNotes = spell.linkedResourceIds.mapNotNull { id -> resources.find { it.id == id } }.filter { it.notes.isNotEmpty() }
+                    if (linkedResWithNotes.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp), color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp), color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        linkedResWithNotes.forEach { res ->
+                            if (res.name.isNotBlank()) {
+                                Text(
+                                    text = res.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface,
+                                    modifier = Modifier.padding(bottom = 2.dp)
+                                )
+                            }
+                            ru.quasaris.characternexus.tabs.RenderMarkdownContent(
+                                text = res.notes,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
-        }
     }
 }
 
@@ -874,40 +1209,5 @@ fun SpellDamageButton(
     }
 }
 
-@Composable
-fun SpellLinkItem(name: String, url: String) {
-    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-    val colorScheme = MaterialTheme.colorScheme
-    TextButton(
-        onClick = {
-            try {
-                val formatted = if (!url.startsWith("http")) "https://$url" else url
-                uriHandler.openUri(formatted)
-            } catch (e: Exception) {}
-        },
-        modifier = Modifier.height(32.dp),
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.primary)
-    ) {
-        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(name, fontSize = 12.sp)
-    }
-}
 
-@Composable
-fun ComponentMarker(text: String, isHighlighted: Boolean = false) {
-    val colorScheme = MaterialTheme.colorScheme
-    val containerColor = if (isHighlighted) colorScheme.primary else colorScheme.surfaceContainerHighest
-    val contentColor = if (isHighlighted) colorScheme.onPrimary else colorScheme.onSurfaceVariant
-
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(4.dp),
-        modifier = Modifier.height(24.dp).widthIn(min = 24.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = contentColor)
-        }
-    }
 }

@@ -44,7 +44,10 @@ fun SpellConfigDialog(
     settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null,
     isDesktop: Boolean = false,
     hazeState: HazeState? = null,
-    popupHazeState: HazeState? = null
+    popupHazeState: HazeState? = null,
+    resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
 ) {
     var state by remember { mutableStateOf(spell) }
 
@@ -82,7 +85,10 @@ fun SpellConfigDialog(
             englishNameError = englishNameError,
             onEnglishNameErrorChange = { englishNameError = it },
             allowedCharsRegex = allowedCharsRegex,
-            settingsViewModel = settingsViewModel
+            settingsViewModel = settingsViewModel,
+            resources = resources,
+            onUpdateResource = onUpdateResource,
+            onCreateResource = onCreateResource
         )
     } else {
         Dialog(
@@ -101,7 +107,10 @@ fun SpellConfigDialog(
                 englishNameError = englishNameError,
                 onEnglishNameErrorChange = { englishNameError = it },
                 allowedCharsRegex = allowedCharsRegex,
-                settingsViewModel = settingsViewModel
+                settingsViewModel = settingsViewModel,
+                resources = resources,
+                onUpdateResource = onUpdateResource,
+                onCreateResource = onCreateResource
             )
         }
     }
@@ -128,7 +137,10 @@ fun SpellEditorWindow(
     settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null,
     isDesktop: Boolean = false,
     hazeState: HazeState? = null,
-    popupHazeState: HazeState? = null
+    popupHazeState: HazeState? = null,
+    resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
 ) {
     SpellConfigDialog(
         spell = spell,
@@ -140,7 +152,10 @@ fun SpellEditorWindow(
         settingsViewModel = settingsViewModel,
         isDesktop = isDesktop,
         hazeState = hazeState,
-        popupHazeState = popupHazeState
+        popupHazeState = popupHazeState,
+        resources = resources,
+        onUpdateResource = onUpdateResource,
+        onCreateResource = onCreateResource
     )
 }
 
@@ -159,7 +174,10 @@ fun SpellConfigContent(
     onEnglishNameErrorChange: (String?) -> Unit,
     allowedCharsRegex: Regex,
     settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null,
-    showTopBar: Boolean = true
+    showTopBar: Boolean = true,
+    resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
 ) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var isInputFocused by remember { mutableStateOf(false) }
@@ -167,6 +185,7 @@ fun SpellConfigContent(
     val isOled = colorScheme.background == Color.Black
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
     val hazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
+    var selectedTab by remember { mutableStateOf(0) }
 
     val surfaceColor = if (forceBlurEnabled && !isOled && hazeState != null) {
         Color.Transparent.copy(alpha = 0.0f)
@@ -210,14 +229,27 @@ fun SpellConfigContent(
             modifier = Modifier.fillMaxSize()
         ) {
             val formContent: @Composable (PaddingValues) -> Unit = { paddingValues ->
-                Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
+                if (selectedTab == 0) {
+                    ru.quasaris.characternexus.tabs.resources.CardResourceLinkTab(
+                        linkedResourceIds = state.linkedResourceIds,
+                        allResources = resources,
+                        onUpdateLinkedIds = { newIds: List<String> -> onStateChange(state.copy(linkedResourceIds = newIds)) },
+                        onUpdateResource = onUpdateResource,
+                        onCreateResource = onCreateResource,
+                        forceBlurEnabled = forceBlurEnabled,
+                        settingsViewModel = settingsViewModel,
+                        hazeState = hazeState,
+                        modifier = Modifier.fillMaxSize().padding(paddingValues)
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
                     OutlinedTextField(
                         value = state.name,
                         onValueChange = { onStateChange(state.copy(name = it)) },
@@ -1143,8 +1175,9 @@ fun SpellConfigContent(
                 ) {
                     Text("Закрыть", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
+              }
             }
-        }
+          }
 
             if (showTopBar) {
                 Scaffold(
@@ -1156,32 +1189,51 @@ fun SpellConfigContent(
                             } else this
                         },
                     topBar = {
-                        CenterAlignedTopAppBar(
-                            title = {
-                                Text(
-                                    if (spell.name.isBlank()) "Новое заклинание" else "Редактировать",
-                                    fontWeight = FontWeight.Black
-                                )
-                            },
-                            navigationIcon = {
-                                IconButton(onClick = onDismiss) {
-                                    Icon(Icons.Default.Close, contentDescription = "Закрыть")
-                                }
-                            },
-                            actions = {
-                                if (state.name.isNotBlank()) {
-                                    IconButton(onClick = { onExport(state) }) {
-                                        Icon(Icons.Default.FileUpload, contentDescription = "Экспорт")
+                        Column {
+                            CenterAlignedTopAppBar(
+                                title = {
+                                    Text(
+                                        if (spell.name.isBlank()) "Новое заклинание" else "Редактировать",
+                                        fontWeight = FontWeight.Black
+                                    )
+                                },
+                                navigationIcon = {
+                                    IconButton(onClick = onDismiss) {
+                                        Icon(Icons.Default.Close, contentDescription = "Закрыть")
                                     }
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = surfaceColor,
-                                titleContentColor = colorScheme.onSurface,
-                                navigationIconContentColor = colorScheme.onSurface,
-                                actionIconContentColor = colorScheme.onSurface
+                                },
+                                actions = {
+                                    if (state.name.isNotBlank()) {
+                                        IconButton(onClick = { onExport(state) }) {
+                                            Icon(Icons.Default.FileUpload, contentDescription = "Экспорт")
+                                        }
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = surfaceColor,
+                                    titleContentColor = colorScheme.onSurface,
+                                    navigationIconContentColor = colorScheme.onSurface,
+                                    actionIconContentColor = colorScheme.onSurface
+                                )
                             )
-                        )
+                            SecondaryTabRow(
+                                selectedTabIndex = selectedTab,
+                                containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else surfaceColor,
+                                contentColor = colorScheme.primary,
+                                divider = {}
+                            ) {
+                                Tab(
+                                    selected = selectedTab == 0,
+                                    onClick = { selectedTab = 0 },
+                                    text = { Text("Ресурсы", fontWeight = FontWeight.Bold) }
+                                )
+                                Tab(
+                                    selected = selectedTab == 1,
+                                    onClick = { selectedTab = 1 },
+                                    text = { Text("Настройки", fontWeight = FontWeight.Bold) }
+                                )
+                            }
+                        }
                     },
                     containerColor = Color.Transparent
                 ) { paddingValues ->

@@ -130,7 +130,8 @@ fun SpellsTab(
         forceBlurEnabled = forceBlurEnabled,
         settingsViewModel = settingsViewModel,
         onRoll = onRoll,
-        onTrackSpell = { ui.requestTrackSpell(it, spellSettings, onSpellSettingsChange) }
+        onTrackSpell = { ui.requestTrackSpell(it, spellSettings, onSpellSettingsChange) },
+        state = state
     )
 
     Column(modifier = Modifier.fillMaxSize()) {

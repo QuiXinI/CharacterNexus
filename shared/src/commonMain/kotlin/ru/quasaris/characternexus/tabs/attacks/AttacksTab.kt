@@ -211,7 +211,9 @@ fun AttacksTab(
                                 spellbookManager = spellbookManager,
                                 advantageLogic = advantageLogic,
                                 settingsViewModel = settingsViewModel,
-                                collapseActionsOnEdit = collapseActionsOnEdit
+                                collapseActionsOnEdit = collapseActionsOnEdit,
+                                resources = state?.resourceManager?.items ?: emptyList(),
+                                onUpdateResource = { res -> state?.resourceManager?.upsert(res) }
                             )
                         }
                     }

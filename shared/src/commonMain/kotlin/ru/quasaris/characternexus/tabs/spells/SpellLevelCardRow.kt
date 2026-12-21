@@ -123,6 +123,8 @@ internal fun SpellLevelCardRow(
         isOverridden = card.id in settings.spellOverrides,
         settingsViewModel = env.settingsViewModel,
         onTrackDuration = { s -> env.onTrackSpell(s) },
-        isTracked = settings.trackedDurations.any { it.spellId == card.id }
+        isTracked = settings.trackedDurations.any { it.spellId == card.id },
+        resources = env.state?.resourceManager?.items ?: emptyList(),
+        onUpdateResource = { res -> env.state?.resourceManager?.upsert(res) }
     )
 }

@@ -149,7 +149,10 @@ fun CharacterDetailDialogs(
                     }
                 },
                 isDesktop = isDesktop,
-                hazeState = popupHazeState ?: hazeState
+                hazeState = popupHazeState ?: hazeState,
+                resources = state.resourceManager.items,
+                onUpdateResource = { res -> state.resourceManager.upsert(res) },
+                onCreateResource = { name -> state.resourceManager.create(name) }
             )
         }
 
@@ -160,6 +163,9 @@ fun CharacterDetailDialogs(
                     state.isSpellEditorOpen = false
                     state.editingSpell = null
                 },
+                resources = state.resourceManager.items,
+                onUpdateResource = { res -> state.resourceManager.upsert(res) },
+                onCreateResource = { name -> state.resourceManager.create(name) },
                 onSave = { updated: SpellCard ->
                     // Character Nexus "Override Mode": 
                     // Save changes to the character's local overrides instead of the global glossary.

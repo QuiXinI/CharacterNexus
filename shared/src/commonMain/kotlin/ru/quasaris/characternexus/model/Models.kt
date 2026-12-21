@@ -510,7 +510,8 @@ data class AttackEntry(
     val rangeMax: String = "",
     val weaponMasteries: List<WeaponMastery> = emptyList(),
     val linkedTo: String? = null,
-    val linkedIds: List<String> = emptyList()
+    val linkedIds: List<String> = emptyList(),
+    val linkedResourceIds: List<String> = emptyList()
 )
 
 fun AttackEntry.resolve(allAttacks: List<AttackEntry>): AttackEntry {
@@ -630,7 +631,8 @@ data class SpellCard(
     @SerialName("id") val id: String = generateUuid(),
     @SerialName("sourceModuleId") val sourceModuleId: String? = null,
     @SerialName("sourceModuleVersion") val sourceModuleVersion: String? = null,
-    @SerialName("source") val source: String = ""
+    @SerialName("source") val source: String = "",
+    @SerialName("linkedResourceIds") val linkedResourceIds: List<String> = emptyList()
 ) {
     companion object {
         private val SLUG_REGEX = Regex("[^a-z0-9_'\\-.()]")

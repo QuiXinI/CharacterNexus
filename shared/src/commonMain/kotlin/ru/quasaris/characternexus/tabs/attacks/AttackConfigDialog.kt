@@ -79,7 +79,10 @@ fun AttackConfigDialog(
     onLink: ((targetId: String) -> Unit)? = null,
     onUnlink: (() -> Unit)? = null,
     isDesktop: Boolean = false,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
 ) {
     var state by remember { mutableStateOf(attack) }
 
@@ -122,7 +125,10 @@ fun AttackConfigDialog(
             onLink = onLink,
             onUnlink = onUnlink,
             settingsViewModel = settingsViewModel,
-            hazeState = hazeState
+            hazeState = hazeState,
+            resources = resources,
+            onUpdateResource = onUpdateResource,
+            onCreateResource = onCreateResource
         )
     } else {
         Dialog(
@@ -148,7 +154,10 @@ fun AttackConfigDialog(
                 onLink = onLink,
                 onUnlink = onUnlink,
                 settingsViewModel = settingsViewModel,
-                hazeState = hazeState
+                hazeState = hazeState,
+                resources = resources,
+                onUpdateResource = onUpdateResource,
+                onCreateResource = onCreateResource
             )
         }
     }
@@ -192,7 +201,10 @@ fun AttackConfigDialogContent(
     onLink: ((targetId: String) -> Unit)? = null,
     onUnlink: (() -> Unit)? = null,
     settingsViewModel: SettingsViewModel? = null,
-    hazeState: HazeState? = null
+    hazeState: HazeState? = null,
+    resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
 ) {
     var selectedTab by remember { mutableStateOf(0) }
     val allPreMadeMasteries = rememberAllWeaponMasteries()
@@ -322,12 +334,22 @@ fun AttackConfigDialogContent(
                         Tab(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
+                            text = { Text("Ресурсы", fontWeight = FontWeight.Bold) }
+                        )
+                        Tab(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
                             text = { Text("Связывание", fontWeight = FontWeight.Bold) }
                         )
                     } else {
                         Tab(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
+                            text = { Text("Ресурсы", fontWeight = FontWeight.Bold) }
+                        )
+                        Tab(
+                            selected = selectedTab == 2,
+                            onClick = { selectedTab = 2 },
                             text = { Text("Связывание", fontWeight = FontWeight.Bold) }
                         )
                     }
@@ -341,10 +363,22 @@ fun AttackConfigDialogContent(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            val isLinkTab = if (attack.isMagic) selectedTab == 2 else selectedTab == 1
             val isSpellsTab = attack.isMagic && selectedTab == 1
+            val isResourceTab = if (attack.isMagic) selectedTab == 2 else selectedTab == 1
+            val isLinkTab = if (attack.isMagic) selectedTab == 3 else selectedTab == 2
 
-            if (isLinkTab) {
+            if (isResourceTab) {
+                ru.quasaris.characternexus.tabs.resources.CardResourceLinkTab(
+                    linkedResourceIds = attack.linkedResourceIds,
+                    allResources = resources,
+                    onUpdateLinkedIds = { newIds: List<String> -> onAttackChange(attack.copy(linkedResourceIds = newIds)) },
+                    onUpdateResource = onUpdateResource,
+                    onCreateResource = onCreateResource,
+                    forceBlurEnabled = forceBlurEnabled,
+                    settingsViewModel = settingsViewModel,
+                    hazeState = hazeState
+                )
+            } else if (isLinkTab) {
                 val linkConfig = remember(attack.id, attack.linkedTo, attack.linkedIds, existingAttacks, attacksTabIds, editingIndex) {
                     buildAttackLinkConfig(
                         currentAttack = attack,

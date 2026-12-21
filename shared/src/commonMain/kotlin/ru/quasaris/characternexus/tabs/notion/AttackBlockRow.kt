@@ -56,7 +56,9 @@ internal fun AttackBlockRow(
         settingsViewModel = settingsViewModel,
         spellSettings = state?.spellSettings ?: SpellSettings(),
         spellbookManager = null,
-        advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL
+        advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL,
+        resources = state?.resourceManager?.items ?: emptyList(),
+        onUpdateResource = { res -> state?.resourceManager?.upsert(res) }
     )
 }
 

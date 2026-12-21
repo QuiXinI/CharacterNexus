@@ -59,7 +59,9 @@ fun AttackCardItem(
     spellbookManager: SpellbookManager? = null,
     advantageLogic: AdvantageLogic = AdvantageLogic.TOTAL,
     settingsViewModel: SettingsViewModel? = null,
-    collapseActionsOnEdit: Boolean = true
+    collapseActionsOnEdit: Boolean = true,
+    resources: List<DynamicContentBlock.Resource> = emptyList(),
+    onUpdateResource: (DynamicContentBlock.Resource) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val blurCards by settingsViewModel?.blurCards?.collectAsState() ?: remember { mutableStateOf(true) }
@@ -576,20 +578,67 @@ fun AttackCardItem(
                         }
                     }
 
+                    if (attack.linkedResourceIds.isNotEmpty() && resources.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        attack.linkedResourceIds.mapNotNull { id -> resources.find { it.id == id } }.forEach { res ->
+                            ru.quasaris.characternexus.tabs.resources.ResourceBlock(
+                                resource = res,
+                                statsMap = stats,
+                                onUpdate = onUpdateResource,
+                                hazeState = hazeState,
+                                onDeleteRequest = {},
+                                forceBlurEnabled = forceBlurEnabled,
+                                settingsViewModel = settingsViewModel,
+                                isNested = true
+                            )
+                        }
+                    }
+
+                    val linkedResWithNotes = attack.linkedResourceIds.mapNotNull { id -> resources.find { it.id == id } }.filter { it.notes.isNotEmpty() }
+                    val hasExpandedContent = attack.notes.isNotEmpty() || attack.weaponMasteries.any { it.name.isNotBlank() || it.description.isNotBlank() } || linkedResWithNotes.isNotEmpty()
+
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = isExpanded && (attack.notes.isNotEmpty() || attack.weaponMasteries.any { it.name.isNotBlank() || it.description.isNotBlank() }),
+                        visible = isExpanded && hasExpandedContent,
                         enter = expandIn(expandFrom = Alignment.TopStart) + fadeIn(),
                         exit = shrinkOut(shrinkTowards = Alignment.TopStart) + fadeOut()
                     ) {
                         Column(modifier = Modifier.padding(top = 8.dp)) {
-                            if (attack.notes.isNotEmpty()) {
-                                ru.quasaris.characternexus.tabs.RenderMarkdownContent(
-                                    text = attack.notes,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
-                                    color = colorScheme.onSurfaceVariant
-                                )
+                            if (attack.notes.isNotEmpty() || attack.weaponMasteries.any { it.name.isNotBlank() || it.description.isNotBlank() }) {
+                                if (attack.notes.isNotEmpty()) {
+                                    ru.quasaris.characternexus.tabs.RenderMarkdownContent(
+                                        text = attack.notes,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                WeaponMasteriesSection(masteries = attack.weaponMasteries)
                             }
-                            WeaponMasteriesSection(masteries = attack.weaponMasteries)
+
+                            if (linkedResWithNotes.isNotEmpty()) {
+                                if (attack.notes.isNotEmpty() || attack.weaponMasteries.any { it.name.isNotBlank() || it.description.isNotBlank() }) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp), color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp), color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+                                linkedResWithNotes.forEach { res ->
+                                    if (res.name.isNotBlank()) {
+                                        Text(
+                                            text = res.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.onSurface,
+                                            modifier = Modifier.padding(bottom = 2.dp)
+                                        )
+                                    }
+                                    ru.quasaris.characternexus.tabs.RenderMarkdownContent(
+                                        text = res.notes,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                                        color = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
