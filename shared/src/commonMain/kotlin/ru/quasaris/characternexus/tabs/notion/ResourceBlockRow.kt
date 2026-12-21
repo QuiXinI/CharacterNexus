@@ -19,6 +19,7 @@ internal fun ResourceBlockRow(
     state: CharacterDetailState?,
     absoluteIndex: Int,
     fieldId: String,
+    isDesktop: Boolean = false,
     onUpdateBlock: (DynamicContentBlock.Resource) -> Unit,
     onDeleteRequest: (Int) -> Unit
 ) {
@@ -44,7 +45,8 @@ internal fun ResourceBlockRow(
                 s.isResourceConfigOpen = true
             }
         },
-        onDeleteRequest = { onDeleteRequest(absoluteIndex) }
+        onDeleteRequest = { onDeleteRequest(absoluteIndex) },
+        isDesktop = isDesktop
     )
 }
 
@@ -60,6 +62,7 @@ internal fun ResourceRefBlockRow(
     state: CharacterDetailState?,
     absoluteIndex: Int,
     fieldId: String,
+    isDesktop: Boolean = false,
     onDeleteRequest: (Int) -> Unit
 ) {
     val resource = state?.resourceManager?.get(refBlock.id)
@@ -83,6 +86,7 @@ internal fun ResourceRefBlockRow(
                 s.isResourceConfigOpen = true
             }
         },
-        onDeleteRequest = { onDeleteRequest(absoluteIndex) }
+        onDeleteRequest = { onDeleteRequest(absoluteIndex) },
+        isDesktop = isDesktop
     )
 }

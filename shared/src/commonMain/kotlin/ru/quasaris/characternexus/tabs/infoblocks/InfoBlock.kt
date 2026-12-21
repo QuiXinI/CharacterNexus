@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,7 +38,8 @@ fun InfoBlockComponent(
     blurDynamicFields: Boolean = true,
     settingsViewModel: SettingsViewModel? = null,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
-    onOpenConfig: ((DynamicContentBlock.InfoBlock) -> Unit)? = null
+    onOpenConfig: ((DynamicContentBlock.InfoBlock) -> Unit)? = null,
+    isDesktop: Boolean = false
 ) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var showConfig by remember { mutableStateOf(false) }
@@ -86,13 +88,38 @@ fun InfoBlockComponent(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = infoBlock.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.onSurface,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f)
-            )
+            ) {
+                Text(
+                    text = infoBlock.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSurface
+                )
+                if (isDesktop) {
+                    IconButton(
+                        onClick = {
+                            performClickHaptic()
+                            if (onOpenConfig != null) {
+                                onOpenConfig(infoBlock)
+                            } else {
+                                showConfig = true
+                            }
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Редактировать",
+                            modifier = Modifier.size(18.dp),
+                            tint = colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             if (!infoBlock.link.isNullOrBlank()) {
                 Box(

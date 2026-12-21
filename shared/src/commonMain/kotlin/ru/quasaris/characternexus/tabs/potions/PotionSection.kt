@@ -51,7 +51,8 @@ fun PotionSection(
     state: ru.quasaris.characternexus.ui.CharacterDetailState?,
     isTabEditMode: Boolean,
     isExpanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit
+    onExpandedChange: (Boolean) -> Unit,
+    isDesktop: Boolean = false
 ) {
     var isPotionsEditMode by remember { mutableStateOf(false) }
     var draggingPotionId by remember { mutableStateOf<String?>(null) }
@@ -133,7 +134,8 @@ fun PotionSection(
                         popupHazeState = popupHazeState,
                         blurCards = blurCards,
                         settingsViewModel = settingsViewModel,
-                        dragModifier = Modifier.draggableHandle()
+                        dragModifier = Modifier.draggableHandle(),
+                        isDesktop = isDesktop
                     )
                 }
             }

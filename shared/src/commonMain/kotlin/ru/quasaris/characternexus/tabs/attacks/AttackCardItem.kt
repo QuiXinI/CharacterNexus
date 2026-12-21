@@ -61,7 +61,8 @@ fun AttackCardItem(
     settingsViewModel: SettingsViewModel? = null,
     collapseActionsOnEdit: Boolean = true,
     resources: List<DynamicContentBlock.Resource> = emptyList(),
-    onUpdateResource: (DynamicContentBlock.Resource) -> Unit = {}
+    onUpdateResource: (DynamicContentBlock.Resource) -> Unit = {},
+    isDesktop: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val blurCards by settingsViewModel?.blurCards?.collectAsState() ?: remember { mutableStateOf(true) }
@@ -337,14 +338,37 @@ fun AttackCardItem(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = attack.name.ifBlank { "Безымянная атака" },
-                                style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = attack.name.ifBlank { "Безымянная атака" },
+                                    style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, false)
+                                )
+                                if (isDesktop) {
+                                    IconButton(
+                                        onClick = {
+                                            performClickHaptic()
+                                            onEdit()
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Редактировать",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                             AttackBadgesRow(attack = attack, modifier = Modifier.padding(top = 2.dp))
                         }
                     }

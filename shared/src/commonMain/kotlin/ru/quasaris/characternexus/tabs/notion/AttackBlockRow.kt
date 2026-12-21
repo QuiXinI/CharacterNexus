@@ -26,6 +26,7 @@ internal fun AttackBlockRow(
     state: CharacterDetailState?,
     absoluteIndex: Int,
     fieldId: String,
+    isDesktop: Boolean = false,
     onRoll: (RollResult) -> Unit,
     onDeleteRequest: (Int) -> Unit
 ) {
@@ -58,7 +59,8 @@ internal fun AttackBlockRow(
         spellbookManager = null,
         advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL,
         resources = state?.resourceManager?.items ?: emptyList(),
-        onUpdateResource = { res -> state?.resourceManager?.upsert(res) }
+        onUpdateResource = { res -> state?.resourceManager?.upsert(res) },
+        isDesktop = isDesktop
     )
 }
 
@@ -73,6 +75,7 @@ internal fun AttackRefBlockRow(
     state: CharacterDetailState?,
     absoluteIndex: Int,
     fieldId: String,
+    isDesktop: Boolean = false,
     onRoll: (RollResult) -> Unit,
     onDeleteRequest: (Int) -> Unit
 ) {
@@ -103,6 +106,7 @@ internal fun AttackRefBlockRow(
         settingsViewModel = settingsViewModel,
         spellSettings = state?.spellSettings ?: SpellSettings(),
         spellbookManager = null,
-        advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL
+        advantageLogic = state?.advantageLogic ?: AdvantageLogic.TOTAL,
+        isDesktop = isDesktop
     )
 }

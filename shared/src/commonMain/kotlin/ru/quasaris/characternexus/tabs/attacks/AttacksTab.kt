@@ -213,7 +213,8 @@ fun AttacksTab(
                                 settingsViewModel = settingsViewModel,
                                 collapseActionsOnEdit = collapseActionsOnEdit,
                                 resources = state?.resourceManager?.items ?: emptyList(),
-                                onUpdateResource = { res -> state?.resourceManager?.upsert(res) }
+                                onUpdateResource = { res -> state?.resourceManager?.upsert(res) },
+                                isDesktop = isDesktop
                             )
                         }
                     }

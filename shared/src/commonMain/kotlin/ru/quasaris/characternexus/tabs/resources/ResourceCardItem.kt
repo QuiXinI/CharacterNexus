@@ -55,7 +55,8 @@ fun ResourceBlock(
     onSubDialogOpenChange: (Boolean) -> Unit = {},
     state: ru.quasaris.characternexus.ui.CharacterDetailState? = null,
     isNested: Boolean = false,
-    onOpenConfig: ((DynamicContentBlock.Resource) -> Unit)? = null
+    onOpenConfig: ((DynamicContentBlock.Resource) -> Unit)? = null,
+    isDesktop: Boolean = false
 ) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var showConfig by remember { mutableStateOf(false) }
@@ -116,6 +117,30 @@ fun ResourceBlock(
         }
     }
 
+    @Composable
+    fun EditButton() {
+        if (isDesktop) {
+            IconButton(
+                onClick = {
+                    performClickHaptic()
+                    if (onOpenConfig != null) {
+                        onOpenConfig(resource)
+                    } else {
+                        showConfig = true
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Редактировать",
+                    modifier = Modifier.size(18.dp),
+                    tint = colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -165,12 +190,15 @@ fun ResourceBlock(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = resource.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = resource.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface
+                                )
+                                EditButton()
+                            }
 
                             // Rests info
                             ResourceRestsInfo(resource, statsMap, pb)
@@ -217,13 +245,20 @@ fun ResourceBlock(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = resource.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onSurface,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = resource.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EditButton()
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -280,13 +315,19 @@ fun ResourceBlock(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = resource.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onSurface,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.weight(1f)
-                            )
+                            ) {
+                                Text(
+                                    text = resource.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface
+                                )
+                                EditButton()
+                            }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -361,13 +402,20 @@ fun ResourceBlock(
                     // Narrow slider layout
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Top row: Name
-                        Text(
-                            text = resource.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colorScheme.onSurface,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = resource.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EditButton()
+                        }
 
                         // Link & Value row
                         Row(

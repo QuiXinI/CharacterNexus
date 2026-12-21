@@ -18,6 +18,7 @@ internal fun InfoBlockRow(
     state: CharacterDetailState?,
     absoluteIndex: Int,
     fieldId: String,
+    isDesktop: Boolean = false,
     onUpdateBlock: (DynamicContentBlock.InfoBlock) -> Unit,
     onConvertToResource: (DynamicContentBlock.InfoBlock) -> Unit,
     onDeleteRequest: (Int) -> Unit
@@ -45,7 +46,8 @@ internal fun InfoBlockRow(
                 s.activeNoteId = fieldId
                 s.isInfoBlockConfigOpen = true
             }
-        }
+        },
+        isDesktop = isDesktop
     )
 }
 
@@ -60,6 +62,7 @@ internal fun InfoBlockRefRow(
     state: CharacterDetailState?,
     absoluteIndex: Int,
     fieldId: String,
+    isDesktop: Boolean = false,
     onConvertToResource: (String) -> Unit,
     onDeleteRequest: (Int) -> Unit
 ) {
@@ -85,6 +88,7 @@ internal fun InfoBlockRefRow(
                 s.activeNoteId = fieldId
                 s.isInfoBlockConfigOpen = true
             }
-        }
+        },
+        isDesktop = isDesktop
     )
 }

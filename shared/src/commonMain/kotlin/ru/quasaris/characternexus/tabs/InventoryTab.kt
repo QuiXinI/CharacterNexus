@@ -185,7 +185,8 @@ fun InventoryTab(
                     isExpanded = field.isExpanded,
                     onExpandedChange = { expanded ->
                         onInventoryChange(inventory.map { if (it.id == field.id) it.copy(isExpanded = expanded) else it })
-                    }
+                    },
+                    isDesktop = isDesktop
                 )
             }
         }

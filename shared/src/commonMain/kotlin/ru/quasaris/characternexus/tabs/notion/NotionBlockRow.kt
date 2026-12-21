@@ -191,7 +191,8 @@ internal fun NotionBlockRow(
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
                         onUpdateBlock = { updated -> onUpdateBlockState(absoluteIndex, updated) },
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        isDesktop = isDesktop
                     )
 
                     is DynamicContentBlock.ResourceRef -> ResourceRefBlockRow(
@@ -205,7 +206,8 @@ internal fun NotionBlockRow(
                         state = state,
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        isDesktop = isDesktop
                     )
 
                     is DynamicContentBlock.InfoBlock -> InfoBlockRow(
@@ -224,7 +226,8 @@ internal fun NotionBlockRow(
                                 onUpdateBlockState(absoluteIndex, DynamicContentBlock.ResourceRef(res.id))
                             }
                         },
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        isDesktop = isDesktop
                     )
 
                     is DynamicContentBlock.InfoBlockRef -> InfoBlockRefRow(
@@ -238,7 +241,8 @@ internal fun NotionBlockRow(
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
                         onConvertToResource = { infoId -> onConvertToResource(infoId) },
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        isDesktop = isDesktop
                     )
 
                     is DynamicContentBlock.Attack -> AttackBlockRow(
@@ -252,7 +256,8 @@ internal fun NotionBlockRow(
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
                         onRoll = onRoll,
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        isDesktop = isDesktop
                     )
 
                     is DynamicContentBlock.AttackRef -> AttackRefBlockRow(
@@ -265,6 +270,7 @@ internal fun NotionBlockRow(
                         state = state,
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
+                        isDesktop = isDesktop,
                         onRoll = onRoll,
                         onDeleteRequest = onRequestDelete
                     )

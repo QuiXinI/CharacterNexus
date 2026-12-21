@@ -359,7 +359,7 @@ fun SpellCardItem(
     statsMap: Map<String, String> = emptyMap(),
     characterLevel: Int = 1,
     isSelected: Boolean = false,
-    onLongClick: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     spellAttackBonus: Int = 0,
     spellAttackDice: List<DicePart> = emptyList(),
     spellSaveDc: Int = 0,
@@ -383,7 +383,8 @@ fun SpellCardItem(
     onTrackDuration: (SpellCard) -> Unit = {},
     isTracked: Boolean = false,
     resources: List<DynamicContentBlock.Resource> = emptyList(),
-    onUpdateResource: (DynamicContentBlock.Resource) -> Unit = {}
+    onUpdateResource: (DynamicContentBlock.Resource) -> Unit = {},
+    isDesktop: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
@@ -404,12 +405,14 @@ fun SpellCardItem(
     
     val useHaze = hazeState != null && blurCards
 
+    val resolvedLongClick: () -> Unit = onLongClick ?: if (isEditable) onEdit else { {} }
+
     Card(
         modifier = modifier
             .run {
                 if (isEditMode && collapseOnEdit) this else combinedClickable(
                     onClick = { onToggleExpand() },
-                    onLongClick = onLongClick
+                    onLongClick = resolvedLongClick
                 )
             }
             .scale(scale)
@@ -572,11 +575,11 @@ fun SpellCardItem(
                         }
                     }
                     
-                    if (isEditable) {
+                    if (isEditable && isDesktop) {
                         IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 Icons.Default.Edit, 
-                                contentDescription = null, 
+                                contentDescription = "Редактировать", 
                                 modifier = Modifier.size(22.dp),
                                 tint = colorScheme.onSurfaceVariant
                             )

@@ -1,8 +1,10 @@
 package ru.quasaris.characternexus.tabs.potions
 
 import androidx.compose.animation.*
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +43,7 @@ import ru.quasaris.characternexus.util.PlatformUtils
 import kotlin.math.round
 import kotlin.math.pow
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PotionCardItem(
     potion: PotionState,
@@ -56,7 +59,8 @@ fun PotionCardItem(
     popupHazeState: HazeState? = null,
     blurCards: Boolean = true,
     settingsViewModel: SettingsViewModel? = null,
-    dragModifier: Modifier = Modifier
+    dragModifier: Modifier = Modifier,
+    isDesktop: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var isExpanded by remember { mutableStateOf(false) }
@@ -128,12 +132,14 @@ fun PotionCardItem(
                     )
                 } else this
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                if (!isEditMode) isExpanded = !isExpanded
-            },
+                indication = null,
+                onClick = {
+                    if (!isEditMode) isExpanded = !isExpanded
+                },
+                onLongClick = onEdit
+            ),
         shape = RoundedCornerShape(16.dp),
         color = if (useHaze) Color.Transparent else colorScheme.surfaceContainerHigh
     ) {
@@ -174,13 +180,15 @@ fun PotionCardItem(
                     modifier = Modifier.weight(1f)
                 )
 
-                if (isEditMode) {
+                if (isDesktop || isEditMode) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Default.Edit, contentDescription = "Редактировать", modifier = Modifier.size(18.dp), tint = colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = "Удалить", modifier = Modifier.size(18.dp), tint = colorScheme.error)
+                        if (isEditMode) {
+                            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "Удалить", modifier = Modifier.size(18.dp), tint = colorScheme.error)
+                            }
                         }
                     }
                 }
