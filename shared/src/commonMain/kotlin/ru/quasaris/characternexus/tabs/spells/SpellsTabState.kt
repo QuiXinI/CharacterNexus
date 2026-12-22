@@ -106,13 +106,15 @@ internal fun rememberCharacterSpells(
 }
 
 private fun newTrackedDuration(spell: SpellCard, isConcentration: Boolean): TrackedSpellDuration {
-    val initialRounds = parseSpellDurationToRounds(spell)
+    val isPerm = spell.durationUnit == DurationUnit.PERMANENT
+    val initialRounds = if (isPerm) 0 else parseSpellDurationToRounds(spell)
     return TrackedSpellDuration(
         spellId = spell.id,
         spellName = spell.name,
         isConcentration = isConcentration,
         initialDurationRounds = initialRounds,
-        remainingRounds = initialRounds
+        remainingRounds = initialRounds,
+        isPermanent = isPerm
     )
 }
 

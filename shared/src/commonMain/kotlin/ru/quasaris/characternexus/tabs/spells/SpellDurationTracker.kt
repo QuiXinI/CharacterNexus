@@ -244,7 +244,7 @@ fun SpellDurationTracker(
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = if (tracked.isPermanent) Arrangement.Center else Arrangement.SpaceBetween
                     ) {
                         // Top row: Name & Value Display
                         Row(
@@ -278,7 +278,7 @@ fun SpellDurationTracker(
                             // Value display box
                             Box(
                                 modifier = Modifier
-                                    .size(height = 24.dp, width = 52.dp)
+                                    .size(height = 24.dp, width = if (tracked.isPermanent) 76.dp else 52.dp)
                                     .outerShadow(
                                         shape = RoundedCornerShape(8.dp),
                                         blur = 1.dp,
@@ -286,11 +286,17 @@ fun SpellDurationTracker(
                                     )
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colorScheme.primary.copy(alpha = 0.1f))
-                                    .clickable { showDurationDialogFor = tracked },
+                                    .then(
+                                        if (!tracked.isPermanent) {
+                                            Modifier.clickable { showDurationDialogFor = tracked }
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = formatRemainingDuration(tracked.remainingRounds),
+                                    text = if (tracked.isPermanent) "Бессрочно" else formatRemainingDuration(tracked.remainingRounds),
                                     style = TextStyle(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Black,
@@ -302,66 +308,68 @@ fun SpellDurationTracker(
                             }
                         }
 
-                        // Middle row: Very large Minus button, Progress Bar (slider-sized), very large Plus button
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            SpellTrackerButton(
-                                icon = Icons.Default.Remove,
-                                onClick = {
-                                    PlatformUtils.performHapticFeedback(HapticType.CLICK)
-                                    val updated = trackedDurations.map {
-                                        it.copy(remainingRounds = (it.remainingRounds - 1).coerceAtLeast(0))
-                                    }.filter { it.remainingRounds > 0 }
-                                    onUpdateTrackedDurations(updated)
-                                },
-                                onLongClick = {
-                                    PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
-                                    val updated = trackedDurations.map {
-                                        if (it.id == tracked.id) {
+                        // Middle row: Very large Minus button, Progress Bar (slider-sized), very large Plus button (only for non-permanent spells)
+                        if (!tracked.isPermanent) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SpellTrackerButton(
+                                    icon = Icons.Default.Remove,
+                                    onClick = {
+                                        PlatformUtils.performHapticFeedback(HapticType.CLICK)
+                                        val updated = trackedDurations.map {
                                             it.copy(remainingRounds = (it.remainingRounds - 1).coerceAtLeast(0))
-                                        } else it
-                                    }.filter { it.remainingRounds > 0 }
-                                    onUpdateTrackedDurations(updated)
-                                }
-                            )
-
-                            val progress = if (tracked.initialDurationRounds > 0) {
-                                (tracked.remainingRounds.toFloat() / tracked.initialDurationRounds.toFloat()).coerceIn(0f, 1f)
-                            } else 1f
-
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(24.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { showDurationDialogFor = tracked },
-                                color = colorScheme.primary,
-                                trackColor = colorScheme.primary.copy(alpha = 0.2f)
-                            )
-
-                            SpellTrackerButton(
-                                icon = Icons.Default.Add,
-                                onClick = {
-                                    PlatformUtils.performHapticFeedback(HapticType.CLICK)
-                                    val updated = trackedDurations.map {
-                                        it.copy(remainingRounds = it.remainingRounds + 1)
+                                        }.filter { it.remainingRounds > 0 }
+                                        onUpdateTrackedDurations(updated)
+                                    },
+                                    onLongClick = {
+                                        PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
+                                        val updated = trackedDurations.map {
+                                            if (it.id == tracked.id) {
+                                                it.copy(remainingRounds = (it.remainingRounds - 1).coerceAtLeast(0))
+                                            } else it
+                                        }.filter { it.remainingRounds > 0 }
+                                        onUpdateTrackedDurations(updated)
                                     }
-                                    onUpdateTrackedDurations(updated)
-                                },
-                                onLongClick = {
-                                    PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
-                                    val updated = trackedDurations.map {
-                                        if (it.id == tracked.id) {
+                                )
+
+                                val progress = if (tracked.initialDurationRounds > 0) {
+                                    (tracked.remainingRounds.toFloat() / tracked.initialDurationRounds.toFloat()).coerceIn(0f, 1f)
+                                } else 1f
+
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(24.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showDurationDialogFor = tracked },
+                                    color = colorScheme.primary,
+                                    trackColor = colorScheme.primary.copy(alpha = 0.2f)
+                                )
+
+                                SpellTrackerButton(
+                                    icon = Icons.Default.Add,
+                                    onClick = {
+                                        PlatformUtils.performHapticFeedback(HapticType.CLICK)
+                                        val updated = trackedDurations.map {
                                             it.copy(remainingRounds = it.remainingRounds + 1)
-                                        } else it
+                                        }
+                                        onUpdateTrackedDurations(updated)
+                                    },
+                                    onLongClick = {
+                                        PlatformUtils.performHapticFeedback(HapticType.LONG_PRESS)
+                                        val updated = trackedDurations.map {
+                                            if (it.id == tracked.id) {
+                                                it.copy(remainingRounds = it.remainingRounds + 1)
+                                            } else it
+                                        }
+                                        onUpdateTrackedDurations(updated)
                                     }
-                                    onUpdateTrackedDurations(updated)
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }

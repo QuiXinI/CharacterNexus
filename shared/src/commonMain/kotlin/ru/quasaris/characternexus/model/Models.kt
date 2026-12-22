@@ -807,15 +807,17 @@ data class SpellLevelItem(
 @Immutable
 @Serializable
 data class TrackedSpellDuration(
-    val id: String = generateUuid(),
-    val spellId: String = "",
-    val spellName: String = "",
-    val isConcentration: Boolean = false,
-    val initialDurationRounds: Int = 10,
-    val remainingRounds: Int = 10
+    @SerialName("id") val id: String = generateUuid(),
+    @SerialName("spellId") val spellId: String = "",
+    @SerialName("spellName") val spellName: String = "",
+    @SerialName("isConcentration") val isConcentration: Boolean = false,
+    @SerialName("initialDurationRounds") val initialDurationRounds: Int = 10,
+    @SerialName("remainingRounds") val remainingRounds: Int = 10,
+    @SerialName("isPermanent") val isPermanent: Boolean = false
 )
 
 fun parseSpellDurationToRounds(spell: SpellCard): Int {
+    if (spell.durationUnit == DurationUnit.PERMANENT) return 0
     val valueInt = spell.durationValue.toIntOrNull() ?: run {
         val match = Regex("(\\d+)").find(spell.durationValue.ifBlank { spell.duration })
         match?.groupValues?.get(1)?.toIntOrNull() ?: 1
@@ -825,7 +827,8 @@ fun parseSpellDurationToRounds(spell: SpellCard): Int {
         DurationUnit.MINUTES -> (valueInt * 10).coerceAtLeast(1)
         DurationUnit.HOURS -> (valueInt * 600).coerceAtLeast(1)
         DurationUnit.DAYS -> (valueInt * 14400).coerceAtLeast(1)
-        DurationUnit.PERMANENT, DurationUnit.INSTANT -> 100
+        DurationUnit.PERMANENT -> 0
+        DurationUnit.INSTANT -> 100
     }
 }
 
