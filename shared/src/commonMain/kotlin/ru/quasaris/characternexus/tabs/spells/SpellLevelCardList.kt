@@ -28,6 +28,7 @@ internal class SpellCardEnv(
     val settings: SpellSettings,
     val onSettingsChange: (SpellSettings) -> Unit,
     val characterSpells: List<SpellCard>,
+    val baseSpells: List<SpellCard>,
     val statsMap: Map<String, String>,
     val magic: SpellMagicStats,
     val slots: SpellSlotsCalc,
@@ -43,7 +44,8 @@ internal class SpellCardEnv(
     val settingsViewModel: SettingsViewModel?,
     val onRoll: (RollResult) -> Unit,
     val onTrackSpell: (SpellCard) -> Unit,
-    val state: ru.quasaris.characternexus.ui.CharacterDetailState? = null
+    val state: ru.quasaris.characternexus.ui.CharacterDetailState? = null,
+    val isDesktop: Boolean = false
 )
 
 /** Панель «Список заклинаний» внутри уровня: карточки и разделители с перетаскиванием. */

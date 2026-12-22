@@ -118,7 +118,8 @@ fun SpellbookSelectionDialog(
                 onRollAttack = onRollAttack,
                 spellOverrides = spellOverrides,
                 settingsViewModel = settingsViewModel,
-                blurRadius = blurRadius
+                blurRadius = blurRadius,
+                isDesktop = isDesktop
             )
         }
     } else {
@@ -160,7 +161,8 @@ fun SpellbookSelectionDialog(
                     onRollAttack = onRollAttack,
                     spellOverrides = spellOverrides,
                     settingsViewModel = settingsViewModel,
-                    blurRadius = blurRadius
+                    blurRadius = blurRadius,
+                    isDesktop = isDesktop
                 )
             }
         }
@@ -201,7 +203,8 @@ fun SpellbookSelectionContent(
     onRollAttack: (AdvantageType) -> Unit = {},
     spellOverrides: Map<String, SpellCard> = emptyMap(),
     settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null,
-    blurRadius: androidx.compose.ui.unit.Dp = 24.dp
+    blurRadius: androidx.compose.ui.unit.Dp = 24.dp,
+    isDesktop: Boolean = false
 ) {
     val allSpells = remember(spellOverrides) {
         val base = spellbookManager.loadSpells()
@@ -373,7 +376,8 @@ fun SpellbookSelectionContent(
                 hazeState = hazeState,
                 forceBlurEnabled = forceBlurEnabled,
                 blurCards = blurCards,
-                spellOverrides = spellOverrides
+                spellOverrides = spellOverrides,
+                isDesktop = isDesktop
             )
 
             Button(

@@ -172,10 +172,10 @@ class SpellbookManager {
             val total = importedSpells.size
             importedSpells.forEachIndexed { index, spell ->
                 addOrUpdateSpell(spell)
-                onProgress(index + 1, total)
+                onUiThread { onProgress(index + 1, total) }
             }
         } catch (e: Exception) {
-            onError("Ошибка импорта", e.message ?: "Неизвестная ошибка") { }
+            onUiThread { onError("Ошибка импорта", e.message ?: "Неизвестная ошибка") { } }
         }
     }
 

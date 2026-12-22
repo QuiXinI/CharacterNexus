@@ -621,6 +621,10 @@ data class SpellCard(
     @SerialName("additionalDamageTypesList") val additionalDamageTypesList: List<List<DamageType>> = emptyList(),
     @SerialName("upcastOnlyOne") val upcastOnlyOne: Boolean = false,
     @SerialName("upcastUserChoice") val upcastUserChoice: Boolean = false,
+    // TODO: текстовое описание правил апкаста/улучшения заговора (из секции
+    //  "Использование Более Высокой Ячейкой Заклинания" / "Улучшение Заговора").
+    //  Пока нигде не отображается — добавить вывод в карточку заклинания.
+    @SerialName("upcastDescription") val upcastDescription: String = "",
     @SerialName("attackType") val attackType: MagicAttackType? = null,
     @SerialName("attackTypes") val attackTypes: List<MagicAttackType> = emptyList(),
     @SerialName("savingThrowAttributes") val savingThrowAttributes: List<Attribute> = emptyList(),
@@ -903,6 +907,20 @@ fun SpellSettings.findOverrideFor(spell: SpellCard): SpellCard? {
     return spellOverrides.values.find { override ->
         override.id == spell.id || override.matchesId(spell.id) || spell.matchesId(override.id)
     }
+}
+
+fun SpellSettings.isSpellOverridden(spellId: String, baseGlossarySpells: List<SpellCard>): Boolean {
+    val override = spellOverrides[spellId] ?: spellOverrides.values.find { it.id == spellId || it.matchesId(spellId) } ?: return false
+    val overrideClean = override.copy(linkedResourceIds = emptyList())
+    val candidates = baseGlossarySpells.filter { baseSpell ->
+        baseSpell.matchesId(override.id) || override.matchesId(baseSpell.id) || baseSpell.identityKey == override.identityKey || findOverrideFor(baseSpell)?.id == override.id
+    }
+    if (candidates.isEmpty()) return false
+    val base = candidates.find { candidate ->
+        candidate.copy(linkedResourceIds = emptyList()) != overrideClean
+    } ?: candidates.first()
+    val baseClean = base.copy(linkedResourceIds = emptyList())
+    return overrideClean != baseClean
 }
 
 fun SpellSettings.getAvailableSpells(baseSpells: List<SpellCard>): List<SpellCard> {

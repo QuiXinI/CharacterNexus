@@ -1,5 +1,6 @@
 package ru.quasaris.characternexus.backend.glossary
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.quasaris.characternexus.*
 import ru.quasaris.characternexus.backend.ModuleManager
@@ -62,7 +63,7 @@ class GlossaryImporter(
 
             val existing = moduleManager.getInstalledModules().find { it.manifest.id == manifest.id }
             if (existing != null && moduleManager.compareVersions(manifest.version, existing.manifest.version) < 0) {
-                if (!onDowngradeConfirm(manifest.name, existing.manifest.version, manifest.version)) {
+                if (!withContext(Dispatchers.Main) { onDowngradeConfirm(manifest.name, existing.manifest.version, manifest.version) }) {
                     return@withContext GlossaryImportResult.Cancelled
                 }
             }
@@ -78,7 +79,7 @@ class GlossaryImporter(
                 val itemTitle = content.file.substringAfterLast('/')
                 val logMsg = if (ok) "Импортирован элемент: $itemTitle (${content.type})" else "Пропущен элемент: $itemTitle (${content.type})"
                 if (ok && type != null) imported[type] = (imported[type] ?: 0) + 1 else skipped++
-                onProgress(index + 1, total, itemTitle, logMsg)
+                onUiThread { onProgress(index + 1, total, itemTitle, logMsg) }
             }
 
             if (imported.isEmpty()) {

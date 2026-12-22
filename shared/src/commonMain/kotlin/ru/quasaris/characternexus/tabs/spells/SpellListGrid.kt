@@ -37,7 +37,8 @@ fun SpellListGrid(
     isEditable: Boolean = false,
     onEdit: (SpellCard) -> Unit = {},
     spellOverrides: Map<String, SpellCard> = emptyMap(),
-    settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null
+    settingsViewModel: ru.quasaris.characternexus.backend.SettingsViewModel? = null,
+    isDesktop: Boolean = false
 ) {
     val grouped = remember(spells) { spells.groupBy { it.level } }
     val sortedLevels = remember(grouped) { grouped.keys.sortedBy { it.toIntOrNull() ?: Int.MAX_VALUE } }
@@ -98,7 +99,8 @@ fun SpellListGrid(
                         forceBlurEnabled = forceBlurEnabled,
                         blurCards = blurCards,
                         isCompact = isCompact,
-                        isOverridden = spell.id in spellOverrides
+                        isOverridden = SpellSettings(spellOverrides = spellOverrides).isSpellOverridden(spell.id, spells),
+                        isDesktop = isDesktop
                     )
                 }
             }

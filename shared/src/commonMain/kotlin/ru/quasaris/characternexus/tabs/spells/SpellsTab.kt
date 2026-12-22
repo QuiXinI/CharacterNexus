@@ -116,6 +116,7 @@ fun SpellsTab(
         settings = spellSettings,
         onSettingsChange = onSpellSettingsChange,
         characterSpells = characterSpells,
+        baseSpells = spellbookManager?.loadSpells() ?: emptyList(),
         statsMap = statsMap,
         magic = magic,
         slots = slots,
@@ -131,7 +132,8 @@ fun SpellsTab(
         settingsViewModel = settingsViewModel,
         onRoll = onRoll,
         onTrackSpell = { ui.requestTrackSpell(it, spellSettings, onSpellSettingsChange) },
-        state = state
+        state = state,
+        isDesktop = isDesktop
     )
 
     Column(modifier = Modifier.fillMaxSize()) {

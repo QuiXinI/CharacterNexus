@@ -236,7 +236,7 @@ fun SingleSpellBlockCard(
             collapseOnEdit = collapseSpellsOnEdit,
             isDragging = false,
             isAnyItemDragging = false,
-            isOverridden = resolvedSpell.id in spellSettings.spellOverrides,
+            isOverridden = spellSettings.isSpellOverridden(resolvedSpell.id, baseSpells),
             settingsViewModel = settingsViewModel,
             resources = state?.resourceManager?.items ?: emptyList(),
             onUpdateResource = { res -> state?.resourceManager?.upsert(res) }

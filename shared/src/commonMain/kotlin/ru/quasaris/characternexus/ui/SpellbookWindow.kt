@@ -297,7 +297,8 @@ fun SpellbookWindow(
                                     }
                                 },
                                 hazeState = hazeState,
-                                forceBlurEnabled = forceBlurEnabled
+                                forceBlurEnabled = forceBlurEnabled,
+                                isDesktop = true
                             )
                         }
                     }

@@ -120,11 +120,12 @@ internal fun SpellLevelCardRow(
         collapseOnEdit = env.collapseOnEdit,
         isDragging = isDragging,
         isAnyItemDragging = isAnyItemDragging,
-        isOverridden = card.id in settings.spellOverrides,
+        isOverridden = settings.isSpellOverridden(card.id, env.baseSpells),
         settingsViewModel = env.settingsViewModel,
         onTrackDuration = { s -> env.onTrackSpell(s) },
         isTracked = settings.trackedDurations.any { it.spellId == card.id },
         resources = env.state?.resourceManager?.items ?: emptyList(),
-        onUpdateResource = { res -> env.state?.resourceManager?.upsert(res) }
+        onUpdateResource = { res -> env.state?.resourceManager?.upsert(res) },
+        isDesktop = env.isDesktop
     )
 }

@@ -245,7 +245,7 @@ class CharacterRepository(
             fullCharactersCache.remove(uuid)
             ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(uuid)
             storage.deleteCharacter(uuid)
-            onProgress(index + 1, total, name, "Удален персонаж: $name ($uuid)")
+            ru.quasaris.characternexus.util.onUiThread { onProgress(index + 1, total, name, "Удален персонаж: $name ($uuid)") }
         }
         saveListState()
     }

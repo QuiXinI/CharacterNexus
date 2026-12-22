@@ -47,7 +47,9 @@ fun SpellConfigDialog(
     popupHazeState: HazeState? = null,
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
-    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
+    isOverridden: Boolean = false,
+    onResetOverride: (() -> Unit)? = null
 ) {
     var state by remember { mutableStateOf(spell) }
 
@@ -88,7 +90,9 @@ fun SpellConfigDialog(
             settingsViewModel = settingsViewModel,
             resources = resources,
             onUpdateResource = onUpdateResource,
-            onCreateResource = onCreateResource
+            onCreateResource = onCreateResource,
+            isOverridden = isOverridden,
+            onResetOverride = onResetOverride
         )
     } else {
         Dialog(
@@ -110,7 +114,9 @@ fun SpellConfigDialog(
                 settingsViewModel = settingsViewModel,
                 resources = resources,
                 onUpdateResource = onUpdateResource,
-                onCreateResource = onCreateResource
+                onCreateResource = onCreateResource,
+                isOverridden = isOverridden,
+                onResetOverride = onResetOverride
             )
         }
     }
@@ -140,7 +146,9 @@ fun SpellEditorWindow(
     popupHazeState: HazeState? = null,
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
-    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
+    isOverridden: Boolean = false,
+    onResetOverride: (() -> Unit)? = null
 ) {
     SpellConfigDialog(
         spell = spell,
@@ -155,7 +163,9 @@ fun SpellEditorWindow(
         popupHazeState = popupHazeState,
         resources = resources,
         onUpdateResource = onUpdateResource,
-        onCreateResource = onCreateResource
+        onCreateResource = onCreateResource,
+        isOverridden = isOverridden,
+        onResetOverride = onResetOverride
     )
 }
 
@@ -177,7 +187,9 @@ fun SpellConfigContent(
     showTopBar: Boolean = true,
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
-    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
+    isOverridden: Boolean = false,
+    onResetOverride: (() -> Unit)? = null
 ) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     var isInputFocused by remember { mutableStateOf(false) }
@@ -229,7 +241,7 @@ fun SpellConfigContent(
             modifier = Modifier.fillMaxSize()
         ) {
             val formContent: @Composable (PaddingValues) -> Unit = { paddingValues ->
-                if (selectedTab == 0) {
+                if (selectedTab == 1) {
                     ru.quasaris.characternexus.tabs.resources.CardResourceLinkTab(
                         linkedResourceIds = state.linkedResourceIds,
                         allResources = resources,
@@ -1144,6 +1156,19 @@ fun SpellConfigContent(
 
                     Spacer(modifier = Modifier.height(32.dp))
 
+                    if (isOverridden) {
+                        OutlinedButton(
+                            onClick = { onResetOverride?.invoke() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Red),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.Red),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("Удалить локальные изменения")
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
                     if (spell.name.isNotBlank()) {
                         OutlinedButton(
                             onClick = onDelete,
@@ -1225,12 +1250,12 @@ fun SpellConfigContent(
                                 Tab(
                                     selected = selectedTab == 0,
                                     onClick = { selectedTab = 0 },
-                                    text = { Text("Ресурсы", fontWeight = FontWeight.Bold) }
+                                    text = { Text("Настройки", fontWeight = FontWeight.Bold) }
                                 )
                                 Tab(
                                     selected = selectedTab == 1,
                                     onClick = { selectedTab = 1 },
-                                    text = { Text("Настройки", fontWeight = FontWeight.Bold) }
+                                    text = { Text("Ресурсы", fontWeight = FontWeight.Bold) }
                                 )
                             }
                         }

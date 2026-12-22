@@ -209,7 +209,30 @@ fun CharacterDetailDialogs(
                 settingsViewModel = state.settingsViewModel,
                 isDesktop = isDesktop,
                 hazeState = hazeState,
-                popupHazeState = popupHazeState
+                popupHazeState = popupHazeState,
+                isOverridden = state.spellSettings.isSpellOverridden(state.editingSpell!!.id, state.spellbookManager?.loadSpells() ?: emptyList()),
+                onResetOverride = {
+                    val deleted = state.editingSpell!!
+                    val baseSpells = state.spellbookManager?.loadSpells() ?: emptyList()
+                    val base = baseSpells.find { it.matchesId(deleted.id) || deleted.matchesId(it.id) }
+                    
+                    val newOverrides = state.spellSettings.spellOverrides.toMutableMap()
+                    val matchingKeys = newOverrides.keys.filter { key -> key == deleted.id || deleted.matchesId(key) }
+                    matchingKeys.forEach { newOverrides.remove(it) }
+
+                    val baseId = base?.id ?: deleted.id
+                    val newSelected = state.spellSettings.selectedSpellIds.map { if (matchingKeys.contains(it) || it == deleted.id) baseId else it }.toList()
+                    val newPrepared = state.spellSettings.preparedSpellIds.map { if (matchingKeys.contains(it) || it == deleted.id) baseId else it }.toList()
+
+                    onSpellSettingsChange(state.spellSettings.copy(
+                        spellOverrides = newOverrides,
+                        selectedSpellIds = newSelected,
+                        preparedSpellIds = newPrepared
+                    ))
+                    state.refreshTrigger++
+                    state.isSpellEditorOpen = false
+                    state.editingSpell = null
+                }
             )
         }
 
