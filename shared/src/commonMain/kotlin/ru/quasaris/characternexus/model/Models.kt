@@ -621,9 +621,6 @@ data class SpellCard(
     @SerialName("additionalDamageTypesList") val additionalDamageTypesList: List<List<DamageType>> = emptyList(),
     @SerialName("upcastOnlyOne") val upcastOnlyOne: Boolean = false,
     @SerialName("upcastUserChoice") val upcastUserChoice: Boolean = false,
-    // TODO: текстовое описание правил апкаста/улучшения заговора (из секции
-    //  "Использование Более Высокой Ячейкой Заклинания" / "Улучшение Заговора").
-    //  Пока нигде не отображается — добавить вывод в карточку заклинания.
     @SerialName("upcastDescription") val upcastDescription: String = "",
     @SerialName("attackType") val attackType: MagicAttackType? = null,
     @SerialName("attackTypes") val attackTypes: List<MagicAttackType> = emptyList(),
@@ -668,6 +665,8 @@ data class SpellCard(
     }
 
     val hasDamageUpcast: Boolean get() = upcastDamageFormula.isNotBlank() || additionalUpcastDamageFormulas.any { it.isNotBlank() }
+    val hasUpcastDescription: Boolean get() = upcastDescription.isNotBlank()
+    val hasAnyUpcast: Boolean get() = hasDamageUpcast || hasUpcastDescription
 
     fun matches(filter: SpellFilterState, searchQuery: String): Boolean {
         val matchesSearch = searchQuery.isBlank() ||

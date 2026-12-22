@@ -759,7 +759,7 @@ fun AboutSection() {
         )
 
         Text(
-            text = "Мастер Персонажей\nВерсия ${BuildConstants.VERSION}",
+            text = "Character Nexus\nВерсия ${BuildConstants.VERSION}",
             fontSize = 14.sp,
             color = colorScheme.onSurfaceVariant
         )

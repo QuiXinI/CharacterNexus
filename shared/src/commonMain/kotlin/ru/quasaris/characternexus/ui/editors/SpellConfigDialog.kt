@@ -719,6 +719,36 @@ fun SpellConfigContent(
                         }
                     }
 
+                    // Upcast Description
+                    val spellUpcastDescState = remember(state.name) {
+                        DynamicNoteState(id = "spell_upcast_desc_${state.name}", content = state.upcastDescription)
+                    }.copy(content = state.upcastDescription)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            if (state.level == "0") "Улучшение заговора (описание)" else "На более высоких уровнях (описание)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                            border = BorderStroke(1.dp, colorScheme.outline.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(modifier = Modifier.padding(12.dp)) {
+                                ru.quasaris.characternexus.tabs.notion.NotionBlockEditor(
+                                    field = spellUpcastDescState,
+                                    onFieldChange = { updated -> onStateChange(state.copy(upcastDescription = updated.content)) },
+                                    canEdit = true,
+                                    isReorderMode = false,
+                                    contentPlaceholder = if (state.level == "0") "Описание улучшения заговора на 5, 11 и 17 уровнях..." else "Описание эффектов при использовании ячеек более высокого уровня...",
+                                    isBasicMode = true
+                                )
+                            }
+                        }
+                    }
+
                     if (state.level == "0") {
                         Column(
                             modifier = Modifier

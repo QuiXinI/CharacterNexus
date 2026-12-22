@@ -894,6 +894,28 @@ fun SpellCardItem(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    if (spell.upcastDescription.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val upcastTitle = if (spell.level == "0" || spell.level == "0 level" || spell.level.lowercase().contains("cantrip") || spell.level.lowercase().contains("заговор")) {
+                            "Улучшение заговора:"
+                        } else {
+                            "На более высоких уровнях:"
+                        }
+                        Text(
+                            text = upcastTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                        ru.quasaris.characternexus.tabs.RenderMarkdownContent(
+                            text = spell.upcastDescription,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     if (spell.notes.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Card(
