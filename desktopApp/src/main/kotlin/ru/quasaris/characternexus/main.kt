@@ -3,6 +3,7 @@ package ru.quasaris.characternexus
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -33,7 +34,7 @@ import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 
-fun main() {
+fun main(args: Array<String>) {
     val settingsManager = SettingsManager()
     DesktopCrashHandler.initialize(settingsManager)
 
@@ -42,9 +43,9 @@ fun main() {
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date())
         
         // Basic startup log
-        File("startup-log.txt").appendText("[$timestamp] App starting. Working dir: $workingDir\n")
+        File("startup-log.txt").appendText("[$timestamp] App starting. Working dir: $workingDir, args: ${args.toList()}\n")
         
-        runApp(settingsManager)
+        runApp(settingsManager, args.toList())
     } catch (e: Throwable) {
         val sw = StringWriter()
         val pw = PrintWriter(sw)
@@ -60,11 +61,32 @@ fun main() {
     }
 }
 
-fun runApp(settingsManager: SettingsManager) = application {
+fun runApp(settingsManager: SettingsManager, launchFileArgs: List<String> = emptyList()) = application {
     // Step 1: Initialize Platform Context
     platformContext = PlatformContext()
 
     val settingsViewModel = remember { SettingsViewModel(settingsManager) }
+
+    // Apply the file-association setting (registered associations may have been
+    // removed externally, or the setting changed since last launch).
+    LaunchedEffect(Unit) {
+        val enabled = settingsManager.settings.fileAssociationsEnabled
+        if (ru.quasaris.characternexus.util.areFileAssociationsEnabled() != enabled) {
+            ru.quasaris.characternexus.util.setFileAssociationsEnabled(enabled)
+        }
+        // Files passed on the command line (e.g. via "Open with" / double click).
+        launchFileArgs
+            .map { arg -> File(arg) }
+            .filter { it.isFile }
+            .forEach { file ->
+                try {
+                    ru.quasaris.characternexus.backend.ExternalFileImportHub.submit(file.name, file.readBytes())
+                } catch (e: Exception) {
+                    file.appendText("") // keep going; a bad file must not break startup
+                    System.err.println("Failed to read launch file ${file.path}: ${e.message}")
+                }
+            }
+    }
     
     val moduleManager = remember { ModuleManager() }
     val spellbookManager = remember { SpellbookManager() }

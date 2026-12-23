@@ -22,6 +22,8 @@ import ru.quasaris.characternexus.backend.storage.FileSystemCharacterStorage
 fun main() {
     platformContext = PlatformContext()
 
+    registerBrowserFileDrop()
+
     val settingsManager = SettingsManager()
     val settingsViewModel = SettingsViewModel(settingsManager)
 

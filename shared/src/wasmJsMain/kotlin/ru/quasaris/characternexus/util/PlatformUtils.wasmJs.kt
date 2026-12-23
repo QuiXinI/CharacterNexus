@@ -14,6 +14,7 @@ import ru.quasaris.characternexus.platformFileSystem
 
 actual object PlatformUtils {
     actual val isAndroid: Boolean = false
+    actual val isWeb: Boolean = true
     actual val isLowEndDevice: Boolean = false
 
     actual fun logError(tag: String, message: String, throwable: Throwable?) {

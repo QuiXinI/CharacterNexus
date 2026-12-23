@@ -21,6 +21,7 @@
         <activity
             android:name="ru.quasaris.characternexus.MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:label="@string/app_name"
             android:theme="@style/Theme.quasaris"
             android:windowSoftInputMode="adjustResize">
@@ -28,6 +29,42 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Open character books / spellbooks / modules from file managers -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".cb" />
+                <data android:pathSuffix=".characterbook" />
+                <data android:pathSuffix=".charbook" />
+                <data android:pathSuffix=".spellbook" />
+                <data android:pathSuffix=".sb" />
+                <data android:pathSuffix=".databook" />
+                <data android:pathSuffix=".json" />
+                <data android:pathSuffix=".zip" />
+            </intent-filter>
+            <!-- Share-sheet import -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
     </application>
