@@ -119,6 +119,7 @@ data class AppSettings(
     var collapseDynamicFieldsOnEdit: Boolean = true,
     var veryResponsiveHaptics: Boolean = true,
     var desktopLeftColumnWidth: Float = 450f,
+    var fileAssociationsEnabled: Boolean = false,
     var lastCrashLog: String? = null,
     var crashLogs: List<CrashLogEntry> = emptyList()
 )

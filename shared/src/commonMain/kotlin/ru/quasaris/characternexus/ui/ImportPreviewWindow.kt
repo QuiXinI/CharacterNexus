@@ -202,7 +202,7 @@ fun ImportPreviewWindow(
         items = items,
         fileBaseName = fileBaseName,
         onNavigateBack = onNavigateBack,
-        onConfirmAction = { selectedItems, onProgress ->
+        onConfirmAction = { selectedItems, onProgress, _ ->
             val selectedImportResults = selectedItems.filterIsInstance<OperationItem.CharacterImport>().map { it.result }
             onConfirmImport(selectedImportResults, bundleFolders, onProgress)
         },
@@ -220,7 +220,7 @@ fun ModuleImportPreviewWindow(
     modulesToImport: List<ModuleImportData>,
     fileBaseName: String,
     onNavigateBack: () -> Unit,
-    onConfirmImport: (List<ModuleImportData>, (Int, Int, String, String) -> Unit) -> Unit,
+    onConfirmImport: (List<ModuleImportData>, (Int, Int, String, String) -> Unit, (Int, Int, String, String) -> Unit) -> Unit,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
@@ -237,9 +237,9 @@ fun ModuleImportPreviewWindow(
         items = items,
         fileBaseName = fileBaseName,
         onNavigateBack = onNavigateBack,
-        onConfirmAction = { selectedItems, onProgress ->
+        onConfirmAction = { selectedItems, onProgress, onSubProgress ->
             val selectedModuleData = selectedItems.filterIsInstance<OperationItem.ModuleImport>().map { it.data }
-            onConfirmImport(selectedModuleData, onProgress)
+            onConfirmImport(selectedModuleData, onProgress, onSubProgress)
         },
         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
         hazeState = hazeState,
@@ -271,7 +271,7 @@ fun CharacterDeletePreviewWindow(
         items = items,
         fileBaseName = "",
         onNavigateBack = onNavigateBack,
-        onConfirmAction = { selectedItems, onProgress ->
+        onConfirmAction = { selectedItems, onProgress, _ ->
             val selectedChars = selectedItems.filterIsInstance<OperationItem.CharacterDelete>().map { it.character }
             onConfirmDelete(selectedChars, onProgress)
         },
@@ -305,7 +305,7 @@ fun ModuleDeletePreviewWindow(
         items = items,
         fileBaseName = "",
         onNavigateBack = onNavigateBack,
-        onConfirmAction = { selectedItems, onProgress ->
+        onConfirmAction = { selectedItems, onProgress, _ ->
             val selectedModules = selectedItems.filterIsInstance<OperationItem.ModuleDelete>().map { it.module }
             onConfirmDelete(selectedModules, onProgress)
         },
@@ -325,7 +325,7 @@ fun OperationPreviewWindow(
     items: List<OperationItem>,
     fileBaseName: String,
     onNavigateBack: () -> Unit,
-    onConfirmAction: (List<OperationItem>, (Int, Int, String, String) -> Unit) -> Unit,
+    onConfirmAction: (List<OperationItem>, (Int, Int, String, String) -> Unit, (Int, Int, String, String) -> Unit) -> Unit,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
@@ -351,6 +351,8 @@ fun OperationPreviewWindow(
     var operationFinished by remember { mutableStateOf(false) }
     var progressCurrent by remember { mutableStateOf(0) }
     var progressTotal by remember { mutableStateOf(0) }
+    var subProgressCurrent by remember { mutableStateOf(0) }
+    var subProgressTotal by remember { mutableStateOf(0) }
     var currentItemName by remember { mutableStateOf("") }
 
     val operationLogs = remember { mutableStateListOf<Pair<String, String>>() }
@@ -484,11 +486,13 @@ fun OperationPreviewWindow(
                                             val selectedToProcess = items.filterIndexed { index, _ -> selectedMap[index] == true }
                                             progressTotal = selectedToProcess.size
                                             progressCurrent = 0
+                                            subProgressCurrent = 0
+                                            subProgressTotal = 0
                                             operationLogs.clear()
                                             val startMsg = if (isDeletion) "Начало процесса удаления ($selectedCount элементов)..." else "Начало процесса импорта ($selectedCount элементов)..."
                                             operationLogs.add("INFO" to startMsg)
 
-                                            onConfirmAction(selectedToProcess) { current, total, itemName, logMsg ->
+                                            onConfirmAction(selectedToProcess, { current, total, itemName, logMsg ->
                                                 progressCurrent = current
                                                 progressTotal = total
                                                 currentItemName = itemName
@@ -509,7 +513,14 @@ fun OperationPreviewWindow(
                                                     val finishMsg = if (isDeletion) "Удаление успешно завершено за $elapsedSec." else "Импорт успешно завершен за $elapsedSec."
                                                     operationLogs.add("INFO" to finishMsg)
                                                 }
-                                            }
+                                            }, { subCurrent, subTotal, _, logMsg ->
+                                                subProgressCurrent = subCurrent
+                                                subProgressTotal = subTotal
+                                                if (logMsg.isNotBlank()) {
+                                                    val lvl = if (logMsg.contains("ошибка", ignoreCase = true)) "ERROR" else "INFO"
+                                                    operationLogs.add(lvl to logMsg)
+                                                }
+                                            })
                                         }
                                     },
                                     enabled = selectedCount > 0,
@@ -546,7 +557,12 @@ fun OperationPreviewWindow(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    val progress = if (progressTotal > 0) progressCurrent.toFloat() / progressTotal.toFloat() else 0f
+                    val progress = if (operationType == OperationType.MODULE_IMPORT) {
+                        if (subProgressTotal > 0) subProgressCurrent.toFloat() / subProgressTotal.toFloat()
+                        else if (operationFinished) 1f else 0f
+                    } else {
+                        if (progressTotal > 0) progressCurrent.toFloat() / progressTotal.toFloat() else 0f
+                    }
 
                     val headerTitle = if (operationFinished) {
                         "Все готово!"
@@ -570,17 +586,28 @@ fun OperationPreviewWindow(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isDeletion) colorScheme.error.copy(alpha = 0.15f) else colorScheme.primary.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = "$progressCurrent / $progressTotal",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isDeletion) colorScheme.error else colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isDeletion) colorScheme.error.copy(alpha = 0.15f) else colorScheme.primary.copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = "$progressCurrent / $progressTotal",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDeletion) colorScheme.error else colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            if (operationType == OperationType.MODULE_IMPORT && subProgressTotal > 0) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "в модуле: $subProgressCurrent / $subProgressTotal",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Normal,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
                         }
                     }
 

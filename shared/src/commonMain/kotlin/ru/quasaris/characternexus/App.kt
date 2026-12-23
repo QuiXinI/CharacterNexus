@@ -74,6 +74,7 @@ import ru.quasaris.characternexus.util.*
 import ru.quasaris.characternexus.backend.*
 import ru.quasaris.characternexus.backend.ImportBundleResult
 import ru.quasaris.characternexus.backend.glossary.GlossaryImporter
+import ru.quasaris.characternexus.ui.externalFileDropTarget
 import ru.quasaris.characternexus.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -230,7 +231,9 @@ fun App(
                 var pinnedTriggerTopLeft by remember { mutableStateOf(Offset.Zero) }
 
                 Box(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .externalFileDropTarget(enabled = !PlatformUtils.isWeb)
                 ) {
                     Surface(
                         modifier = Modifier
@@ -274,9 +277,152 @@ fun App(
 
                         var pendingImportBundle by remember { mutableStateOf<ImportBundleResult?>(null) }
                         var pendingImportFileBaseName by remember { mutableStateOf("CharactersBundle") }
-                        var pendingModuleImportData by remember { mutableStateOf<ModuleImportData?>(null) }
+                        var pendingModuleImportList by remember { mutableStateOf<List<ModuleImportData>>(emptyList()) }
+                        var pendingModuleImportTitle by remember { mutableStateOf("Модули") }
                         var pendingCharacterDeleteList by remember { mutableStateOf<List<CharacterSummary>?>(null) }
                         var pendingModuleDeleteList by remember { mutableStateOf<List<InstalledModule>?>(null) }
+
+                        var externalImportMessage by remember { mutableStateOf<String?>(null) }
+
+                        if (externalImportMessage != null) {
+                            AlertDialog(
+                                onDismissRequest = { externalImportMessage = null },
+                                title = { Text("Импорт файла") },
+                                text = { Text(externalImportMessage!!) },
+                                confirmButton = {
+                                    TextButton(onClick = { externalImportMessage = null }) {
+                                        Text("ОК")
+                                    }
+                                }
+                            )
+                        }
+
+                        LaunchedEffect(Unit) {
+                            ExternalFileImportHub.errors.collect { message ->
+                                externalImportMessage = message
+                            }
+                        }
+
+                        LaunchedEffect(Unit) {
+                            val channel = ExternalFileImportHub.channel
+                            while (true) {
+                                val first = try {
+                                    channel.receive()
+                                } catch (e: Exception) {
+                                    break
+                                }
+                                val batch = mutableListOf(first)
+                                // A multi-file drop pushes all files at once; gather them into
+                                // one batch so a single import screen opens for the whole drop.
+                                kotlinx.coroutines.withTimeoutOrNull(300) {
+                                    while (batch.size < 100) {
+                                        val next = kotlinx.coroutines.withTimeoutOrNull(60) {
+                                            channel.receive()
+                                        } ?: return@withTimeoutOrNull
+                                        batch.add(next)
+                                    }
+                                }
+
+                                // Let NavHost finish its initial composition before navigating.
+                                kotlinx.coroutines.yield()
+                                try {
+                                    val classifiedFiles = batch.mapNotNull { file ->
+                                        try {
+                                            ExternalFileClassifier.classify(file, glossaryImporter)
+                                        } catch (e: Exception) {
+                                            e.log()
+                                            null
+                                        }
+                                    }
+
+                                    val charBundles = classifiedFiles.filter { it.kind == ExternalFileKind.CHARACTERS }
+                                    val modulesData = mutableListOf<ModuleImportData>()
+                                    classifiedFiles.filter { it.kind == ExternalFileKind.MODULE }.forEach { item ->
+                                        val mm = moduleManager ?: return@forEach
+                                        val manifest = item.manifest ?: return@forEach
+                                        val existing = mm.getInstalledModules().find { it.manifest.id == manifest.id }
+                                        val isDowngrade = existing != null &&
+                                                mm.compareVersions(manifest.version, existing.manifest.version) < 0
+                                        modulesData.add(
+                                            ModuleImportData(
+                                                fileBaseName = item.file.fileName,
+                                                bytes = item.file.bytes,
+                                                manifest = manifest,
+                                                existingModule = existing,
+                                                isDowngrade = isDowngrade
+                                            )
+                                        )
+                                    }
+
+                                    var importedSpellsCount = 0
+                                    classifiedFiles.filter { it.kind == ExternalFileKind.SPELLS }.forEach { item ->
+                                        val sm = spellbookManager ?: return@forEach
+                                        var failed = false
+                                        sm.importSpells(
+                                            bytes = item.file.bytes,
+                                            onProgress = { _, _ -> },
+                                            onError = { _, _, _ -> failed = true }
+                                        )
+                                        if (!failed) importedSpellsCount += item.spells?.size ?: 0
+                                    }
+
+                                    val unknownNames = classifiedFiles.filter { it.kind == ExternalFileKind.UNKNOWN }
+                                        .map { it.file.fileName }
+
+                                    var openCharacterPreview = false
+                                    if (charBundles.isNotEmpty()) {
+                                        val allChars = charBundles.flatMap { it.bundle!!.characters }
+                                        val allFolders = charBundles.flatMap { it.bundle!!.folders }.distinctBy { it.uuid }
+                                        val allOrder = charBundles.flatMap { it.bundle!!.globalOrder }
+                                        val combinedBundle = ImportBundleResult(allChars, allFolders, allOrder)
+                                        val label = if (charBundles.size == 1) charBundles.first().file.baseName
+                                            else "${charBundles.first().file.baseName} (+${charBundles.size - 1})"
+
+                                        pendingImportBundle = combinedBundle
+                                        pendingImportFileBaseName = label
+                                        openCharacterPreview = true
+                                    }
+
+                                    // Mixed drops: if character preview is opening, install modules right away
+                                    // so we do not stack two preview screens over each other.
+                                    if (modulesData.isNotEmpty()) {
+                                        if (openCharacterPreview) {
+                                            modulesData.forEach { mod ->
+                                                glossaryImporter?.importModuleWithLog(
+                                                    bytes = mod.bytes,
+                                                    onProgress = { _, _, _, _ -> },
+                                                    onDowngradeConfirm = { _, _, _ -> true }
+                                                )
+                                            }
+                                        } else {
+                                            pendingModuleImportList = modulesData
+                                            pendingModuleImportTitle = if (modulesData.size == 1) modulesData.first().fileBaseName
+                                                else "Модули (${modulesData.size})"
+                                            navController.navigate("module_import_preview")
+                                        }
+                                    }
+
+                                    if (openCharacterPreview) {
+                                        navController.navigate("import_preview")
+                                    } else {
+                                        val messages = mutableListOf<String>()
+                                        if (importedSpellsCount > 0) {
+                                            messages.add("Импортировано заклинаний: $importedSpellsCount")
+                                        }
+                                        if (unknownNames.isNotEmpty()) {
+                                            val namesText = unknownNames.joinToString(", ") { "«$it»" }
+                                            messages.add("Не удалось распознать: $namesText. Ожидался лист персонажа (.cb, .characterbook), модуль (.spellbook, .sb) или список заклинаний (.json).")
+                                        }
+                                        if (messages.isNotEmpty()) {
+                                            externalImportMessage = messages.joinToString("\n\n")
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    e.log()
+                                    externalImportMessage = "Ошибка при импорте файлов: ${e.message}"
+                                }
+                            }
+                        }
 
                         val density = LocalDensity.current
                         var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -516,23 +662,26 @@ fun App(
                                                 LaunchedEffect(Unit) {
                                                     setBrowserTitle("Импорт модулей - Character Nexus Online")
                                                 }
-                                                val moduleData = pendingModuleImportData
-                                                if (moduleData != null) {
+                                                if (pendingModuleImportList.isNotEmpty()) {
                                                     ModuleImportPreviewWindow(
-                                                        modulesToImport = listOf(moduleData),
-                                                        fileBaseName = moduleData.fileBaseName,
+                                                        modulesToImport = pendingModuleImportList,
+                                                        fileBaseName = pendingModuleImportTitle,
                                                         onNavigateBack = { navController.popBackStack() },
-                                                        onConfirmImport = { selectedModules, onProgress ->
+                                                        onConfirmImport = { selectedModules, onProgress, onSubProgress ->
                                                             scope.launch {
                                                                 try {
-                                                                    selectedModules.forEach { modData ->
+                                                                    onProgress(0, selectedModules.size, "", "")
+                                                                    selectedModules.forEachIndexed { index, modData ->
+                                                                        val moduleName = modData.manifest.name.ifBlank { modData.fileBaseName }
+                                                                        onProgress(index, selectedModules.size, moduleName, "Начало импорта модуля: $moduleName")
                                                                         if (glossaryImporter != null) {
                                                                             glossaryImporter.importModuleWithLog(
                                                                                 bytes = modData.bytes,
-                                                                                onProgress = onProgress,
+                                                                                onProgress = { cur, tot, item, log -> onSubProgress(cur, tot, item, log) },
                                                                                 onDowngradeConfirm = { _, _, _ -> true }
                                                                             )
                                                                         }
+                                                                        onProgress(index + 1, selectedModules.size, moduleName, "Импортирован модуль: $moduleName")
                                                                     }
                                                                     kotlinx.coroutines.delay(800L)
                                                                 } catch (e: Exception) {
@@ -718,7 +867,8 @@ fun App(
                                                         forceBlurEnabled = effectiveBlurFullscreen,
                                                         settingsViewModel = settingsViewModel,
                                                         onNavigateToModuleImportPreview = { moduleData ->
-                                                            pendingModuleImportData = moduleData
+                                                            pendingModuleImportList = listOf(moduleData)
+                                                            pendingModuleImportTitle = moduleData.fileBaseName
                                                             navController.navigate("module_import_preview")
                                                         },
                                                         onNavigateToModuleDeletePreview = { modulesToDelete ->

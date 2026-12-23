@@ -475,6 +475,15 @@ class SettingsViewModel(
         settingsManager.save()
     }
 
+    private val _fileAssociationsEnabled = MutableStateFlow(settingsManager.settings.fileAssociationsEnabled)
+    val fileAssociationsEnabled = _fileAssociationsEnabled.asStateFlow()
+
+    fun updateFileAssociationsEnabled(enabled: Boolean) {
+        _fileAssociationsEnabled.value = enabled
+        settingsManager.settings.fileAssociationsEnabled = enabled
+        settingsManager.save()
+    }
+
     fun updatePowerSavingDebugOverlayEnabled(enabled: Boolean) {
         _powerSavingDebugOverlayEnabled.value = enabled
         settingsManager.settings.powerSavingDebugOverlayEnabled = enabled
@@ -862,6 +871,7 @@ class SettingsViewModel(
         _topMarginStep.value = s.topMarginStep
         _customTopMargin.value = s.customTopMargin
         _autoDownloadLssAvatar.value = s.autoDownloadLssAvatar
+        _fileAssociationsEnabled.value = s.fileAssociationsEnabled
         _useOldAvatarStyle.value = s.useOldAvatarStyle
         _renderDiceInOrder.value = s.renderDiceInOrder
         _collapseActionsOnEdit.value = s.collapseActionsOnEdit

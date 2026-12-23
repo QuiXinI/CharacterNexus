@@ -33,6 +33,7 @@ import ru.quasaris.characternexus.model.DiceRollPosition
 import ru.quasaris.characternexus.model.SlotAlignment
 import ru.quasaris.characternexus.model.SlotFillDirection
 import ru.quasaris.characternexus.ui.BackHandler
+import ru.quasaris.characternexus.util.supportsFileAssociations
 
 private const val SHOW_DEBUG_SETTINGS = true
 
@@ -121,6 +122,44 @@ fun AdvancedSettingsContent(
                 HapticSettingsSection(
                     settingsViewModel = settingsViewModel
                 )
+
+                if (supportsFileAssociations()) {
+                    HorizontalDivider(color = colorScheme.outlineVariant)
+
+                    Text(
+                        text = "Ассоциации файлов",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    val fileAssociationsEnabled by settingsViewModel.fileAssociationsEnabled.collectAsState()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Открывать файлы приложением",
+                                fontSize = 16.sp,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Показывать Character Nexus в «Открыть с помощью» для .cb, .characterbook, .spellbook и .sb",
+                                fontSize = 12.sp,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = fileAssociationsEnabled,
+                            onCheckedChange = { enabled ->
+                                settingsViewModel.updateFileAssociationsEnabled(enabled)
+                                ru.quasaris.characternexus.util.setFileAssociationsEnabled(enabled)
+                            }
+                        )
+                    }
+                }
 
                 HorizontalDivider(color = colorScheme.outlineVariant)
 

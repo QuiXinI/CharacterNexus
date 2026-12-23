@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 
 actual object PlatformUtils {
     actual val isAndroid: Boolean = true
+    actual val isWeb: Boolean = false
     lateinit var androidContext: Context
 
     actual val isLowEndDevice: Boolean
