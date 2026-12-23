@@ -35,6 +35,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 
 fun main(args: Array<String>) {
+    if (ru.quasaris.characternexus.util.SingleInstanceRelay.forwardIfRunning(args)) {
+        return
+    }
+
     val settingsManager = SettingsManager()
     DesktopCrashHandler.initialize(settingsManager)
 
@@ -70,6 +74,7 @@ fun runApp(settingsManager: SettingsManager, launchFileArgs: List<String> = empt
     // Apply the file-association setting (registered associations may have been
     // removed externally, or the setting changed since last launch).
     LaunchedEffect(Unit) {
+        ru.quasaris.characternexus.util.SingleInstanceRelay.startListening()
         val enabled = settingsManager.settings.fileAssociationsEnabled
         if (ru.quasaris.characternexus.util.areFileAssociationsEnabled() != enabled) {
             ru.quasaris.characternexus.util.setFileAssociationsEnabled(enabled)
