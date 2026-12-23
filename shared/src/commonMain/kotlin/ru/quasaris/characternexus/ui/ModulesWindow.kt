@@ -1,8 +1,12 @@
 package ru.quasaris.characternexus.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,6 +23,8 @@ import ru.quasaris.characternexus.backend.glossary.GlossaryImporter
 import ru.quasaris.characternexus.backend.glossary.GlossaryRepository
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.ui.CommonFilePicker
+import ru.quasaris.characternexus.ui.CommonFileSaver
+import ru.quasaris.characternexus.ui.outerShadow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +51,11 @@ fun ModulesWindow(
             it.manifest.id.contains(searchQuery, ignoreCase = true)
         }
     }
+
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedModuleIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showExportSaver by remember { mutableStateOf(false) }
+    var modulesToExport by remember { mutableStateOf<List<InstalledModule>>(emptyList()) }
 
     var showImportPicker by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
@@ -77,6 +88,21 @@ fun ModulesWindow(
         }
     }
 
+    CommonFileSaver(
+        show = showExportSaver,
+        fileName = if (modulesToExport.size == 1) "${modulesToExport.first().manifest.name}_module" else "modules_bundle",
+        fileExtension = "databook",
+        onSaveSelected = { saver ->
+            showExportSaver = false
+            saver?.let { platformSaver ->
+                scope.launch {
+                    val bytes = moduleManager.getModulesExportBytes(modulesToExport, spellbookManager)
+                    platformSaver.save(bytes)
+                }
+            }
+        }
+    )
+
     var editingModule by remember { mutableStateOf<InstalledModule?>(null) }
 
     if (editingModule != null) {
@@ -96,7 +122,7 @@ fun ModulesWindow(
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val isOled = colorScheme.background == androidx.compose.ui.graphics.Color.Black
+    val isOled = colorScheme.background == Color.Black
 
     LaunchedEffect(Unit) {
         val path = mutableListOf<NavNode>()
@@ -107,27 +133,80 @@ fun ModulesWindow(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Модули", fontWeight = FontWeight.Black) },
+                title = {
+                    if (isSelectionMode) {
+                        Text("Выбрано: ${selectedModuleIds.size}", fontWeight = FontWeight.Bold)
+                    } else {
+                        Text("Модули", fontWeight = FontWeight.Black)
+                    }
+                },
                 navigationIcon = {
-                    if (onOpenDrawer != null) {
+                    if (isSelectionMode) {
+                        IconButton(onClick = {
+                            isSelectionMode = false
+                            selectedModuleIds = emptySet()
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                        }
+                    } else if (onOpenDrawer != null) {
                         IconButton(onClick = onOpenDrawer) {
                             Icon(Icons.Default.Menu, contentDescription = "Меню")
                         }
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        val newManifest = ModuleManifest(
-                            id = "module_${ru.quasaris.characternexus.util.generateUuid().take(8)}",
-                            name = "Новый модуль",
-                            version = "1.0.0"
-                        )
-                        editingModule = InstalledModule(newManifest)
-                    }) {
-                        Icon(Icons.Default.Add, contentDescription = "Создать")
-                    }
-                    IconButton(onClick = { showImportPicker = true }) {
-                        Icon(Icons.Default.FileDownload, contentDescription = "Импорт")
+                    if (isSelectionMode) {
+                        IconButton(onClick = {
+                            selectedModuleIds = filteredModules.map { it.manifest.id }.toSet()
+                        }) {
+                            Icon(Icons.Default.SelectAll, contentDescription = "Выбрать все")
+                        }
+                        IconButton(onClick = {
+                            val filteredIds = filteredModules.map { it.manifest.id }.toSet()
+                            val newSelected = selectedModuleIds.toMutableSet()
+                            filteredIds.forEach { id ->
+                                if (id in newSelected) newSelected.remove(id) else newSelected.add(id)
+                            }
+                            selectedModuleIds = newSelected
+                        }) {
+                            Icon(Icons.Default.Flip, contentDescription = "Инвертировать")
+                        }
+                        IconButton(
+                            onClick = {
+                                modulesToExport = installedModules.filter { it.manifest.id in selectedModuleIds }
+                                if (modulesToExport.isNotEmpty()) {
+                                    showExportSaver = true
+                                }
+                            },
+                            enabled = selectedModuleIds.isNotEmpty()
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = "Экспорт выбранных")
+                        }
+                        IconButton(
+                            onClick = {
+                                val modulesToDelete = installedModules.filter { it.manifest.id in selectedModuleIds }
+                                if (modulesToDelete.isNotEmpty()) {
+                                    onNavigateToModuleDeletePreview(modulesToDelete)
+                                }
+                            },
+                            enabled = selectedModuleIds.isNotEmpty()
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Удалить выбранные", tint = colorScheme.error)
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            val newManifest = ModuleManifest(
+                                id = "module_${ru.quasaris.characternexus.util.generateUuid().take(8)}",
+                                name = "Новый модуль",
+                                version = "1.0.0"
+                            )
+                            editingModule = InstalledModule(newManifest)
+                        }) {
+                            Icon(Icons.Default.Add, contentDescription = "Создать")
+                        }
+                        IconButton(onClick = { showImportPicker = true }) {
+                            Icon(Icons.Default.FileDownload, contentDescription = "Импорт")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -144,7 +223,7 @@ fun ModulesWindow(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 placeholder = { Text("Поиск модулей...") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(12.dp),
                 singleLine = true
             )
 
@@ -154,10 +233,30 @@ fun ModulesWindow(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filteredModules, key = { it.manifest.id }) { module ->
+                    val isSelected = module.manifest.id in selectedModuleIds
                     ModuleItem(
                         module = module,
-                        onDelete = { onNavigateToModuleDeletePreview(listOf(module)) },
-                        onEdit = { editingModule = module }
+                        isSelected = isSelected,
+                        isSelectionMode = isSelectionMode,
+                        onToggleSelect = {
+                            selectedModuleIds = if (isSelected) {
+                                selectedModuleIds - module.manifest.id
+                            } else {
+                                selectedModuleIds + module.manifest.id
+                            }
+                        },
+                        onLongClick = {
+                            if (!isSelectionMode) {
+                                isSelectionMode = true
+                                selectedModuleIds = setOf(module.manifest.id)
+                            }
+                        },
+                        onEdit = { editingModule = module },
+                        onExport = {
+                            modulesToExport = listOf(module)
+                            showExportSaver = true
+                        },
+                        onDelete = { onNavigateToModuleDeletePreview(listOf(module)) }
                     )
                 }
             }
@@ -176,29 +275,94 @@ fun ModulesWindow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModuleItem(
     module: InstalledModule,
-    onDelete: () -> Unit,
-    onEdit: () -> Unit
+    isSelected: Boolean,
+    isSelectionMode: Boolean,
+    onToggleSelect: () -> Unit,
+    onLongClick: () -> Unit,
+    onEdit: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val colorScheme = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .outerShadow(
+                shape = RoundedCornerShape(16.dp),
+                blur = if (isSelected) 8.dp else 6.dp,
+                offsetY = if (isSelected) 4.dp else 2.dp
+            )
+            .combinedClickable(
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelect()
+                    } else {
+                        onEdit()
+                    }
+                },
+                onLongClick = onLongClick
+            ),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                colorScheme.primaryContainer
+            } else {
+                colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            }
+        ),
+        border = if (isSelected) {
+            BorderStroke(2.dp, colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f))
+        },
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isSelectionMode) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onToggleSelect() }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(module.manifest.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Версия: ${module.manifest.version}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = module.manifest.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Версия: ${module.manifest.version}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant
+                    )
                 }
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, null)
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)
+                if (!isSelectionMode) {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = "Редактировать", tint = colorScheme.primary)
+                    }
+                    IconButton(onClick = onExport) {
+                        Icon(Icons.Default.FileUpload, contentDescription = "Экспорт", tint = colorScheme.secondary)
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = colorScheme.error)
+                    }
                 }
             }
             if (module.manifest.description.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(module.manifest.description, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = module.manifest.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isSelected) colorScheme.onPrimaryContainer.copy(alpha = 0.9f) else colorScheme.onSurfaceVariant
+                )
             }
         }
     }

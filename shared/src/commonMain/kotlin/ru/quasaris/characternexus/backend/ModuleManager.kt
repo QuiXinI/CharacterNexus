@@ -6,8 +6,11 @@ import ru.quasaris.characternexus.backend.glossary.GlossaryStore
 import ru.quasaris.characternexus.backend.glossary.GlossaryType
 import ru.quasaris.characternexus.getAppDataDir
 import ru.quasaris.characternexus.platformFileSystem
+import ru.quasaris.characternexus.ioDispatcher
+import ru.quasaris.characternexus.util.ZipUtils
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.util.log
+import kotlinx.coroutines.withContext
 
 /**
  * Учёт установленных модулей. Данные глоссария (классы, подклассы, виды, черты, предметы)
@@ -147,5 +150,78 @@ class ModuleManager {
             if (p1 < p2) return -1
         }
         return 0
+    }
+
+    suspend fun getModuleExportBytes(
+        module: InstalledModule,
+        spellbookManager: SpellbookManager?,
+        store: GlossaryStore = GlossaryStore()
+    ): ByteArray = withContext(ioDispatcher) {
+        val files = mutableMapOf<String, ByteArray>()
+        files["manifest.json"] = json.encodeToString(module.manifest).encodeToByteArray()
+
+        val spells = spellbookManager?.loadSpells() ?: emptyList()
+
+        module.manifest.contents.forEach { content ->
+            val type = GlossaryType.fromWireName(content.type)
+            if (type != null) {
+                val dataBytes = when (type) {
+                    GlossaryType.SPELL -> {
+                        val spell = spells.find { it.id == content.id || it.matchesId(content.id) }
+                        if (spell != null) json.encodeToString(spell).encodeToByteArray() else null
+                    }
+                    else -> {
+                        val file = store.fileOf(type, content.id)
+                        if (platformFileSystem.exists(file)) {
+                            platformFileSystem.read(file) { readUtf8() }.encodeToByteArray()
+                        } else null
+                    }
+                }
+                if (dataBytes != null) {
+                    files[content.file] = dataBytes
+                    files["${type.folder}/${content.file}"] = dataBytes
+                }
+            }
+        }
+        ZipUtils.zip(files)
+    }
+
+    suspend fun getModulesExportBytes(
+        modules: List<InstalledModule>,
+        spellbookManager: SpellbookManager?,
+        store: GlossaryStore = GlossaryStore()
+    ): ByteArray = withContext(ioDispatcher) {
+        if (modules.size == 1) {
+            return@withContext getModuleExportBytes(modules.first(), spellbookManager, store)
+        }
+        val files = mutableMapOf<String, ByteArray>()
+        val spells = spellbookManager?.loadSpells() ?: emptyList()
+
+        modules.forEach { module ->
+            val modDir = "${module.manifest.id}/"
+            files["${modDir}manifest.json"] = json.encodeToString(module.manifest).encodeToByteArray()
+            module.manifest.contents.forEach { content ->
+                val type = GlossaryType.fromWireName(content.type)
+                if (type != null) {
+                    val dataBytes = when (type) {
+                        GlossaryType.SPELL -> {
+                            val spell = spells.find { it.id == content.id || it.matchesId(content.id) }
+                            if (spell != null) json.encodeToString(spell).encodeToByteArray() else null
+                        }
+                        else -> {
+                            val file = store.fileOf(type, content.id)
+                            if (platformFileSystem.exists(file)) {
+                                platformFileSystem.read(file) { readUtf8() }.encodeToByteArray()
+                            } else null
+                        }
+                    }
+                    if (dataBytes != null) {
+                        files["$modDir${content.file}"] = dataBytes
+                        files["$modDir${type.folder}/${content.file}"] = dataBytes
+                    }
+                }
+            }
+        }
+        ZipUtils.zip(files)
     }
 }
