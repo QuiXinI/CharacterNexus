@@ -18,7 +18,7 @@ on:
       artifacts:
         description: 'Артефакты через запятую'
         required: false
-        default: 'android-release-apk,windows-portable-zip,linux-flatpak-bundle,linux-aur-package'
+        default: 'android-release-apk,windows-portable-7z,linux-flatpak-bundle,linux-aur-package'
       prerelease:
         description: 'Пометить как пре-релиз'
         type: boolean

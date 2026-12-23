@@ -101,7 +101,7 @@ compose.desktop {
         )
 
         buildTypes.release.proguard {
-            configurationFiles.from(project.file("proguard-rules.pro"))
+            isEnabled.set(false)
         }
     }
 }
@@ -109,28 +109,33 @@ compose.desktop {
 /*
  * Команды для Desktop:
  * 1. debug: ./gradlew :desktopApp:run -PbuildProfile=debug
- * 2. release zip: ./gradlew :desktopApp:packagePortableZip -PbuildProfile=release
+ * 2. release 7z: ./gradlew :desktopApp:packagePortable7z -PbuildProfile=release
  */
-tasks.register<Zip>("packagePortableZip") {
+tasks.register<Exec>("packagePortable7z") {
     group = "compose desktop"
-    description = "Packages the portable application into a ZIP file (Release only)"
+    description = "Packages the portable application into a 7z archive (Release only)"
 
-    // Отключаем выполнение для не-release сборки без создания лямбды-захвата
     enabled = isRelease
-
-    entryCompression = ZipEntryCompression.STORED
-
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-
-    val archiveName = "portable-${platformName}-${buildProfile}-${appVersion}.zip"
-    archiveFileName.set(archiveName)
-    destinationDirectory.set(rootBuildsDir)
-
-    from(layout.buildDirectory.dir("compose/binaries/$appVariant/app"))
-    includeEmptyDirs = false
-
-    // Безопасное связывание задач по имени без захвата TaskContainer
     dependsOn("createReleaseDistributable")
+
+    val appDir = layout.buildDirectory.dir("compose/binaries/$appVariant/app").get().asFile
+    val archiveFile = rootBuildsDir.resolve("portable-${platformName}-${buildProfile}-${appVersion}.7z")
+    val sevenZipExe = if (System.getProperty("os.name").lowercase().contains("win")) {
+        val bundled = File("C:/Program Files/7-Zip/7z.exe")
+        if (bundled.isFile) bundled.absolutePath else "7z"
+    } else {
+        "7z"
+    }
+
+    inputs.dir(appDir)
+    outputs.file(archiveFile)
+
+    workingDir(appDir)
+    commandLine(sevenZipExe, "a", "-t7z", "-mx=9", "-m0=lzma2", "-ms=on", "-mmt=on", archiveFile.absolutePath, "*")
+
+    doFirst {
+        archiveFile.delete()
+    }
 }
 
 tasks.register<Copy>("copyPortableFolder") {
