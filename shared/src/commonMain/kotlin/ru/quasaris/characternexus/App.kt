@@ -561,15 +561,10 @@ fun App(
                                                         )
                                                     },
                                                     onDeleteFolder = { uuid, delChars ->
-                                                        if (delChars) {
-                                                            val folderChars = characters.filter { it.folderUuid == uuid }
-                                                            characterRepository.deleteFolder(uuid, false)
-                                                            if (folderChars.isNotEmpty()) {
-                                                                pendingCharacterDeleteList = folderChars
-                                                                navController.navigate("character_delete_preview")
-                                                            }
-                                                        } else {
-                                                            characterRepository.deleteFolder(uuid, false)
+                                                        characterRepository.deleteFolder(uuid, delChars)
+                                                        if (characters.none { it.uuid == lastCharacterUuid }) {
+                                                            lastCharacterUuid = null
+                                                            onCharacterUuidChange(null)
                                                         }
                                                     },
                                                     onMoveCharactersToFolder = { uuids, folderUuid, afterUuid ->
