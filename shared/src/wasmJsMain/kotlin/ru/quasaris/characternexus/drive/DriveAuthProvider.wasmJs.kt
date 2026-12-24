@@ -209,15 +209,15 @@ private fun installMessageListenerJs(
 )
 
 private fun openPopupJs(url: String): Unit = js(
-    "window.__cnOAuthPopup = window.open(url, 'cn_oauth_popup', 'width=520,height=680,resizable=yes,scrollbars=yes'); if (!window.__cnOAuthPopup) { /* blocked */ }"
+    "(() => { window.__cnOAuthPopup = window.open(url, 'cn_oauth_popup', 'width=520,height=680,resizable=yes,scrollbars=yes'); })()"
 )
 
 private fun hasOpenPopupJs(): Boolean = js("!!window.__cnOAuthPopup")
 
 private fun closePopupJs(): Unit = js(
-    "try { if (window.__cnOAuthPopup && !window.__cnOAuthPopup.closed) window.__cnOAuthPopup.close(); } catch(e) {} window.__cnOAuthPopup = null;"
+    "(() => { try { if (window.__cnOAuthPopup && !window.__cnOAuthPopup.closed) window.__cnOAuthPopup.close(); } catch(e) {} window.__cnOAuthPopup = null; })()"
 )
 
 private fun revokeTokenJs(token: String): Unit = js(
-    "fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token), { method: 'POST' }).catch(() => {})"
+    "(() => { fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(token), { method: 'POST' }).catch(() => {}); })()"
 )
