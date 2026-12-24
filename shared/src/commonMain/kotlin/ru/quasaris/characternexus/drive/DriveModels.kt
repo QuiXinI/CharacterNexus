@@ -118,7 +118,9 @@ data class DriveCloudCharacterEntry(
     val updatedAt: Long = 0L,
     val writerLabel: String = "",
     val isOwner: Boolean = false,
-    val alreadyOnDevice: Boolean = false
+    val alreadyOnDevice: Boolean = false,
+    val matchingLocalCount: Int = 0,
+    val localUuidOnDevice: String? = null
 )
 
 data class DriveShareTarget(
@@ -180,4 +182,44 @@ data class DriveRemoteImportPrompt(
 data class DriveIncomingLinkPrompt(
     val target: DriveShareTarget,
     val message: String? = null
+)
+
+data class DriveSyncRunState(
+    val isRunning: Boolean = false,
+    val label: String? = null,
+    val lastFinishedAt: Long = 0L,
+    val lastSummary: String? = null
+)
+
+data class RemoteImportProgressState(
+    val isRunning: Boolean = false,
+    val progressText: String? = null,
+    val errors: Map<String, String> = emptyMap()
+)
+
+data class LocalCharacterMatchOption(
+    val uuid: String,
+    val title: String,
+    val subtitle: String
+)
+
+enum class DuplicateDownloadAction {
+    LINK_EXISTING,
+    REPLACE_LOCAL,
+    DOWNLOAD_COPY
+}
+
+data class DuplicateDownloadPrompt(
+    val entry: DriveCloudCharacterEntry,
+    val matches: List<LocalCharacterMatchOption>
+)
+
+internal enum class SyncOneOutcomeType { SKIPPED, UNCHANGED, UPLOADED, DOWNLOADED, CONFLICT, ERROR }
+internal data class SyncOneOutcome(val type: SyncOneOutcomeType, val error: String? = null)
+internal data class SyncBatchSummary(
+    val total: Int = 0,
+    val uploaded: Int = 0,
+    val downloaded: Int = 0,
+    val conflicts: Int = 0,
+    val errors: Int = 0
 )

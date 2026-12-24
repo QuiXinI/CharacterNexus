@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.*
 import okio.Path.Companion.toPath
 import ru.quasaris.characternexus.backend.ArchiveManager
@@ -64,10 +65,35 @@ class DriveSyncManager(
     private val _incomingLinkPrompt = MutableStateFlow<DriveIncomingLinkPrompt?>(null)
     val incomingLinkPrompt: StateFlow<DriveIncomingLinkPrompt?> = _incomingLinkPrompt.asStateFlow()
 
+    private val _syncRunState = MutableStateFlow(DriveSyncRunState())
+    val syncRunState: StateFlow<DriveSyncRunState> = _syncRunState.asStateFlow()
+
+    private val _lastAutoSyncAt = MutableStateFlow(0L)
+    val lastAutoSyncAt: StateFlow<Long> = _lastAutoSyncAt.asStateFlow()
+
+    private val _remoteImportState = MutableStateFlow(RemoteImportProgressState())
+    val remoteImportState: StateFlow<RemoteImportProgressState> = _remoteImportState.asStateFlow()
+
+    private val _duplicatePrompt = MutableStateFlow<DuplicateDownloadPrompt?>(null)
+    val duplicatePrompt: StateFlow<DuplicateDownloadPrompt?> = _duplicatePrompt.asStateFlow()
+
+    private val _actionNotice = MutableStateFlow<String?>(null)
+    val actionNotice: StateFlow<String?> = _actionNotice.asStateFlow()
+    private var noticeSeq = 0L
+
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val navigateToCharacter = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     init {
+        scope.launch {
+            messages.collect { msg ->
+                val seq = ++noticeSeq
+                _actionNotice.value = msg
+                delay(20_000)
+                if (noticeSeq == seq) _actionNotice.value = null
+            }
+        }
+
         repository.onLocalCharacterChanged = { char -> onLocalCharacterEdited(char) }
         repository.onLocalCharactersDeleted = { uuids -> onLocalCharactersDeleted(uuids) }
 
@@ -303,55 +329,233 @@ class DriveSyncManager(
 
     suspend fun syncNow() {
         operationMutex.withLock {
-            if (!auth.state.value.isSignedIn) {
-                if (!ensureInteractiveAccountLocked()) return@withLock
+            try {
+                _syncRunState.value = DriveSyncRunState(isRunning = true, label = "Проверка входа и подключения к Google Диску…")
+                if (!ensureInteractiveAccountLocked()) {
+                    val text = "Синхронизация не выполнена: вход в Google Drive не подтверждён"
+                    _syncRunState.value = DriveSyncRunState(lastFinishedAt = Clock.System.now().toEpochMilliseconds(), lastSummary = text)
+                    messages.tryEmit(text)
+                    return@withLock
+                }
+                if (activeAccountKey == null) activeAccountKey = api.getAccountInfo().key
+                val summary = syncAllLocked(force = true, interactive = true, trackProgress = true)
+                runCatching { refreshCatalogLocked(forceRefresh = true) }
+                val text = buildSummaryText(summary)
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = text
+                )
+                messages.tryEmit(text)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                t.log()
+                val text = "Ошибка синхронизации: ${t.message ?: t::class.simpleName}"
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = text
+                )
+                messages.tryEmit(text)
+            } finally {
+                if (_syncRunState.value.isRunning) _syncRunState.value = _syncRunState.value.copy(isRunning = false)
             }
-            syncAllLocked(force = true, interactive = true)
         }
+    }
+
+    private fun buildSummaryText(summary: SyncBatchSummary): String {
+        if (summary.total == 0) {
+            return "Синхронизация выполнена: к этому аккаунту на этом устройстве пока не привязан ни один персонаж. Откройте меню аватара → \"Поделиться по ссылке\" или вкладку \"Диск\"."
+        }
+        return "Синхронизация завершена. Проверено: ${summary.total}; отправлено на Диск: ${summary.uploaded}; получено с Диска: ${summary.downloaded}; конфликтов: ${summary.conflicts}; ошибок: ${summary.errors}."
     }
 
     suspend fun syncCharacterNow(localUuid: String) {
         operationMutex.withLock {
-            syncOneLocked(localUuid, force = true, interactive = true, ignoreConflictPrompt = true)
-            refreshCatalogLockedQuietly()
+            val name = repository.getFullCharacter(localUuid)?.name ?: "Персонаж"
+            val outcome = syncOneLocked(localUuid, force = true, interactive = true, ignoreConflictPrompt = true)
             recomputeItems()
+            messages.tryEmit(
+                when (outcome.type) {
+                    SyncOneOutcomeType.UPLOADED -> "Персонаж \"$name\" загружен на Диск"
+                    SyncOneOutcomeType.DOWNLOADED -> "Персонаж \"$name\" обновлён с Диска"
+                    SyncOneOutcomeType.UNCHANGED, SyncOneOutcomeType.SKIPPED -> "Персонаж \"$name\" уже синхронизирован - изменений нет"
+                    SyncOneOutcomeType.CONFLICT -> "\"$name\": обнаружен конфликт версий - выберите действие в окне конфликта"
+                    SyncOneOutcomeType.ERROR -> "\"$name\": ошибка синхронизации (${outcome.error})"
+                }
+            )
         }
     }
 
+    fun dismissNotice() {
+        noticeSeq++
+        _actionNotice.value = null
+    }
+
+    fun openLocalCharacter(localUuid: String) {
+        scope.launch { navigateToCharacter.emit(localUuid) }
+    }
+
     fun dismissRemoteImportPrompt() {
-        _remoteImportPrompt.value = null
+        if (!_remoteImportState.value.isRunning) _remoteImportPrompt.value = null
     }
 
     suspend fun downloadSelectedFromCloud(entries: List<DriveCloudCharacterEntry>) {
         operationMutex.withLock {
-            if (!ensureInteractiveAccountLocked()) return
-            var downloaded = 0
-            for (entry in entries) {
-                try {
-                    val localUuid = downloadEntryLocked(entry)
-                    downloaded++
-                    messages.tryEmit("Загружен персонаж \"${entry.name}\"")
-                } catch (t: Throwable) {
-                    t.log()
-                    messages.tryEmit("Не удалось загрузить \"${entry.name}\": ${t.message}")
-                }
+            if (entries.isEmpty()) return@withLock
+            if (!ensureInteractiveAccountLocked()) {
+                messages.tryEmit("Загрузка остановлена: не удалось подтвердить вход в Google Drive")
+                return@withLock
             }
-            _remoteImportPrompt.value = null
-            recomputeItems()
+            _remoteImportState.value = RemoteImportProgressState(true, "Подготовка загрузки…")
+            val errors = linkedMapOf<String, String>()
+            var succeeded = 0
+            try {
+                entries.forEachIndexed { index, entry ->
+                    _remoteImportState.value = _remoteImportState.value.copy(
+                        progressText = "Загрузка ${index + 1} из ${entries.size}: ${entry.name}"
+                    )
+                    try {
+                        downloadOrLinkSafelyLocked(entry)
+                        succeeded++
+                    } catch (t: CancellationException) {
+                        throw t
+                    } catch (t: Throwable) {
+                        t.log()
+                        errors[entry.fileId] = t.message ?: "Неизвестная ошибка"
+                    }
+                }
+                runCatching { refreshCatalogLocked(forceRefresh = true) }
+                recomputeItems()
+                if (errors.isEmpty()) {
+                    _remoteImportPrompt.value = null
+                    messages.tryEmit("Загрузка с Диска завершена. Добавлено или привязано персонажей: $succeeded")
+                } else {
+                    val failedEntries = entries.filter { errors.containsKey(it.fileId) }
+                    _remoteImportPrompt.value = _remoteImportPrompt.value?.copy(candidates = failedEntries)
+                    _remoteImportState.value = _remoteImportState.value.copy(
+                        errors = errors.toMap()
+                    )
+                    messages.tryEmit("Загружено без ошибок: $succeeded. Ошибок: ${errors.size} (подробности в окне загрузки).")
+                }
+            } finally {
+                _remoteImportState.value = _remoteImportState.value.copy(isRunning = false)
+            }
         }
     }
 
     suspend fun downloadCatalogEntry(entry: DriveCloudCharacterEntry) {
+        requestDownloadFromCatalog(entry)
+    }
+
+    suspend fun downloadExplicitCopy(entry: DriveCloudCharacterEntry) {
         operationMutex.withLock {
-            if (!ensureInteractiveAccountLocked()) return@withLock
-            try {
-                downloadEntryLocked(entry)
-                refreshCatalogLockedQuietly()
-                recomputeItems()
-                messages.tryEmit("Персонаж \"${entry.name}\" загружен")
-            } catch (t: Throwable) {
-                messages.tryEmit("Ошибка загрузки: ${t.message}")
+            if (!ensureInteractiveAccountLocked()) {
+                messages.tryEmit("Сначала войдите в Google Drive")
+                return@withLock
             }
+            try {
+                downloadFreshEntryLocked(entry)
+                runCatching { refreshCatalogLocked(forceRefresh = true) }
+                recomputeItems()
+                messages.tryEmit("Загружена отдельная копия \"${entry.name}\"")
+            } catch (t: Throwable) {
+                t.log()
+                messages.tryEmit("Ошибка загрузки копии: ${t.message}")
+            }
+        }
+    }
+
+    suspend fun requestDownloadFromCatalog(entry: DriveCloudCharacterEntry) {
+        operationMutex.withLock {
+            if (!ensureInteractiveAccountLocked()) {
+                messages.tryEmit("Сначала войдите в Google Drive")
+                return@withLock
+            }
+            try {
+                val alreadyLinkedLocal = currentLinks().entries.firstOrNull { it.value.fileId == entry.fileId }?.key
+                    ?.takeIf { repository.getFullCharacterSync(it) != null }
+                if (alreadyLinkedLocal != null) {
+                    messages.tryEmit("Этот персонаж уже привязан на устройстве - открываю его")
+                    navigateToCharacter.emit(alreadyLinkedLocal)
+                    return@withLock
+                }
+                val matches = findMatchingLocalOptions(entry)
+                if (matches.isEmpty()) {
+                    downloadFreshEntryLocked(entry)
+                    runCatching { refreshCatalogLocked(forceRefresh = true) }
+                    recomputeItems()
+                    messages.tryEmit("Персонаж \"${entry.name}\" загружен с Диска")
+                } else {
+                    _duplicatePrompt.value = DuplicateDownloadPrompt(entry, matches)
+                }
+            } catch (t: Throwable) {
+                t.log()
+                messages.tryEmit("Ошибка загрузки \"${entry.name}\": ${t.message ?: "неизвестная ошибка"}")
+            }
+        }
+    }
+
+    fun dismissDuplicatePrompt() {
+        _duplicatePrompt.value = null
+    }
+
+    suspend fun resolveDuplicateDownload(action: DuplicateDownloadAction, selectedLocalUuid: String?) {
+        val prompt = _duplicatePrompt.value ?: return
+        _duplicatePrompt.value = null
+        operationMutex.withLock {
+            if (!ensureInteractiveAccountLocked()) {
+                messages.tryEmit("Действие отменено: вход в Google Drive не выполнен")
+                return@withLock
+            }
+            try {
+                val localUuid = selectedLocalUuid ?: prompt.matches.firstOrNull()?.uuid
+                when (action) {
+                    DuplicateDownloadAction.DOWNLOAD_COPY -> {
+                        downloadFreshEntryLocked(prompt.entry)
+                        messages.tryEmit("Загружена отдельная копия \"${prompt.entry.name}\"")
+                    }
+                    DuplicateDownloadAction.LINK_EXISTING -> {
+                        if (localUuid == null) throw IllegalStateException("Не выбран локальный персонаж")
+                        linkExistingToCloudLocked(localUuid, prompt.entry)
+                    }
+                    DuplicateDownloadAction.REPLACE_LOCAL -> {
+                        if (localUuid == null) throw IllegalStateException("Не выбран локальный персонаж")
+                        replaceLocalWithRemoteLocked(localUuid, prompt.entry)
+                        messages.tryEmit("Локальный персонаж заменён версией с Диска (резервная копия прежней версии сохранена)")
+                    }
+                }
+                runCatching { refreshCatalogLocked(forceRefresh = true) }
+                recomputeItems()
+            } catch (t: Throwable) {
+                t.log()
+                messages.tryEmit("Не удалось выполнить выбранное действие: ${t.message}")
+            }
+        }
+    }
+
+    suspend fun createOrEnableShareLink(localUuid: String): Result<String> = runCatching {
+        operationMutex.withLock {
+            if (!ensureInteractiveAccountLocked()) throw DriveAuthRequiredException("Не удалось подтвердить вход в Google Drive")
+            val existing = currentLinks()[localUuid]
+            val link = if (existing == null) {
+                createNewDriveFileLocked(localUuid, CharacterDriveVisibility.LINK_PUBLIC)
+                    ?: throw IllegalStateException("Не удалось создать файл на Диске")
+            } else {
+                if (existing.visibility != CharacterDriveVisibility.LINK_PUBLIC) {
+                    setLinkVisibilityLocked(existing, CharacterDriveVisibility.LINK_PUBLIC)
+                }
+                currentLinks()[localUuid] ?: throw IllegalStateException("Привязка к Диску потеряна")
+            }
+            val freshMeta = api.getFile(link.fileId, link.resourceKey)
+            val resourceKey = freshMeta.resourceKey ?: link.resourceKey
+            if (resourceKey != link.resourceKey) {
+                updateLink(link.copy(resourceKey = resourceKey))
+            }
+            val name = repository.getFullCharacter(localUuid)?.name
+            val url = DriveLinks.webShareUrl(DriveShareTarget(link.fileId, resourceKey, name))
+            messages.tryEmit("Ссылка на персонажа скопирована в буфер обмена")
+            url
         }
     }
 
@@ -593,6 +797,9 @@ class DriveSyncManager(
                 }
             }
 
+            if (promptForMissing) {
+                autoLinkIdenticalLocalsLocked(combined.values.toList())
+            }
             val currentLinks = currentLinks()
             val summaries = repository.charactersSummaryState.value
             val localIds = summaries.map { it.uuid }.toSet()
@@ -601,16 +808,20 @@ class DriveSyncManager(
                 val canonical = meta.canonicalUuid.orEmpty()
                 val onDevice = (linkedLocal != null && linkedLocal in localIds) ||
                     (canonical.isNotBlank() && canonical in localIds)
+                val cleanName = meta.name.substringBeforeLast('.')
+                val nameMatchCount = if (!onDevice) findMatchingLocalUuidsForName(cleanName, canonical, currentLinks.keys).size else 0
                 DriveCloudCharacterEntry(
                     fileId = meta.id,
                     resourceKey = meta.resourceKey,
-                    name = meta.name.substringBeforeLast('.'),
+                    name = cleanName,
                     canonicalUuid = canonical,
                     modifiedTime = meta.modifiedTime,
                     updatedAt = meta.properties[PROP_UPDATED_AT]?.toLongOrNull() ?: 0L,
                     writerLabel = meta.properties[PROP_WRITER].orEmpty(),
                     isOwner = meta.isOwner,
-                    alreadyOnDevice = onDevice
+                    alreadyOnDevice = onDevice,
+                    matchingLocalCount = nameMatchCount,
+                    localUuidOnDevice = linkedLocal ?: canonical.takeIf { it.isNotBlank() && it in localIds }
                 )
             }.sortedByDescending { it.updatedAt }
 
@@ -671,50 +882,182 @@ class DriveSyncManager(
         }
     }
 
-    private suspend fun downloadEntryLocked(entry: DriveCloudCharacterEntry): String {
-        val meta = api.getFile(entry.fileId, entry.resourceKey)
-        val resourceKey = meta.resourceKey ?: entry.resourceKey
-        val bytes = api.downloadFile(entry.fileId, resourceKey)
-        val decoded = DriveCharacterCodec.decodeBundle(bytes, entry.canonicalUuid.ifBlank { null })
-            ?: throw IllegalStateException("Файл не содержит персонажа Character Nexus")
+    private fun findMatchingLocalUuids(entry: DriveCloudCharacterEntry): List<String> =
+        findMatchingLocalUuidsForName(entry.name, entry.canonicalUuid, currentLinks().keys)
 
-        val existingLink = currentLinks().entries.firstOrNull { it.value.fileId == entry.fileId }?.key
-        val existingByCanonical = repository.charactersSummaryState.value
-            .firstOrNull { it.uuid == decoded.canonicalUuid && decoded.canonicalUuid.isNotBlank() }?.uuid
-        val localUuid = existingLink ?: decoded.character.uuid
+    private fun findMatchingLocalUuidsForName(
+        name: String,
+        canonicalUuid: String,
+        linkedLocalUuids: Set<String>
+    ): List<String> {
+        val cleanTarget = name.trim()
+        if (cleanTarget.isEmpty()) return emptyList()
+        val summaries = repository.charactersSummaryState.value
+        val byCanonical = summaries.filter { canonicalUuid.isNotBlank() && it.uuid == canonicalUuid && it.uuid !in linkedLocalUuids }.map { it.uuid }
+        val byName = summaries.filter { it.uuid !in linkedLocalUuids && it.name.trim().equals(cleanTarget, ignoreCase = true) }.map { it.uuid }
+        return (byCanonical + byName).distinct()
+    }
 
-        val savedChar = DriveCharacterCodec.saveDecodedImages(localUuid, decoded).copy(folderUuid = null)
-        repository.applyExternalCharacter(savedChar)
+    private fun findMatchingLocalOptions(entry: DriveCloudCharacterEntry): List<LocalCharacterMatchOption> {
+        val ids = findMatchingLocalUuids(entry)
+        return ids.mapNotNull { id ->
+            repository.charactersSummaryState.value.find { it.uuid == id }?.let { s ->
+                LocalCharacterMatchOption(
+                    uuid = s.uuid,
+                    title = s.name.ifBlank { "Безымянный" },
+                    subtitle = listOf(s.characterClass, "Ур. ${s.level}").filter { it.isNotBlank() }.joinToString(" • ")
+                )
+            }
+        }
+    }
+
+    private suspend fun writeLinkLocked(link: DriveCharacterLink, clearDismissed: Boolean = true) {
+        storeMutex.withLock {
+            val key = activeAccountKey.orEmpty()
+            val dismissed = if (clearDismissed) storeData.dismissedFileIdsByAccount[key].orEmpty() - link.fileId else storeData.dismissedFileIdsByAccount[key].orEmpty()
+            storeData = storeData.copy(
+                links = storeData.links + (link.localUuid to link),
+                dismissedFileIdsByAccount = storeData.dismissedFileIdsByAccount + (key to dismissed)
+            )
+            localStore.save(storeData)
+        }
+        linkStatuses[link.localUuid] = SyncItemStatus()
+        recomputeItems()
+    }
+
+    private fun importedLink(
+        localUuid: String,
+        meta: DriveRemoteFile,
+        resourceKey: String?,
+        canonicalUuid: String,
+        hash: String,
+        isDirty: Boolean = false
+    ): DriveCharacterLink {
         val now = Clock.System.now().toEpochMilliseconds()
-        val link = DriveCharacterLink(
+        return DriveCharacterLink(
             localUuid = localUuid,
             accountKey = activeAccountKey.orEmpty(),
-            fileId = entry.fileId,
+            fileId = meta.id,
             resourceKey = resourceKey,
-            canonicalCharacterUuid = decoded.canonicalUuid,
+            canonicalCharacterUuid = canonicalUuid,
             visibility = if (meta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE,
-            lastSyncedContentHash = meta.contentHash ?: decoded.computedHash,
+            lastSyncedContentHash = hash,
             lastSyncedVersion = meta.version,
             lastSyncedModifiedTime = meta.modifiedTime,
             lastUploadedAt = now,
             lastSyncedAt = now,
             localUpdatedAt = now,
-            isDirty = false,
+            isDirty = isDirty,
             canShare = meta.canShare,
             isOwner = meta.isOwner
         )
-        storeMutex.withLock {
-            val key = activeAccountKey.orEmpty()
-            val dismissed = storeData.dismissedFileIdsByAccount[key].orEmpty() - entry.fileId
-            storeData = storeData.copy(
-                links = storeData.links + (localUuid to link),
-                dismissedFileIdsByAccount = storeData.dismissedFileIdsByAccount + (key to dismissed)
-            )
-            localStore.save(storeData)
-        }
+    }
+
+    private suspend fun downloadFreshEntryLocked(entry: DriveCloudCharacterEntry): String {
+        val meta = api.getFile(entry.fileId, entry.resourceKey)
+        val resourceKey = meta.resourceKey ?: entry.resourceKey
+        val bytes = api.downloadFile(entry.fileId, resourceKey)
+        val decoded = DriveCharacterCodec.decodeBundle(bytes, entry.canonicalUuid.ifBlank { null })
+            ?: throw IllegalStateException("Файл на Диске не содержит персонажа Character Nexus")
+        val localUuid = decoded.character.uuid
+        val savedChar = DriveCharacterCodec.saveDecodedImages(localUuid, decoded).copy(folderUuid = null)
+        repository.applyExternalCharacter(savedChar)
+        val link = importedLink(
+            localUuid, meta, resourceKey, decoded.canonicalUuid,
+            meta.contentHash ?: decoded.computedHash
+        )
+        writeLinkLocked(link)
         linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
-        mergeCloudIndexEntryLocked(CloudIndexEntry(entry.fileId, resourceKey, decoded.canonicalUuid, savedChar.name))
+        mergeCloudIndexEntryLocked(CloudIndexEntry(entry.fileId, resourceKey, link.canonicalCharacterUuid, savedChar.name))
         return localUuid
+    }
+
+    private suspend fun replaceLocalWithRemoteLocked(localUuid: String, entry: DriveCloudCharacterEntry) {
+        val localBefore = repository.getFullCharacter(localUuid) ?: throw IllegalStateException("Локальный персонаж не найден")
+        saveBackupLocked(localBefore)
+        val meta = api.getFile(entry.fileId, entry.resourceKey)
+        val resourceKey = meta.resourceKey ?: entry.resourceKey
+        val bytes = api.downloadFile(entry.fileId, resourceKey)
+        val decoded = DriveCharacterCodec.decodeBundle(bytes, entry.canonicalUuid.ifBlank { null })
+            ?: throw IllegalStateException("Файл на Диске не содержит персонажа Character Nexus")
+        val withImages = DriveCharacterCodec.saveDecodedImages(localUuid, decoded)
+        val saved = withImages.copy(
+            uuid = localUuid,
+            id = localBefore.id,
+            folderUuid = localBefore.folderUuid
+        )
+        repository.applyExternalCharacter(saved)
+        val link = importedLink(localUuid, meta, resourceKey, decoded.canonicalUuid, meta.contentHash ?: decoded.computedHash)
+        writeLinkLocked(link)
+        linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
+        mergeCloudIndexEntryLocked(CloudIndexEntry(entry.fileId, resourceKey, link.canonicalCharacterUuid, saved.name))
+    }
+
+    private suspend fun linkExistingToCloudLocked(localUuid: String, entry: DriveCloudCharacterEntry) {
+        val localBefore = repository.getFullCharacter(localUuid) ?: throw IllegalStateException("Локальный персонаж не найден")
+        val meta = api.getFile(entry.fileId, entry.resourceKey)
+        val resourceKey = meta.resourceKey ?: entry.resourceKey
+        val bytes = api.downloadFile(entry.fileId, resourceKey)
+        val decoded = DriveCharacterCodec.decodeBundle(bytes, entry.canonicalUuid.ifBlank { null })
+            ?: throw IllegalStateException("Файл на Диске не содержит персонажа Character Nexus")
+        val (p, o) = DriveCharacterCodec.localPortraitBytes(localBefore)
+        val localHash = DriveCharacterCodec.contentHash(localBefore, p, o)
+        val remoteHash = meta.contentHash ?: decoded.computedHash
+        val sameContent = localHash == remoteHash
+        val link = importedLink(
+            localUuid, meta, resourceKey, decoded.canonicalUuid, remoteHash,
+            isDirty = !sameContent
+        )
+        writeLinkLocked(link)
+        linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
+        mergeCloudIndexEntryLocked(CloudIndexEntry(entry.fileId, resourceKey, link.canonicalCharacterUuid, localBefore.name))
+        if (sameContent) {
+            messages.tryEmit("Существующий локальный персонаж \"${localBefore.name}\" совпадает с версией на Диске и привязан без создания дубликата")
+        } else {
+            addConflictLocked(localUuid, localBefore, meta)
+            messages.tryEmit("\"${localBefore.name}\" уже есть на устройстве, но версии различаются - выберите вариант в окне конфликта (без создания дубликата)")
+        }
+    }
+
+    private suspend fun downloadOrLinkSafelyLocked(entry: DriveCloudCharacterEntry) {
+        val alreadyLinkedLocal = currentLinks().entries.firstOrNull { it.value.fileId == entry.fileId }?.key
+            ?.takeIf { repository.getFullCharacterSync(it) != null }
+        if (alreadyLinkedLocal != null) {
+            syncOneLocked(alreadyLinkedLocal, force = false, interactive = false, ignoreConflictPrompt = false)
+            return
+        }
+        val matching = findMatchingLocalUuids(entry).firstOrNull()
+        if (matching != null) {
+            linkExistingToCloudLocked(matching, entry)
+        } else {
+            downloadFreshEntryLocked(entry)
+        }
+    }
+
+    private suspend fun autoLinkIdenticalLocalsLocked(metas: List<DriveRemoteFile>) {
+        val linkedFileIds = currentLinks().values.map { it.fileId }.toMutableSet()
+        val linkedLocalUuids = currentLinks().keys.toMutableSet()
+        val hashCache = mutableMapOf<String, String>()
+        for (meta in metas) {
+            val metaHash = meta.contentHash
+            if (meta.id in linkedFileIds || metaHash == null) continue
+            val cleanName = meta.name.substringBeforeLast('.')
+            val candidates = findMatchingLocalUuidsForName(cleanName, meta.canonicalUuid.orEmpty(), linkedLocalUuids)
+            for (candidate in candidates.take(3)) {
+                val localChar = repository.getFullCharacter(candidate) ?: continue
+                val localHash = hashCache[candidate] ?: run {
+                    val (p, o) = DriveCharacterCodec.localPortraitBytes(localChar)
+                    DriveCharacterCodec.contentHash(localChar, p, o).also { hashCache[candidate] = it }
+                }
+                if (localHash == metaHash) {
+                    val canonical = meta.canonicalUuid ?: candidate
+                    writeLinkLocked(importedLink(candidate, meta, meta.resourceKey, canonical, metaHash))
+                    linkedFileIds += meta.id
+                    linkedLocalUuids += candidate
+                    break
+                }
+            }
+        }
     }
 
     private suspend fun openShareLocked(target: DriveShareTarget): String {
@@ -843,22 +1186,55 @@ class DriveSyncManager(
     }
 
     private suspend fun syncAllNow(force: Boolean, interactive: Boolean) {
-        operationMutex.withLock { syncAllLocked(force, interactive) }
+        operationMutex.withLock { syncAllLocked(force, interactive, trackProgress = false) }
     }
 
-    private suspend fun syncAllLocked(force: Boolean, interactive: Boolean) {
+    private suspend fun syncAllLocked(
+        force: Boolean,
+        interactive: Boolean,
+        trackProgress: Boolean = false
+    ): SyncBatchSummary {
         val ids = currentLinks().keys.toList()
-        for (id in ids) {
-            try {
-                syncOneLocked(id, force = force, interactive = interactive, ignoreConflictPrompt = false)
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                t.log()
-                linkStatuses[id] = SyncItemStatus(lastError = t.message)
+        var uploaded = 0
+        var downloaded = 0
+        var conflicts = 0
+        var errors = 0
+        try {
+            ids.forEachIndexed { index, id ->
+                if (trackProgress) {
+                    val charName = repository.charactersSummaryState.value.find { it.uuid == id }?.name ?: "Персонаж"
+                    _syncRunState.value = DriveSyncRunState(
+                        isRunning = true,
+                        label = "Проверка ${index + 1} из ${ids.size}: $charName"
+                    )
+                }
+                val outcome = try {
+                    syncOneLocked(id, force = force, interactive = interactive, ignoreConflictPrompt = false)
+                } catch (t: CancellationException) {
+                    throw t
+                } catch (t: Throwable) {
+                    t.log()
+                    linkStatuses[id] = SyncItemStatus(lastError = t.message)
+                    SyncOneOutcome(SyncOneOutcomeType.ERROR, t.message)
+                }
+                when (outcome.type) {
+                    SyncOneOutcomeType.UPLOADED -> uploaded++
+                    SyncOneOutcomeType.DOWNLOADED -> downloaded++
+                    SyncOneOutcomeType.CONFLICT -> conflicts++
+                    SyncOneOutcomeType.ERROR -> errors++
+                    else -> Unit
+                }
+            }
+            refreshCatalogLockedQuietly()
+            recomputeItems()
+            val now = Clock.System.now().toEpochMilliseconds()
+            _lastAutoSyncAt.value = now
+            return SyncBatchSummary(ids.size, uploaded, downloaded, conflicts, errors)
+        } finally {
+            if (trackProgress && _syncRunState.value.isRunning) {
+                _syncRunState.value = _syncRunState.value.copy(isRunning = false)
             }
         }
-        refreshCatalogLockedQuietly()
-        recomputeItems()
     }
 
     private suspend fun syncOneLocked(
@@ -866,11 +1242,12 @@ class DriveSyncManager(
         force: Boolean,
         interactive: Boolean,
         ignoreConflictPrompt: Boolean
-    ) {
-        if (!ignoreConflictPrompt && _conflicts.value.any { it.localUuid == localUuid }) return
-        val link = currentLinks()[localUuid] ?: return
-        val localBefore = repository.getFullCharacter(localUuid) ?: return
+    ): SyncOneOutcome {
+        if (!ignoreConflictPrompt && _conflicts.value.any { it.localUuid == localUuid }) return SyncOneOutcome(SyncOneOutcomeType.SKIPPED)
+        val link = currentLinks()[localUuid] ?: return SyncOneOutcome(SyncOneOutcomeType.SKIPPED)
+        val localBefore = repository.getFullCharacter(localUuid) ?: return SyncOneOutcome(SyncOneOutcomeType.SKIPPED)
         val captureLocalUpdatedAt = link.localUpdatedAt
+        var outcome = SyncOneOutcome(SyncOneOutcomeType.UNCHANGED)
 
         setStatus(localUuid, SyncItemStatus(isSyncing = true))
         try {
@@ -927,7 +1304,7 @@ class DriveSyncManager(
                             properties = DriveCharacterCodec.baseProperties(
                                 hash, link.canonicalCharacterUuid, now, auth.state.value.email ?: "Character Nexus"
                             ),
-                            expectedVersion = if (force) null else meta.version
+                            expectedVersion = meta.version
                         )
                         val currentAfter = currentLinks()[localUuid] ?: link
                         val stillSameEdits = currentAfter.localUpdatedAt == captureLocalUpdatedAt
@@ -944,15 +1321,19 @@ class DriveSyncManager(
                             visibility = if (meta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE
                         ))
                         linkStatuses[localUuid] = SyncItemStatus(webViewLink = updatedMeta.webViewLink)
+                        outcome = SyncOneOutcome(SyncOneOutcomeType.UPLOADED)
                     } catch (race: DriveConflictRaceException) {
                         addConflictLocked(localUuid, localBefore, meta)
+                        outcome = SyncOneOutcome(SyncOneOutcomeType.CONFLICT)
                     }
                 }
                 DriveSyncAction.DOWNLOAD_REMOTE -> {
                     applyRemoteFileToLocalLocked(link, meta)
+                    outcome = SyncOneOutcome(SyncOneOutcomeType.DOWNLOADED)
                 }
                 DriveSyncAction.CONFLICT -> {
                     addConflictLocked(localUuid, localBefore, meta)
+                    outcome = SyncOneOutcome(SyncOneOutcomeType.CONFLICT)
                 }
             }
         } catch (t: Throwable) {
@@ -967,7 +1348,9 @@ class DriveSyncManager(
                     else -> "Нет связи с Диском"
                 }
             )
+            outcome = SyncOneOutcome(SyncOneOutcomeType.ERROR, msg)
         }
+        return outcome
     }
 
     private suspend fun applyRemoteFileToLocalLocked(link: DriveCharacterLink, meta: DriveRemoteFile) {
@@ -1088,7 +1471,13 @@ class DriveSyncManager(
                 status?.lastError != null -> status.lastError!!
                 link == null -> if (signedIn) "На Диске не сохранён" else "Для сохранения войдите в Google Диск"
                 !signedIn -> "Ожидает входа в Google"
-                link.isDirty -> "Есть изменения, ожидают отправки"
+                link.isDirty -> {
+                    val nextUpload = link.lastUploadedAt + MIN_UPLOAD_INTERVAL_MS
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    if (nextUpload > now + 3000) {
+                        "Изменения в очереди (не чаще 1 раза в минуту), отправка в " + formatClockTime(nextUpload)
+                    } else "Есть изменения - готовятся к отправке"
+                }
                 link.lastSyncedAt > 0L -> "Синхронизировано"
                 else -> "Привязан к Диску"
             }
@@ -1109,6 +1498,16 @@ class DriveSyncManager(
             )
         }
         _syncItems.value = result
+    }
+
+    private fun formatClockTime(epochMs: Long): String {
+        return try {
+            val dt = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMs)
+                .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+            "${dt.hour.toString().padStart(2, '0')}:${dt.minute.toString().padStart(2, '0')}:${dt.second.toString().padStart(2, '0')}"
+        } catch (_: Throwable) {
+            ""
+        }
     }
 
     private fun remoteFileName(name: String): String {
