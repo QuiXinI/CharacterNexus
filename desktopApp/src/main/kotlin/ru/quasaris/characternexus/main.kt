@@ -42,26 +42,37 @@ fun main(args: Array<String>) {
     val settingsManager = SettingsManager()
     DesktopCrashHandler.initialize(settingsManager)
 
+    val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date())
+    appendSafeLog(
+        "startup-log.txt",
+        "[$timestamp] App starting. Working dir: ${System.getProperty("user.dir")}, args: ${args.toList()}\n"
+    )
+
     try {
-        val workingDir = System.getProperty("user.dir")
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date())
-        
-        // Basic startup log
-        File("startup-log.txt").appendText("[$timestamp] App starting. Working dir: $workingDir, args: ${args.toList()}\n")
-        
         runApp(settingsManager, args.toList())
     } catch (e: Throwable) {
         val sw = StringWriter()
         val pw = PrintWriter(sw)
         e.printStackTrace(pw)
-        val stackTrace = sw.toString()
-        
-        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date())
-        val logFile = File("crash-log.txt")
-        logFile.appendText("CRASH AT $timestamp\n\n$stackTrace\n\n")
-        
+        appendSafeLog("crash-log.txt", "CRASH AT $timestamp\n\n$sw\n\n")
         e.printStackTrace()
         System.exit(1)
+    }
+}
+
+private fun appendSafeLog(fileName: String, content: String) {
+    val candidates = mutableListOf<File>()
+    System.getProperty("compose.application.resources.dir")?.let { resDir ->
+        File(resDir).parentFile?.let { candidates.add(File(it, "data")) }
+    }
+    candidates.add(File(System.getProperty("user.home"), ".characternexus"))
+    candidates.add(File(System.getProperty("java.io.tmpdir")))
+    for (dir in candidates) {
+        try {
+            File(dir, fileName).appendText(content)
+            return
+        } catch (ignored: Exception) {
+        }
     }
 }
 
@@ -76,8 +87,12 @@ fun runApp(settingsManager: SettingsManager, launchFileArgs: List<String> = empt
     LaunchedEffect(Unit) {
         ru.quasaris.characternexus.util.SingleInstanceRelay.startListening()
         val enabled = settingsManager.settings.fileAssociationsEnabled
-        if (ru.quasaris.characternexus.util.areFileAssociationsEnabled() != enabled) {
-            ru.quasaris.characternexus.util.setFileAssociationsEnabled(enabled)
+        if (enabled) {
+            // Always re-register when enabled: this also fixes stale or wrong
+            // registry paths left by older builds or dev runs.
+            ru.quasaris.characternexus.util.setFileAssociationsEnabled(true)
+        } else if (ru.quasaris.characternexus.util.areFileAssociationsEnabled()) {
+            ru.quasaris.characternexus.util.setFileAssociationsEnabled(false)
         }
         // Files passed on the command line (e.g. via "Open with" / double click).
         launchFileArgs
