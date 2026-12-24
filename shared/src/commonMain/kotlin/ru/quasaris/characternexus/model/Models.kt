@@ -1225,7 +1225,8 @@ data class Character(
     val tabOrder: List<String> = emptyList(),
     val disabledTabs: List<String> = emptyList(),
     val customTabTitles: Map<String, String> = emptyMap(),
-    val customTabIcons: Map<String, String> = emptyMap()
+    val customTabIcons: Map<String, String> = emptyMap(),
+    val driveLink: EmbeddedDriveLink? = null
 ) {
     fun toSummary(currentFolderUuid: String? = null): CharacterSummary {
         val displayClass = buildString {

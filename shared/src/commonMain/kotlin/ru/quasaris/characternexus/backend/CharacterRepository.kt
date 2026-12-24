@@ -31,6 +31,7 @@ class CharacterRepository(
 
     var onLocalCharacterChanged: ((Character) -> Unit)? = null
     var onLocalCharactersDeleted: ((Collection<String>) -> Unit)? = null
+    var onCharactersImported: ((List<Character>) -> Unit)? = null
 
     private val _externalCharacterVersions = MutableStateFlow<Map<String, Long>>(emptyMap())
     val externalCharacterVersions: StateFlow<Map<String, Long>> = _externalCharacterVersions.asStateFlow()
@@ -179,13 +180,19 @@ class CharacterRepository(
     }
 
     fun updateCharacter(character: Character) {
-        fullCharactersCache[character.uuid] = character
+        val cachedLink = fullCharactersCache[character.uuid]?.driveLink
+        val effectiveCharacter = if (character.driveLink == null && cachedLink != null) {
+            character.copy(driveLink = cachedLink)
+        } else {
+            character
+        }
+        fullCharactersCache[effectiveCharacter.uuid] = effectiveCharacter
 
         val currentSummaries = _charactersSummaryState.value.toMutableList()
-        val index = currentSummaries.indexOfFirst { it.uuid == character.uuid }
+        val index = currentSummaries.indexOfFirst { it.uuid == effectiveCharacter.uuid }
 
-        val existingFolderUuid = currentSummaries.find { it.uuid == character.uuid }?.folderUuid
-        val newSummary = character.toSummary(existingFolderUuid)
+        val existingFolderUuid = currentSummaries.find { it.uuid == effectiveCharacter.uuid }?.folderUuid
+        val newSummary = effectiveCharacter.toSummary(existingFolderUuid)
 
         if (index != -1) {
             currentSummaries[index] = newSummary
@@ -193,19 +200,20 @@ class CharacterRepository(
         } else {
             currentSummaries.add(newSummary)
             _charactersSummaryState.value = currentSummaries
-            if (_globalOrderState.value.none { it == character.uuid }) {
-                _globalOrderState.value = _globalOrderState.value + character.uuid
+            if (_globalOrderState.value.none { it == effectiveCharacter.uuid }) {
+                _globalOrderState.value = _globalOrderState.value + effectiveCharacter.uuid
             }
             if (newSummary.folderUuid != null) {
-                updateGlobalOrderAfterMove(listOf(character.uuid), newSummary.folderUuid)
+                updateGlobalOrderAfterMove(listOf(effectiveCharacter.uuid), newSummary.folderUuid)
             }
         }
 
-        saveCharacterDebounced(character)
-        onLocalCharacterChanged?.invoke(character)
+        saveCharacterDebounced(effectiveCharacter)
+        onLocalCharacterChanged?.invoke(effectiveCharacter)
     }
 
     suspend fun applyExternalCharacter(character: Character) = withContext(ioDispatcher) {
+        saveJobs.remove(character.uuid)?.cancel()
         val existingSummary = _charactersSummaryState.value.find { it.uuid == character.uuid }
         val effectiveFolder = existingSummary?.folderUuid ?: character.folderUuid
         val normalized = character.copy(folderUuid = effectiveFolder)
@@ -672,5 +680,8 @@ class CharacterRepository(
         }
 
         onProgress(total, total, "", "Импорт успешно завершен!")
+        onCharactersImported?.invoke(
+            finalResults.map { res -> getFullCharacterSync(res.character.uuid) ?: res.character }
+        )
     }
 }

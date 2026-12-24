@@ -87,7 +87,7 @@ fun runApp(settingsManager: SettingsManager, launchFileArgs: List<String> = empt
     LaunchedEffect(Unit) {
         ru.quasaris.characternexus.util.SingleInstanceRelay.startListening()
         ProtocolHandlerRegistration.ensureRegistered()
-        launchFileArgs.filter { it.startsWith("characternexus://") || it.startsWith("https://quixini.github.io/NexusHomepage/s.html") }
+        launchFileArgs.filter { it.startsWith("characternexus://") || it.startsWith("https://quixini.github.io/NexusHomepage/router.html") }
             .forEach { ru.quasaris.characternexus.drive.DriveLinkHub.submit(it) }
         val enabled = settingsManager.settings.fileAssociationsEnabled
         if (enabled) {

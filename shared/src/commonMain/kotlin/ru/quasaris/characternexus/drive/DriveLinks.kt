@@ -1,7 +1,7 @@
 package ru.quasaris.characternexus.drive
 
 object DriveLinks {
-    const val LANDING_PAGE = "https://quixini.github.io/NexusHomepage/s.html"
+    const val LANDING_PAGE = "https://quixini.github.io/NexusHomepage/router.html"
     const val WEB_APP_BASE = "https://quixini.github.io/CharacterNexus/"
     const val CUSTOM_SCHEME = "characternexus"
 

@@ -67,7 +67,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="quixini.github.io" android:path="/NexusHomepage/s.html" />
+                <data android:scheme="https" android:host="quixini.github.io" android:path="/NexusHomepage/router.html" />
             </intent-filter>
             <!-- Share-sheet import -->
             <intent-filter>

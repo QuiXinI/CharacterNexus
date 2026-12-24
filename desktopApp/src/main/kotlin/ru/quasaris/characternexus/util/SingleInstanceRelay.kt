@@ -27,7 +27,7 @@ object SingleInstanceRelay {
      * opening a window).
      */
     private fun isLinkArg(value: String): Boolean {
-        return value.startsWith("characternexus://") || value.startsWith("https://quixini.github.io/NexusHomepage/s.html")
+        return value.startsWith("characternexus://") || value.startsWith("https://quixini.github.io/NexusHomepage/router.html")
     }
 
     fun forwardIfRunning(args: Array<String>): Boolean {

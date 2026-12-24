@@ -1,6 +1,7 @@
 package ru.quasaris.characternexus.drive
 
 import kotlinx.serialization.Serializable
+import ru.quasaris.characternexus.model.EmbeddedDriveLink
 
 const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 const val DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"
@@ -213,6 +214,46 @@ data class DuplicateDownloadPrompt(
     val entry: DriveCloudCharacterEntry,
     val matches: List<LocalCharacterMatchOption>
 )
+
+data class DriveForeignLinkPrompt(
+    val localUuid: String,
+    val characterName: String,
+    val link: EmbeddedDriveLink,
+    val currentEmail: String? = null
+)
+
+data class DriveOwnSyncPrompt(
+    val localUuid: String,
+    val characterName: String
+)
+
+enum class EmbeddedDriveLinkAction {
+    NONE,
+    AUTO_ATTACH,
+    PROMPT_FOREIGN
+}
+
+fun embeddedLinkDecisionKey(localUuid: String, fileId: String): String = "$localUuid|$fileId"
+
+fun decideEmbeddedDriveLinkAction(
+    embeddedFileId: String?,
+    localLinkedFileId: String?,
+    isSignedIn: Boolean,
+    activeAccountKey: String?,
+    embeddedAccountKey: String,
+    isKeptDecision: Boolean
+): EmbeddedDriveLinkAction {
+    if (embeddedFileId.isNullOrBlank()) return EmbeddedDriveLinkAction.NONE
+    if (localLinkedFileId == embeddedFileId) return EmbeddedDriveLinkAction.NONE
+    if (localLinkedFileId != null) return EmbeddedDriveLinkAction.NONE
+    if (isKeptDecision) {
+        return if (isSignedIn && activeAccountKey != null) EmbeddedDriveLinkAction.AUTO_ATTACH else EmbeddedDriveLinkAction.NONE
+    }
+    if (isSignedIn && activeAccountKey != null && embeddedAccountKey.isNotBlank() && embeddedAccountKey == activeAccountKey) {
+        return EmbeddedDriveLinkAction.AUTO_ATTACH
+    }
+    return EmbeddedDriveLinkAction.PROMPT_FOREIGN
+}
 
 internal enum class SyncOneOutcomeType { SKIPPED, UNCHANGED, UPLOADED, DOWNLOADED, CONFLICT, ERROR }
 internal data class SyncOneOutcome(val type: SyncOneOutcomeType, val error: String? = null)

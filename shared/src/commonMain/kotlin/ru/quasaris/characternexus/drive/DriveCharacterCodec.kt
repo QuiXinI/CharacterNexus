@@ -29,7 +29,8 @@ object DriveCharacterCodec {
             uuid = "canonical",
             id = 0,
             folderUuid = null,
-            imageData = null
+            imageData = null,
+            driveLink = null
         )
         val buffer = Buffer()
         buffer.writeUtf8(hashJson.encodeToString<Character>(normalized))

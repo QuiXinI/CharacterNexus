@@ -41,10 +41,32 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
     val catalog by manager?.remoteCatalog?.collectAsState() ?: remember { mutableStateOf(emptyList<DriveCloudCharacterEntry>()) }
     val catalogLoading by manager?.isCatalogLoading?.collectAsState() ?: remember { mutableStateOf(false) }
     val syncRun by manager?.syncRunState?.collectAsState() ?: remember { mutableStateOf(DriveSyncRunState()) }
+    val syncItems by manager?.syncItems?.collectAsState() ?: remember { mutableStateOf(emptyMap<String, DriveSyncUiItem>()) }
     val lastAutoSyncAt by manager?.lastAutoSyncAt?.collectAsState() ?: remember { mutableLongStateOf(0L) }
+    val unlinkedCount = syncItems.values.count { !it.isLinked }
     var linkInput by remember { mutableStateOf("") }
     var linkInputError by remember { mutableStateOf<String?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var confirmBindAll by remember { mutableStateOf(false) }
+
+    if (confirmBindAll) {
+        AlertDialog(
+            onDismissRequest = { confirmBindAll = false },
+            title = { Text("Привязать всех персонажей к Диску?") },
+            text = {
+                Text("Персонажей без привязки: $unlinkedCount. Для каждого будет создан отдельный файл на вашем Google Диске с включённой синхронизацией. Уже привязанные персонажи не затрагиваются.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBindAll = false
+                    scope.launch { manager?.bindAllUnlinkedToDrive() }
+                }) { Text("Привязать ($unlinkedCount)") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBindAll = false }) { Text("Отмена") }
+            }
+        )
+    }
 
     if (confirmSignOut) {
         AlertDialog(
@@ -134,6 +156,14 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                         ) {
                             Text(if (authState.isBusy) "Вход…" else "Войти с Google")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = { confirmBindAll = true },
+                        enabled = manager != null && !syncRun.isRunning && unlinkedCount > 0,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (unlinkedCount > 0) "Привязать всех персонажей к Диску ($unlinkedCount)" else "Все персонажи уже привязаны к Диску")
                     }
 
                     if (authState.isBusy) {
@@ -260,6 +290,9 @@ fun DriveGlobalDialogs(
     val conflicts by manager.conflicts.collectAsState()
     val importState by manager.remoteImportState.collectAsState()
     val duplicatePrompt by manager.duplicatePrompt.collectAsState()
+    val foreignPrompt by manager.foreignLinkPrompt.collectAsState()
+    val ownSyncPrompt by manager.ownSyncPrompt.collectAsState()
+    val authState by manager.authState.collectAsState()
     var snackbarText by remember { mutableStateOf<String?>(null) }
     var resolvingConflict by remember { mutableStateOf(false) }
 
@@ -291,6 +324,92 @@ fun DriveGlobalDialogs(
             },
             dismissButton = {
                 TextButton(onClick = { manager.dismissIncomingLink() }) { Text("Отмена") }
+            }
+        )
+    }
+
+    foreignPrompt?.let { prompt ->
+        var foreignBusy by remember(prompt.localUuid, prompt.link.fileId) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!foreignBusy) manager.dismissForeignLinkPrompt() },
+            title = { Text("Привязка к Google Диску") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Персонаж: ${prompt.characterName}", fontWeight = FontWeight.SemiBold)
+                    val sourceAccount = prompt.link.accountEmail?.let { "аккаунта $it" } ?: "другого Диска (ID файла: ${prompt.link.fileId.take(10)}…)"
+                    Text("В файл персонажа вшита ссылка на файл на Google Диске $sourceAccount.", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (authState.isSignedIn) "Сейчас вы вошли как ${authState.email ?: "другой аккаунт"}." else "Сейчас вход в Google Диск не выполнен.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Оставить привязку - правки будут синхронизироваться с этим общим файлом. Если доступ к нему ещё не выдан вашему аккаунту, Google попросит выбрать файл.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Убрать ссылку - вырезать оригинальную привязку из персонажа. При следующем открытии предложим синхронизировать его уже с вашим Google Диском.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (foreignBusy) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Привязываем к файлу на Диске…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        enabled = !foreignBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            scope.launch {
+                                foreignBusy = true
+                                manager.keepForeignDriveLink()
+                                foreignBusy = false
+                            }
+                        }
+                    ) { Text("Привязать к этому Диску") }
+                    OutlinedButton(
+                        enabled = !foreignBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            scope.launch {
+                                foreignBusy = true
+                                manager.stripForeignDriveLink()
+                                foreignBusy = false
+                            }
+                        }
+                    ) { Text("Убрать ссылку (не привязывать)") }
+                    TextButton(
+                        enabled = !foreignBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { manager.dismissForeignLinkPrompt() }
+                    ) { Text("Решить позже") }
+                }
+            }
+        )
+    }
+
+    ownSyncPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { manager.dismissOwnSyncPrompt() },
+            title = { Text("Синхронизировать со своим Диском?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("У персонажа \"${prompt.characterName}\" больше нет чужой ссылки на Google Диск.")
+                    Text("Сохранить его в ваш аккаунт Google Диск и включить синхронизацию? Если вы не вошли в Google, сначала откроется вход.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { scope.launch { manager.confirmOwnDriveSync(prompt.localUuid) } }) {
+                    Text(if (authState.isSignedIn) "Сохранить на мой Диск" else "Войти и сохранить на мой Диск")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { manager.dismissOwnSyncPrompt() }) { Text("Не сейчас") }
             }
         )
     }

@@ -13,6 +13,8 @@ data class PersistedDriveStore(
     val preferredVisibility: Map<String, CharacterDriveVisibility> = emptyMap(),
     val folderIdsByAccount: Map<String, String> = emptyMap(),
     val dismissedFileIdsByAccount: Map<String, Set<String>> = emptyMap(),
+    val keptEmbeddedLinkKeys: Set<String> = emptySet(),
+    val pendingOwnSyncPromptUuids: Set<String> = emptySet(),
     val deviceId: String = ""
 )
 

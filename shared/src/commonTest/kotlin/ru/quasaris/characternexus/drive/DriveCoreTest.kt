@@ -40,6 +40,53 @@ class DriveCoreTest {
     }
 
     @Test
+    fun embeddedLinkDispositionHandlesOwnForeignNoAccountAndKept() {
+        val fileId = "1AbCdEfGhIjKlMnOpQr"
+        assertEquals(
+            EmbeddedDriveLinkAction.NONE,
+            decideEmbeddedDriveLinkAction(null, null, true, "accA", "accA", false)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.NONE,
+            decideEmbeddedDriveLinkAction(fileId, fileId, true, "accB", "accA", false)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.NONE,
+            decideEmbeddedDriveLinkAction(fileId, "otherFile", true, "accB", "accA", false)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.AUTO_ATTACH,
+            decideEmbeddedDriveLinkAction(fileId, null, true, "accA", "accA", false)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.PROMPT_FOREIGN,
+            decideEmbeddedDriveLinkAction(fileId, null, true, "accB", "accA", false)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.PROMPT_FOREIGN,
+            decideEmbeddedDriveLinkAction(fileId, null, false, null, "accA", false)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.NONE,
+            decideEmbeddedDriveLinkAction(fileId, null, false, null, "accA", true)
+        )
+        assertEquals(
+            EmbeddedDriveLinkAction.AUTO_ATTACH,
+            decideEmbeddedDriveLinkAction(fileId, null, true, "accB", "accA", true)
+        )
+    }
+
+    @Test
+    fun persistedStoreDecodesLegacyJsonWithoutEmbeddedLinkFields() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val legacy = """{"links":{},"preferredVisibility":{},"folderIdsByAccount":{},"dismissedFileIdsByAccount":{},"deviceId":"dev1"}"""
+        val decoded = json.decodeFromString(PersistedDriveStore.serializer(), legacy)
+        assertEquals("dev1", decoded.deviceId)
+        assertEquals(emptySet(), decoded.keptEmbeddedLinkKeys)
+        assertEquals(emptySet(), decoded.pendingOwnSyncPromptUuids)
+    }
+
+    @Test
     fun pkceMatchesRfc7636Vector() {
         val verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
         assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", DrivePkce.challenge(verifier))

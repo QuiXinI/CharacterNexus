@@ -547,6 +547,7 @@ fun App(
                                                     },
                                                     onImportCharacter = { importedCharacter ->
                                                         updateCharacter(importedCharacter)
+                                                        driveSyncManager.onCharactersImported(listOf(importedCharacter))
                                                         characters.clear()
                                                         characters.addAll(loadCharacters())
                                                     },
