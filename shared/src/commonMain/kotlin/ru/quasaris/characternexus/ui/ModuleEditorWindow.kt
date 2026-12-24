@@ -1,5 +1,8 @@
 package ru.quasaris.characternexus.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.quasaris.characternexus.backend.ModuleManager
@@ -35,7 +39,40 @@ private sealed interface EditorTarget {
     data class ItemTarget(val value: MagicItem?) : EditorTarget
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class TypeMeta(
+    val wireName: String,
+    val singularLabel: String,
+    val pluralLabel: String,
+    val icon: ImageVector
+)
+
+private val canonicalTypeOrder = listOf(
+    "spell",
+    "magic_item",
+    "class",
+    "subclass",
+    "species",
+    "feat"
+)
+
+private fun getTypeMeta(wireName: String): TypeMeta {
+    return when (wireName) {
+        "spell" -> TypeMeta("spell", "Заклинание", "Заклинания", Icons.Default.AutoFixHigh)
+        "magic_item" -> TypeMeta("magic_item", "Магический предмет", "Магические предметы", Icons.Default.Science)
+        "class" -> TypeMeta("class", "Класс", "Классы", Icons.Default.Shield)
+        "subclass" -> TypeMeta("subclass", "Подкласс", "Подклассы", Icons.Default.KeyboardDoubleArrowDown)
+        "species" -> TypeMeta("species", "Вид", "Виды", Icons.Default.Groups)
+        "feat" -> TypeMeta("feat", "Черта", "Черты", Icons.Default.Star)
+        else -> TypeMeta(
+            wireName = wireName,
+            singularLabel = wireName,
+            pluralLabel = wireName.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() },
+            icon = Icons.Default.Extension
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ModuleEditorWindow(
     moduleManager: ModuleManager,
@@ -50,6 +87,10 @@ fun ModuleEditorWindow(
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ModuleContent?>(null) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedTypeFilter by remember { mutableStateOf<String?>(null) }
+    var collapsedTypes by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val colorScheme = MaterialTheme.colorScheme
     val isOled = colorScheme.background == Color.Black
@@ -202,12 +243,45 @@ fun ModuleEditorWindow(
         )
     }
 
-    // Названия компонентов; пересчитываются после закрытия редактора.
+    // Названия компонентов; пересчитываются при изменении содержимого или закрытии редактора.
     val names = remember(manifest.contents, editor) {
         buildMap<String, String> {
             GlossaryType.entries.forEach { type ->
                 repository.entries(type).forEach { put("${type.wireName}:${it.id}", it.name) }
             }
+        }
+    }
+
+    // Все типы компонентов, представленные в модуле (в каноническом порядке)
+    val availableTypes = remember(manifest.contents) {
+        val presentTypes = manifest.contents.map { it.type }.distinct()
+        canonicalTypeOrder.filter { it in presentTypes } + presentTypes.filter { it !in canonicalTypeOrder }.sorted()
+    }
+
+    // Количество элементов каждого типа в исходном списке
+    val countsByType = remember(manifest.contents) {
+        manifest.contents.groupBy { it.type }.mapValues { it.value.size }
+    }
+
+    // Фильтрация компонентов по типу и поисковому запросу (русское название и ID)
+    val filteredContents = remember(manifest.contents, searchQuery, selectedTypeFilter, names) {
+        val query = searchQuery.trim()
+        manifest.contents.filter { content ->
+            val matchesType = selectedTypeFilter == null || content.type == selectedTypeFilter
+            val displayName = names["${content.type}:${content.id}"] ?: content.id
+            val matchesSearch = query.isEmpty() ||
+                    displayName.contains(query, ignoreCase = true) ||
+                    content.id.contains(query, ignoreCase = true)
+
+            matchesType && matchesSearch
+        }
+    }
+
+    // Группировка отфильтрованных элементов по типам
+    val groupedContents = remember(filteredContents, availableTypes) {
+        val grouped = filteredContents.groupBy { it.type }
+        availableTypes.mapNotNull { type ->
+            grouped[type]?.let { items -> type to items }
         }
     }
 
@@ -268,28 +342,182 @@ fun ModuleEditorWindow(
                         }
                     }
 
+                    if (manifest.contents.isNotEmpty()) {
+                        // Строка поиска
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Поиск по названию или ID...") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = "Поиск")
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Очистить")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+
+                        // Фильтры по типам (FilterChip)
+                        if (availableTypes.size > 1 || selectedTypeFilter != null) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                FilterChip(
+                                    selected = selectedTypeFilter == null,
+                                    onClick = { selectedTypeFilter = null },
+                                    label = { Text("Все (${manifest.contents.size})") }
+                                )
+                                availableTypes.forEach { typeWireName ->
+                                    val meta = getTypeMeta(typeWireName)
+                                    val count = countsByType[typeWireName] ?: 0
+                                    FilterChip(
+                                        selected = selectedTypeFilter == typeWireName,
+                                        onClick = {
+                                            selectedTypeFilter = if (selectedTypeFilter == typeWireName) null else typeWireName
+                                        },
+                                        label = { Text("${meta.pluralLabel} ($count)") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = meta.icon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Свернуть все / Развернуть все
+                        val presentGroupTypes = groupedContents.map { it.first }
+                        if (presentGroupTypes.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val allCollapsed = presentGroupTypes.all { it in collapsedTypes }
+                                TextButton(
+                                    onClick = {
+                                        collapsedTypes = if (allCollapsed) emptySet() else presentGroupTypes.toSet()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (allCollapsed) Icons.Default.UnfoldMore else Icons.Default.UnfoldLess,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (allCollapsed) "Развернуть все" else "Свернуть все",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Отрисовка списка или пустых состояний
                     if (manifest.contents.isEmpty()) {
                         Box(modifier = Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
                             Text("Нет компонентов", color = colorScheme.onSurfaceVariant)
                         }
-                    } else {
-                        manifest.contents.forEach { content ->
-                            ComponentItem(
-                                content = content,
-                                displayName = names["${content.type}:${content.id}"] ?: content.id,
-                                onEdit = {
-                                    when (GlossaryType.fromWireName(content.type)) {
-                                        GlossaryType.SPELL -> repository.allSpells().find { it.id == content.id }?.let { editor = EditorTarget.SpellTarget(it) }
-                                        GlossaryType.CLASS -> repository.classById(content.id)?.let { editor = EditorTarget.ClassTarget(it) }
-                                        GlossaryType.SUBCLASS -> repository.subclasses().find { it.id == content.id }?.let { editor = EditorTarget.SubclassTarget(it) }
-                                        GlossaryType.SPECIES -> repository.species().find { it.id == content.id }?.let { editor = EditorTarget.SpeciesTarget(it) }
-                                        GlossaryType.FEAT -> repository.feats().find { it.id == content.id }?.let { editor = EditorTarget.FeatTarget(it) }
-                                        GlossaryType.MAGIC_ITEM -> repository.magicItems().find { it.id == content.id }?.let { editor = EditorTarget.ItemTarget(it) }
-                                        null -> {}
-                                    }
-                                },
-                                onDelete = { deleteTarget = content }
+                    } else if (filteredContents.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SearchOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(40.dp),
+                                tint = colorScheme.onSurfaceVariant
                             )
+                            Text(
+                                text = "Компоненты не найдены",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (searchQuery.isNotBlank()) "По запросу «$searchQuery» ничего не найдено" else "Нет компонентов выбранного типа",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = {
+                                    searchQuery = ""
+                                    selectedTypeFilter = null
+                                },
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                Text("Сбросить фильтры")
+                            }
+                        }
+                    } else {
+                        groupedContents.forEach { (typeWireName, items) ->
+                            val meta = getTypeMeta(typeWireName)
+                            val isCollapsed = typeWireName in collapsedTypes
+
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TypeGroupHeader(
+                                    meta = meta,
+                                    count = items.size,
+                                    isExpanded = !isCollapsed,
+                                    onToggle = {
+                                        collapsedTypes = if (isCollapsed) {
+                                            collapsedTypes - typeWireName
+                                        } else {
+                                            collapsedTypes + typeWireName
+                                        }
+                                    }
+                                )
+
+                                AnimatedVisibility(
+                                    visible = !isCollapsed,
+                                    enter = expandVertically(),
+                                    exit = shrinkVertically()
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items.forEach { content ->
+                                            ComponentItem(
+                                                content = content,
+                                                displayName = names["${content.type}:${content.id}"] ?: content.id,
+                                                onEdit = {
+                                                    when (GlossaryType.fromWireName(content.type)) {
+                                                        GlossaryType.SPELL -> repository.allSpells().find { it.id == content.id }?.let { editor = EditorTarget.SpellTarget(it) }
+                                                        GlossaryType.CLASS -> repository.classById(content.id)?.let { editor = EditorTarget.ClassTarget(it) }
+                                                        GlossaryType.SUBCLASS -> repository.subclasses().find { it.id == content.id }?.let { editor = EditorTarget.SubclassTarget(it) }
+                                                        GlossaryType.SPECIES -> repository.species().find { it.id == content.id }?.let { editor = EditorTarget.SpeciesTarget(it) }
+                                                        GlossaryType.FEAT -> repository.feats().find { it.id == content.id }?.let { editor = EditorTarget.FeatTarget(it) }
+                                                        GlossaryType.MAGIC_ITEM -> repository.magicItems().find { it.id == content.id }?.let { editor = EditorTarget.ItemTarget(it) }
+                                                        null -> {}
+                                                    }
+                                                },
+                                                onDelete = { deleteTarget = content }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -316,37 +544,81 @@ fun ModuleEditorWindow(
 }
 
 @Composable
+private fun TypeGroupHeader(
+    meta: TypeMeta,
+    count: Int,
+    isExpanded: Boolean,
+    onToggle: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(16.dp),
+        color = colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = meta.icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = colorScheme.primary
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = meta.pluralLabel,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = if (isExpanded) "Свернуть" else "Развернуть",
+                tint = colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 fun ComponentItem(content: ModuleContent, displayName: String, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
-    val typeLabel = when (content.type) {
-        "spell" -> "Заклинание"
-        "magic_item" -> "Магический предмет"
-        "class" -> "Класс"
-        "subclass" -> "Подкласс"
-        "species" -> "Вид"
-        "feat" -> "Черта"
-        else -> content.type
-    }
-    Surface(onClick = onEdit, shape = RoundedCornerShape(20.dp), color = colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val meta = getTypeMeta(content.type)
+    Surface(onClick = onEdit, shape = RoundedCornerShape(16.dp), color = colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = when (content.type) {
-                    "spell" -> Icons.Default.AutoFixHigh
-                    "magic_item" -> Icons.Default.Science
-                    "class" -> Icons.Default.Shield
-                    "subclass" -> Icons.Default.KeyboardDoubleArrowDown
-                    "feat" -> Icons.Default.Star
-                    "species" -> Icons.Default.Groups
-                    else -> Icons.Default.Extension
-                },
+                imageVector = meta.icon,
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(22.dp),
                 tint = colorScheme.primary
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                Text(typeLabel, style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(meta.singularLabel, style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+                    Text("·", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+                    Text("id: ${content.id}", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
+                }
             }
             IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Удалить", Modifier.size(20.dp), tint = colorScheme.error) }
         }

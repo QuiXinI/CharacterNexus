@@ -324,6 +324,14 @@ fun SpellConfigContent(
                         shape = RoundedCornerShape(8.dp)
                     )
 
+                    OutlinedTextField(
+                        value = state.source,
+                        onValueChange = { onStateChange(state.copy(source = it)) },
+                        label = { Text("Источник (книга)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+
                     // Version
                     Column {
                         SpellCardSectionTitle("ВЕРСИЯ")

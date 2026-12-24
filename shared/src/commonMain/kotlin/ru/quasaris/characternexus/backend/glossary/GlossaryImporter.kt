@@ -113,7 +113,9 @@ class GlossaryImporter(
             when (type) {
                 GlossaryType.SPELL -> {
                     val spell = GlossaryJson.decodeFromString<SpellCard>(text)
-                    spellbookManager.addOrUpdateSpell(spell.copy(source = manifest.name, sourceModuleId = manifest.id))
+                    spellbookManager.addOrUpdateSpell(
+                        spell.copy(source = spell.source.ifBlank { manifest.name }, sourceModuleId = manifest.id)
+                    )
                 }
                 GlossaryType.CLASS -> GlossaryJson.decodeFromString(ClassDefinition.serializer(), text)
                     .copy(source = manifest.name, sourceModuleId = manifest.id)
