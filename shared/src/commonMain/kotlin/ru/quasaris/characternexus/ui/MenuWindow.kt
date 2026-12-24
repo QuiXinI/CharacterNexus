@@ -252,6 +252,7 @@ fun MenuWindow(
     var folderToManage by remember { mutableStateOf<CharacterFolder?>(null) }
     var showFolderDeleteConfirm by remember { mutableStateOf(false) }
     var showFolderDeleteAllConfirm by remember { mutableStateOf(false) }
+    var showMultiSelectFolderDeleteConfirm by remember { mutableStateOf(false) }
 
     var showMoveToFolderSheet by remember { mutableStateOf(false) }
 
@@ -771,13 +772,14 @@ fun MenuWindow(
                                 val selectedChars = selectedIds.filter { uuid -> characters.any { it.uuid == uuid } }
                                 val selectedFolders = selectedIds.filter { uuid -> folders.any { it.uuid == uuid } }
 
-                                if (selectedChars.isNotEmpty()) {
-                                    onDeleteCharacters(selectedChars)
-                                }
                                 if (selectedFolders.isNotEmpty()) {
-                                    selectedFolders.forEach { onDeleteFolder(it, false) }
+                                    showMultiSelectFolderDeleteConfirm = true
+                                } else {
+                                    if (selectedChars.isNotEmpty()) {
+                                        onDeleteCharacters(selectedChars)
+                                    }
+                                    selectedIds.clear()
                                 }
-                                selectedIds.clear()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -994,7 +996,7 @@ fun MenuWindow(
                                 Spacer(Modifier.width(16.dp))
                                 Column {
                                     Text("Удалить папку с персонажами", style = MaterialTheme.typography.bodyLarge, color = colorScheme.error)
-                                    Text("Папка и все персонажи внутри будут удалены", style = MaterialTheme.typography.bodySmall, color = colorScheme.error.copy(alpha = 0.8f))
+                                    Text("Папка, подпапки и все персонажи внутри будут удалены", style = MaterialTheme.typography.bodySmall, color = colorScheme.error.copy(alpha = 0.8f))
                                 }
                             }
                         }
@@ -1073,11 +1075,40 @@ fun MenuWindow(
             )
         }
 
+        if (showMultiSelectFolderDeleteConfirm) {
+            val selectedFolders = selectedIds.filter { uuid -> folders.any { it.uuid == uuid } }
+            AlertDialog(
+                onDismissRequest = { showMultiSelectFolderDeleteConfirm = false },
+                title = { Text("Удалить папки с персонажами?") },
+                text = { Text("Вы уверены, что хотите удалить выбранные папки (${selectedFolders.size}) вместе со всеми вложенными папками и персонажами? Это действие нельзя отменить.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val selectedChars = selectedIds.filter { uuid -> characters.any { it.uuid == uuid } }
+                            val charsInSelectedFolders = getAllCharactersForUuids(selectedFolders, folders, characters).toSet()
+                            val remainingChars = selectedChars.filter { it !in charsInSelectedFolders }
+
+                            selectedFolders.forEach { onDeleteFolder(it, true) }
+                            if (remainingChars.isNotEmpty()) {
+                                onDeleteCharacters(remainingChars)
+                            }
+                            selectedIds.clear()
+                            showMultiSelectFolderDeleteConfirm = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Удалить всё") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showMultiSelectFolderDeleteConfirm = false }) { Text("Отмена") }
+                }
+            )
+        }
+
         if (showFolderDeleteAllConfirm && folderToManage != null) {
             AlertDialog(
                 onDismissRequest = { showFolderDeleteAllConfirm = false },
                 title = { Text("Удалить папку с персонажами?") },
-                text = { Text("Вы уверены, что хотите удалить папку '${folderToManage!!.name}' и всех персонажей внутри неё? Это действие нельзя отменить.") },
+                text = { Text("Вы уверены, что хотите удалить папку '${folderToManage!!.name}' вместе со всеми вложенными папками и персонажами внутри неё? Это действие нельзя отменить.") },
                 confirmButton = {
                     Button(
                         onClick = {
