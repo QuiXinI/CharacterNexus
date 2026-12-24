@@ -32,6 +32,7 @@ import ru.quasaris.characternexus.ui.theme.hazePopover
 fun AvatarPopup(
     hasImage: Boolean,
     onSettingsClick: () -> Unit,
+    onShareLinkClick: (() -> Unit)? = null,
     onImagePickerClick: () -> Unit,
     onExportSheetClick: () -> Unit,
     onExportPortraitClick: () -> Unit = {},
@@ -84,6 +85,17 @@ fun AvatarPopup(
                             onDismiss()
                         }
                     )
+
+                    if (onShareLinkClick != null) {
+                        AvatarPopupItem(
+                            icon = Icons.Default.Share,
+                            text = "Поделиться по ссылке",
+                            onClick = {
+                                onShareLinkClick()
+                                onDismiss()
+                            }
+                        )
+                    }
 
                     AvatarPopupItem(
                         icon = Icons.Default.Download,

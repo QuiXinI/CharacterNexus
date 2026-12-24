@@ -121,6 +121,7 @@ fun CharacterHeader(
     val inspirationRotation by androidx.compose.animation.core.animateFloatAsState(if (hasInspiration) 0f else 45f)
     val inspirationScale by androidx.compose.animation.core.animateFloatAsState(if (hasInspiration) 1f else 0.8f)
     val isOled = colorScheme.background == Color.Black
+    var showDriveShareDialog by remember(characterUuid) { mutableStateOf(false) }
 
     var totalDrag by remember { mutableStateOf(0f) }
 
@@ -226,6 +227,12 @@ fun CharacterHeader(
                             settingsViewModel = settingsViewModel
                         )
                     }
+                    if (showDriveShareDialog && characterUuid.isNotBlank()) {
+                        DriveQuickShareDialog(
+                            localUuid = characterUuid,
+                            onDismiss = { showDriveShareDialog = false }
+                        )
+                    }
                 }
 
                 if (debugInfoEnabled && onDebugClick != null) {
@@ -298,6 +305,10 @@ fun CharacterHeader(
                         AvatarPopup(
                             hasImage = characterImageData != null,
                             onSettingsClick = onSettingsClick,
+                            onShareLinkClick = if (characterUuid.isBlank()) null else { {
+                                onDismissAvatarMenu()
+                                showDriveShareDialog = true
+                            } },
                             onImagePickerClick = onImagePickerClick,
                             onExportSheetClick = onExportSheetClick,
                             onExportPortraitClick = onExportPortraitClick,

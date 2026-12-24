@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -35,6 +36,7 @@ fun DriveCharacterSyncContent(localUuid: String) {
     var busyAction by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var showUnlinkConfirm by remember { mutableStateOf(false) }
+    var showQuickShare by remember(localUuid) { mutableStateOf(false) }
 
     if (manager == null) {
         Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
@@ -60,6 +62,10 @@ fun DriveCharacterSyncContent(localUuid: String) {
         )
     }
 
+    if (showQuickShare) {
+        DriveQuickShareDialog(localUuid = localUuid, onDismiss = { showQuickShare = false })
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -68,7 +74,13 @@ fun DriveCharacterSyncContent(localUuid: String) {
             .padding(bottom = 72.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        DriveActionNoticeBanner(manager)
         SectionHeader("Google Диск")
+
+        Button(
+            onClick = { showQuickShare = true },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (item?.isLinked == true) "Получить или скопировать ссылку" else "Поделиться по ссылке") }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -244,4 +256,122 @@ internal fun formatDriveDate(epochMs: Long): String {
     } catch (_: Throwable) {
         epochMs.toString()
     }
+}
+
+
+@Composable
+fun DriveActionNoticeBanner(manager: DriveSyncManager) {
+    val notice by manager.actionNotice.collectAsState()
+    val text = notice ?: return
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { manager.dismissNotice() }) { Text("×") }
+        }
+    }
+}
+
+@Composable
+fun DriveQuickShareDialog(localUuid: String, onDismiss: () -> Unit) {
+    val manager = LocalDriveSyncManager.current
+    val scope = rememberCoroutineScope()
+    val syncItems by manager?.syncItems?.collectAsState() ?: remember { mutableStateOf(emptyMap()) }
+    val item = syncItems[localUuid]
+    var busy by remember { mutableStateOf(false) }
+    var url by remember(localUuid) { mutableStateOf<String?>(null) }
+    var copied by remember(localUuid) { mutableStateOf(false) }
+    var errorText by remember(localUuid) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(localUuid, item?.visibility, item?.isLinked) {
+        if (url == null && manager != null && item?.visibility == CharacterDriveVisibility.LINK_PUBLIC && item.isLinked) {
+            url = manager.getShareUrl(localUuid)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Ссылка на персонажа") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Ссылка ведёт на NexusHomepage: там получателю предложат открыть приложение, добавить персонажа в веб-версию или скачать приложение. Любой пользователь с этой ссылкой сможет редактировать этого персонажа.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (busy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("Сохраняем на Диск и проверяем настройки доступа…", style = MaterialTheme.typography.bodySmall)
+                }
+                errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+
+                url?.let { link ->
+                    SelectionContainer {
+                        OutlinedTextField(
+                            value = link,
+                            onValueChange = {},
+                            readOnly = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Ссылка (NexusHomepage)") }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    enabled = !busy && manager != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val m = manager ?: return@Button
+                        scope.launch {
+                            busy = true
+                            errorText = null
+                            copied = false
+                            m.createOrEnableShareLink(localUuid)
+                                .onSuccess { created ->
+                                    url = created
+                                    PlatformUtils.setClipboardText("Character Nexus Drive link", created)
+                                    copied = true
+                                }
+                                .onFailure { errorText = it.message ?: "Не удалось создать ссылку" }
+                            busy = false
+                        }
+                    }
+                ) {
+                    Text(
+                        when {
+                            busy -> "Подождите…"
+                            url != null -> "Обновить и снова скопировать"
+                            else -> "Сохранить и получить ссылку"
+                        }
+                    )
+                }
+                if (url != null) {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            PlatformUtils.setClipboardText("Character Nexus Drive link", url!!)
+                            copied = true
+                        }
+                    ) { Text(if (copied) "Ссылка скопирована ✓" else "Скопировать ссылку") }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Закрыть") }
+        }
+    )
 }

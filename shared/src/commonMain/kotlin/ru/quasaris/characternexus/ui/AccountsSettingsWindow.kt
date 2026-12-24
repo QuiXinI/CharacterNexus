@@ -40,6 +40,8 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
     val authState by manager?.authState?.collectAsState() ?: remember { mutableStateOf(DriveAuthUiState()) }
     val catalog by manager?.remoteCatalog?.collectAsState() ?: remember { mutableStateOf(emptyList<DriveCloudCharacterEntry>()) }
     val catalogLoading by manager?.isCatalogLoading?.collectAsState() ?: remember { mutableStateOf(false) }
+    val syncRun by manager?.syncRunState?.collectAsState() ?: remember { mutableStateOf(DriveSyncRunState()) }
+    val lastAutoSyncAt by manager?.lastAutoSyncAt?.collectAsState() ?: remember { mutableLongStateOf(0L) }
     var linkInput by remember { mutableStateOf("") }
     var linkInputError by remember { mutableStateOf<String?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -82,6 +84,9 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (manager != null) {
+                DriveActionNoticeBanner(manager)
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -106,9 +111,18 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                         }
                         Button(
                             onClick = { scope.launch { manager?.syncNow() } },
-                            enabled = !authState.isBusy,
+                            enabled = !authState.isBusy && !syncRun.isRunning,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Синхронизировать всё сейчас") }
+                        ) { Text(if (syncRun.isRunning) "Синхронизация идёт…" else "Синхронизировать всё сейчас") }
+                        if (syncRun.isRunning) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(syncRun.label ?: "Синхронизация…", style = MaterialTheme.typography.bodySmall)
+                        } else if (syncRun.lastSummary != null) {
+                            Text(syncRun.lastSummary!!, style = MaterialTheme.typography.bodySmall, color = colorScheme.primary)
+                        }
+                        if (lastAutoSyncAt > 0L) {
+                            Text("Последняя фоновая проверка: ${formatDriveDate(lastAutoSyncAt)}", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+                        }
                         OutlinedButton(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Выйти из аккаунта")
                         }
@@ -204,10 +218,26 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                                 color = colorScheme.onSurfaceVariant
                             )
                             if (entry.alreadyOnDevice) {
-                                Text("Уже есть на этом устройстве", style = MaterialTheme.typography.labelMedium, color = colorScheme.primary)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Уже есть на устройстве", style = MaterialTheme.typography.labelMedium, color = colorScheme.primary)
+                                    TextButton(
+                                        onClick = { entry.localUuidOnDevice?.let { manager?.openLocalCharacter(it) } },
+                                        enabled = entry.localUuidOnDevice != null
+                                    ) { Text("Открыть") }
+                                }
+                                TextButton(onClick = { scope.launch { manager?.downloadExplicitCopy(entry) } }) {
+                                    Text("Скачать отдельной копией")
+                                }
                             } else {
                                 TextButton(onClick = { scope.launch { manager?.downloadCatalogEntry(entry) } }) {
                                     Text("Загрузить на устройство")
+                                }
+                                if (entry.matchingLocalCount > 0) {
+                                    Text("Есть локальный персонаж с таким именем - предложим привязку, замену или копию", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
                                 }
                             }
                         }
@@ -228,6 +258,8 @@ fun DriveGlobalDialogs(
     val incoming by manager.incomingLinkPrompt.collectAsState()
     val remotePrompt by manager.remoteImportPrompt.collectAsState()
     val conflicts by manager.conflicts.collectAsState()
+    val importState by manager.remoteImportState.collectAsState()
+    val duplicatePrompt by manager.duplicatePrompt.collectAsState()
     var snackbarText by remember { mutableStateOf<String?>(null) }
     var resolvingConflict by remember { mutableStateOf(false) }
 
@@ -271,17 +303,22 @@ fun DriveGlobalDialogs(
             onDismissRequest = { manager.dismissRemoteImportPrompt() },
             title = { Text("Персонажи на Google Диске") },
             text = {
-                Column(modifier = Modifier.heightIn(max = 420.dp)) {
-                    Text("В аккаунте ${prompt.accountEmail} найдены персонажи, которых нет на этом устройстве. Что загрузить?", style = MaterialTheme.typography.bodySmall)
-                    Spacer(modifier = Modifier.height(12.dp))
+                Column(modifier = Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("В аккаунте ${prompt.accountEmail} найдены персонажи, которые ещё не привязаны к этому устройству.", style = MaterialTheme.typography.bodySmall)
+                    Text("Совпадающие по содержимому персонажи привязываются автоматически. Если имя совпадает с локальным, персонаж привязывается без создания дубликата, а при расхождении версий предлагается выбор.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (importState.progressText != null) {
+                        Text(importState.progressText!!, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        if (importState.isRunning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         prompt.candidates.forEach { entry ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
                                 Checkbox(
                                     checked = entry.fileId in selectedIds,
+                                    enabled = !importState.isRunning,
                                     onCheckedChange = { checked ->
                                         selectedIds = if (checked) selectedIds + entry.fileId else selectedIds - entry.fileId
                                     }
@@ -289,8 +326,17 @@ fun DriveGlobalDialogs(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(if (entry.isOwner) "Ваш файл" else "Общий с вами файл", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val err = importState.errors[entry.fileId]
+                                    if (err != null) {
+                                        Text("Ошибка: $err", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
+                        }
+                    }
+                    importState.progressText?.let { p ->
+                        if (!importState.isRunning && importState.errors.isNotEmpty()) {
+                            Text("Ошибок: ${importState.errors.size}. Устраните причину и нажмите \"Повторить\" или закройте окно.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -301,11 +347,82 @@ fun DriveGlobalDialogs(
                         val chosen = prompt.candidates.filter { it.fileId in selectedIds }
                         scope.launch { manager.downloadSelectedFromCloud(chosen) }
                     },
-                    enabled = selectedIds.isNotEmpty()
-                ) { Text("Загрузить (${selectedIds.size})") }
+                    enabled = selectedIds.isNotEmpty() && !importState.isRunning
+                ) { Text(if (importState.isRunning) "Загрузка…" else if (importState.errors.isEmpty()) "Загрузить (${selectedIds.size})" else "Повторить (${selectedIds.size})") }
             },
             dismissButton = {
-                TextButton(onClick = { manager.dismissRemoteImportPrompt() }) { Text("Не сейчас") }
+                TextButton(onClick = { manager.dismissRemoteImportPrompt() }, enabled = !importState.isRunning) { Text("Закрыть") }
+            }
+        )
+    }
+
+    duplicatePrompt?.let { prompt ->
+        var selectedLocal by remember(prompt.matches.map { it.uuid }) { mutableStateOf(prompt.matches.firstOrNull()?.uuid) }
+        var busyChoice by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!busyChoice) manager.dismissDuplicatePrompt() },
+            title = { Text("Такой персонаж уже есть на устройстве") },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Для \"${prompt.entry.name}\" найден локальный персонаж с тем же именем (или UUID). Выберите, как его использовать с файлом на Диске:", style = MaterialTheme.typography.bodySmall)
+                    prompt.matches.forEach { option ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            RadioButton(
+                                selected = selectedLocal == option.uuid,
+                                onClick = { selectedLocal = option.uuid },
+                                enabled = !busyChoice
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(option.title, fontWeight = FontWeight.SemiBold)
+                                if (option.subtitle.isNotBlank()) Text(option.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (busyChoice) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Выполняем операцию…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        enabled = !busyChoice && selectedLocal != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            busyChoice = true
+                            scope.launch {
+                                manager.resolveDuplicateDownload(DuplicateDownloadAction.LINK_EXISTING, selectedLocal)
+                                busyChoice = false
+                            }
+                        }
+                    ) { Text("Привязать существующего персонажа (без перезаписи)") }
+                    OutlinedButton(
+                        enabled = !busyChoice && selectedLocal != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            busyChoice = true
+                            scope.launch {
+                                manager.resolveDuplicateDownload(DuplicateDownloadAction.REPLACE_LOCAL, selectedLocal)
+                                busyChoice = false
+                            }
+                        }
+                    ) { Text("Заменить локального персонажа версией с Диска") }
+                    OutlinedButton(
+                        enabled = !busyChoice,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            busyChoice = true
+                            scope.launch {
+                                manager.resolveDuplicateDownload(DuplicateDownloadAction.DOWNLOAD_COPY, selectedLocal)
+                                busyChoice = false
+                            }
+                        }
+                    ) { Text("Скачать отдельной копией") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { manager.dismissDuplicatePrompt() }, enabled = !busyChoice) { Text("Отмена") }
             }
         )
     }
