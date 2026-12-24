@@ -29,6 +29,12 @@ class CharacterRepository(
 
     private val fullCharactersCache = mutableMapOf<String, Character>()
 
+    var onLocalCharacterChanged: ((Character) -> Unit)? = null
+    var onLocalCharactersDeleted: ((Collection<String>) -> Unit)? = null
+
+    private val _externalCharacterVersions = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val externalCharacterVersions: StateFlow<Map<String, Long>> = _externalCharacterVersions.asStateFlow()
+
     init {
         appScope.launch {
             loadSummaries()
@@ -196,6 +202,36 @@ class CharacterRepository(
         }
 
         saveCharacterDebounced(character)
+        onLocalCharacterChanged?.invoke(character)
+    }
+
+    suspend fun applyExternalCharacter(character: Character) = withContext(ioDispatcher) {
+        val existingSummary = _charactersSummaryState.value.find { it.uuid == character.uuid }
+        val effectiveFolder = existingSummary?.folderUuid ?: character.folderUuid
+        val normalized = character.copy(folderUuid = effectiveFolder)
+        fullCharactersCache[normalized.uuid] = normalized
+        ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(normalized.uuid)
+
+        val currentSummaries = _charactersSummaryState.value.toMutableList()
+        val index = currentSummaries.indexOfFirst { it.uuid == normalized.uuid }
+        val newSummary = normalized.toSummary(effectiveFolder)
+        if (index != -1) currentSummaries[index] = newSummary else currentSummaries.add(newSummary)
+        _charactersSummaryState.value = currentSummaries
+
+        if (_globalOrderState.value.none { it == normalized.uuid }) {
+            _globalOrderState.value = _globalOrderState.value + normalized.uuid
+        }
+
+        storage.saveCharacter(normalized)
+        saveListStateMutex.withLock {
+            storage.saveListState(CharacterListState(
+                characters = _charactersSummaryState.value,
+                folders = _foldersState.value,
+                globalOrder = _globalOrderState.value
+            ))
+        }
+        _externalCharacterVersions.value = _externalCharacterVersions.value +
+            (normalized.uuid to ((_externalCharacterVersions.value[normalized.uuid] ?: 0L) + 1L))
     }
 
     private val saveJobs = mutableMapOf<String, Job>()
@@ -212,6 +248,7 @@ class CharacterRepository(
     fun deleteCharacters(uuids: Collection<String>) {
         if (uuids.isEmpty()) return
         val uuidsSet = uuids.toSet()
+        onLocalCharactersDeleted?.invoke(uuidsSet)
 
         _charactersSummaryState.value = _charactersSummaryState.value.filter { it.uuid !in uuidsSet }
         _globalOrderState.value = _globalOrderState.value.filter { it !in uuidsSet }
@@ -232,6 +269,7 @@ class CharacterRepository(
         onProgress: (current: Int, total: Int, charName: String, logMsg: String) -> Unit
     ) = withContext(ioDispatcher) {
         if (uuids.isEmpty()) return@withContext
+        onLocalCharactersDeleted?.invoke(uuids)
         val uuidsList = uuids.toList()
         val total = uuidsList.size
         val uuidsSet = uuids.toSet()

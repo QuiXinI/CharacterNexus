@@ -1,0 +1,48 @@
+package ru.quasaris.characternexus.drive
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class DriveCoreTest {
+    @Test
+    fun syncActionDetectsLocalRemoteAndConflict() {
+        assertEquals(DriveSyncAction.NONE, decideDriveSyncAction("a", "a", "a", false))
+        assertEquals(DriveSyncAction.UPLOAD_LOCAL, decideDriveSyncAction("b", "a", "a", true))
+        assertEquals(DriveSyncAction.UPLOAD_LOCAL, decideDriveSyncAction("b", "a", "a", false))
+        assertEquals(DriveSyncAction.DOWNLOAD_REMOTE, decideDriveSyncAction("a", "a", "b", false))
+        assertEquals(DriveSyncAction.CONFLICT, decideDriveSyncAction("b", "a", "c", true))
+        assertEquals(DriveSyncAction.CONFLICT, decideDriveSyncAction("b", "a", "c", false))
+    }
+
+    @Test
+    fun syncActionTreatsRemoteMetadataOnlyVersionChangeAsUnchangedWhenHashMatches() {
+        assertEquals(DriveSyncAction.UPLOAD_LOCAL, decideDriveSyncAction("local-new", "base", "base", false))
+        assertEquals(DriveSyncAction.NONE, decideDriveSyncAction("base", "base", "base", false))
+    }
+
+    @Test
+    fun shareLinkRoundTripAndFallbackFormats() {
+        val target = DriveShareTarget("1AbCdEfGhIjKlMnOpQr", "rk+/=-_~value", "Гэндальф & Компания")
+        val url = DriveLinks.webShareUrl(target)
+        assertEquals(target, DriveLinks.parse(url))
+        assertEquals(target.fileId, DriveLinks.parse(DriveLinks.nativeDeepLink(target))?.fileId)
+        assertEquals(target.resourceKey, DriveLinks.parse(DriveLinks.nativeDeepLink(target))?.resourceKey)
+        assertEquals(target, DriveLinks.parse(DriveLinks.webAppUrl(target)))
+        assertEquals(
+            "1AbCdEfGhIjKlMnOpQr",
+            DriveLinks.parse("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQr/view?usp=sharing")?.fileId
+        )
+        assertNotNull(DriveLinks.parse("characternexus://drive?f=1AbCdEfGhIjKlMnOpQr"))
+        assertNull(DriveLinks.parse("https://example.com/?f=short"))
+        assertNull(DriveLinks.parse(""))
+    }
+
+    @Test
+    fun queryParserDecodesUnicodeAndSpecialChars() {
+        val map = DriveLinks.parseQuery("a=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82&b=x+y%26z")
+        assertEquals("Привет", map["a"])
+        assertEquals("x y&z", map["b"])
+    }
+}

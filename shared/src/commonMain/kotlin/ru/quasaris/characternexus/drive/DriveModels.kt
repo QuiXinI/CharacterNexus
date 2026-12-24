@@ -1,0 +1,182 @@
+package ru.quasaris.characternexus.drive
+
+import kotlinx.serialization.Serializable
+
+const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+const val DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"
+const val DRIVE_FILE_MIME = "application/zip"
+const val SYNC_FOLDER_NAME = "Character Nexus Sync"
+const val SYNC_INDEX_FILE_NAME = "character-nexus-index.json"
+const val PROP_KIND = "cnKind"
+const val KIND_CHARACTER = "character-v1"
+const val KIND_INDEX = "index-v1"
+const val KIND_FOLDER = "folder-v1"
+const val PROP_HASH = "cnHash"
+const val PROP_UPDATED_AT = "cnUpdatedAt"
+const val PROP_WRITER = "cnWriter"
+const val PROP_CANONICAL_UUID = "cnUuid"
+
+@Serializable
+enum class CharacterDriveVisibility {
+    PRIVATE,
+    LINK_PUBLIC
+}
+
+enum class DriveSyncAction {
+    NONE,
+    UPLOAD_LOCAL,
+    DOWNLOAD_REMOTE,
+    CONFLICT
+}
+
+fun decideDriveSyncAction(
+    localContentHash: String,
+    lastSyncedContentHash: String?,
+    remoteContentHash: String?,
+    isDirty: Boolean
+): DriveSyncAction {
+    val localChanged = isDirty || lastSyncedContentHash == null || localContentHash != lastSyncedContentHash
+    val remoteChanged = remoteContentHash != null &&
+        lastSyncedContentHash != null &&
+        remoteContentHash != lastSyncedContentHash
+
+    return when {
+        localChanged && remoteChanged -> DriveSyncAction.CONFLICT
+        localChanged -> DriveSyncAction.UPLOAD_LOCAL
+        remoteChanged -> DriveSyncAction.DOWNLOAD_REMOTE
+        else -> DriveSyncAction.NONE
+    }
+}
+
+@Serializable
+data class DriveCharacterLink(
+    val localUuid: String,
+    val accountKey: String = "",
+    val fileId: String,
+    val resourceKey: String? = null,
+    val canonicalCharacterUuid: String,
+    val visibility: CharacterDriveVisibility = CharacterDriveVisibility.PRIVATE,
+    val publicPermissionId: String? = null,
+    val lastSyncedContentHash: String? = null,
+    val lastSyncedVersion: String? = null,
+    val lastSyncedModifiedTime: String? = null,
+    val lastUploadedAt: Long = 0L,
+    val lastSyncedAt: Long = 0L,
+    val localUpdatedAt: Long = 0L,
+    val isDirty: Boolean = false,
+    val canShare: Boolean = true,
+    val isOwner: Boolean = true
+)
+
+@Serializable
+data class DriveLinkPreferences(
+    val preferredVisibility: Map<String, CharacterDriveVisibility> = emptyMap(),
+    val lastKnownEmail: String? = null,
+    val deviceId: String = ""
+)
+
+@Serializable
+data class DriveAuthPersisted(
+    val refreshToken: String? = null,
+    val accessToken: String? = null,
+    val expiresAt: Long = 0L,
+    val accountEmail: String? = null,
+    val accountDisplayName: String? = null
+)
+
+data class DriveAccountInfo(
+    val key: String,
+    val email: String,
+    val displayName: String
+)
+
+data class DriveRemoteFile(
+    val id: String,
+    val name: String,
+    val mimeType: String = "",
+    val version: String? = null,
+    val modifiedTime: String? = null,
+    val headRevisionId: String? = null,
+    val resourceKey: String? = null,
+    val properties: Map<String, String> = emptyMap(),
+    val webViewLink: String? = null,
+    val canEdit: Boolean = true,
+    val canShare: Boolean = true,
+    val isOwner: Boolean = false
+) {
+    val contentHash: String? get() = properties[PROP_HASH]
+    val canonicalUuid: String? get() = properties[PROP_CANONICAL_UUID]
+}
+
+data class DriveCloudCharacterEntry(
+    val fileId: String,
+    val resourceKey: String? = null,
+    val name: String,
+    val canonicalUuid: String,
+    val modifiedTime: String? = null,
+    val updatedAt: Long = 0L,
+    val writerLabel: String = "",
+    val isOwner: Boolean = false,
+    val alreadyOnDevice: Boolean = false
+)
+
+data class DriveShareTarget(
+    val fileId: String,
+    val resourceKey: String? = null,
+    val characterName: String? = null
+)
+
+sealed class DriveLinkEvent {
+    data class OpenShare(val target: DriveShareTarget) : DriveLinkEvent()
+}
+
+enum class DriveConflictChoice {
+    KEEP_LOCAL,
+    KEEP_REMOTE,
+    SAVE_BOTH
+}
+
+data class DriveConflictPrompt(
+    val localUuid: String,
+    val characterName: String,
+    val localModifiedAt: Long,
+    val remoteModifiedTime: String?,
+    val remoteUpdatedAt: Long,
+    val remoteWriter: String
+)
+
+data class DriveAuthUiState(
+    val isSignedIn: Boolean = false,
+    val isBusy: Boolean = false,
+    val email: String? = null,
+    val displayName: String? = null,
+    val needsInteractiveAuth: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
+
+data class DriveSyncUiItem(
+    val localUuid: String,
+    val characterName: String,
+    val isLinked: Boolean = false,
+    val isSyncing: Boolean = false,
+    val visibility: CharacterDriveVisibility = CharacterDriveVisibility.PRIVATE,
+    val lastSyncedAt: Long = 0L,
+    val isDirty: Boolean = false,
+    val statusText: String = "Не сохранён на Диске",
+    val shareUrl: String? = null,
+    val webViewLink: String? = null,
+    val canShare: Boolean = true,
+    val isOwner: Boolean = true,
+    val lastError: String? = null
+)
+
+data class DriveRemoteImportPrompt(
+    val accountEmail: String,
+    val candidates: List<DriveCloudCharacterEntry>
+)
+
+data class DriveIncomingLinkPrompt(
+    val target: DriveShareTarget,
+    val message: String? = null
+)

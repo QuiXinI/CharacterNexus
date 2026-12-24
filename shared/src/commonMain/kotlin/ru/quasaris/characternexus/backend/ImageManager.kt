@@ -97,6 +97,32 @@ object ImageManager {
     /**
      * Finalizes and saves character images after cropping.
      */
+    suspend fun saveSyncImageBytes(
+        characterUuid: String,
+        portraitBytes: ByteArray?,
+        originalBytes: ByteArray?
+    ) = withContext(ioDispatcher) {
+        val charDir = getCharacterDir(characterUuid)
+        val effectivePortrait = portraitBytes ?: originalBytes
+        if (originalBytes != null) {
+            platformFileSystem.write(charDir.div("original.webp")) { write(originalBytes) }
+        } else {
+            val originalFile = charDir.div("original.webp")
+            if (platformFileSystem.exists(originalFile)) platformFileSystem.delete(originalFile)
+        }
+        if (effectivePortrait != null) {
+            val portraitFile = charDir.div("portrait.webp")
+            platformFileSystem.write(portraitFile) { write(effectivePortrait) }
+            val thumbFile = charDir.div("thumbnail.webp")
+            runCatching { ImageProcessor.generateThumbnail(portraitFile, thumbFile) }
+        } else {
+            listOf("portrait.webp", "thumbnail.webp").forEach { name ->
+                val file = charDir.div(name)
+                if (platformFileSystem.exists(file)) platformFileSystem.delete(file)
+            }
+        }
+    }
+
     suspend fun saveCharacterImages(
         characterUuid: String,
         originalBytes: ByteArray?,
