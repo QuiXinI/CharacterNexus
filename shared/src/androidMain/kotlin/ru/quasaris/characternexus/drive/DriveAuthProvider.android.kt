@@ -43,20 +43,19 @@ private class AndroidDriveAuthProvider : DriveAuthProvider {
             _state.value = DriveAuthUiState(
                 email = selectedEmail,
                 needsInteractiveAuth = true,
-                statusMessage = "Нажмите \"Войти\", чтобы подтвердить доступ к Диску"
+                statusMessage = "Нажмите \"Войти с Google\", чтобы подтвердить доступ к Диску"
             )
             null
         }
     }
 
     override suspend fun signInInteractive(): Result<DriveAccountInfo> = runCatching {
-        _state.value = _state.value.copy(isBusy = true, statusMessage = "Выберите аккаунт Google…", errorMessage = null)
+        _state.value = _state.value.copy(isBusy = true, statusMessage = "Открываем окно входа в Google…", errorMessage = null)
         try {
             val token = requestToken(
                 interactive = true,
                 accountEmail = null,
-                onePickFileId = null,
-                promptMode = AuthorizationRequest.Prompt.SELECT_ACCOUNT or AuthorizationRequest.Prompt.CONSENT
+                onePickFileId = null
             )
             val info = fetchDriveAccountInfo(token)
             selectedEmail = info.email
@@ -65,8 +64,9 @@ private class AndroidDriveAuthProvider : DriveAuthProvider {
             _state.value = DriveAuthUiState(isSignedIn = true, email = info.email, displayName = info.displayName)
             info
         } catch (t: Throwable) {
-            _state.value = _state.value.copy(isBusy = false, errorMessage = t.message ?: "Не удалось войти")
-            throw t
+            val readable = t.message?.takeIf { it.isNotBlank() } ?: describeAndroidAuthError(t)
+            _state.value = _state.value.copy(isBusy = false, isSignedIn = false, errorMessage = readable)
+            throw IllegalStateException(readable, t)
         }
     }
 
@@ -96,7 +96,8 @@ private class AndroidDriveAuthProvider : DriveAuthProvider {
             _state.value = DriveAuthUiState(isSignedIn = true, email = info.email, displayName = info.displayName)
             token
         } catch (t: Throwable) {
-            _state.value = _state.value.copy(isBusy = false, errorMessage = t.message ?: "Доступ к файлу не предоставлен")
+            val readable = t.message?.takeIf { it.isNotBlank() } ?: describeAndroidAuthError(t)
+            _state.value = _state.value.copy(isBusy = false, errorMessage = readable)
             null
         }
     }
@@ -132,7 +133,7 @@ private class AndroidDriveAuthProvider : DriveAuthProvider {
         }
         if (onePickFileId != null) {
             builder.setOptOutIncludingGrantedScopes(true)
-            builder.setPrompt(AuthorizationRequest.Prompt.CONSENT or AuthorizationRequest.Prompt.SELECT_ACCOUNT)
+            builder.setPrompt(AuthorizationRequest.Prompt.CONSENT)
             builder.addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER, "true")
             builder.addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_FILE_IDS, onePickFileId)
         } else if (promptMode != null) {
@@ -140,15 +141,30 @@ private class AndroidDriveAuthProvider : DriveAuthProvider {
         }
 
         val client = Identity.getAuthorizationClient(AndroidDriveAuthBridge.currentActivity() ?: context)
-        var result: AuthorizationResult = client.authorize(builder.build()).awaitTask()
-        if (result.hasResolution()) {
-            if (!interactive) throw DriveAuthRequiredException("Требуется согласие пользователя")
-            val pendingIntent = result.pendingIntent ?: throw DriveAuthRequiredException("Google не вернул окно подтверждения")
-            result = AndroidDriveAuthBridge.launchResolution(pendingIntent)
+        var result: AuthorizationResult = try {
+            client.authorize(builder.build()).awaitTask()
+        } catch (t: Throwable) {
+            throw IllegalStateException(describeAndroidAuthError(t), t)
         }
-        val token = result.accessToken ?: throw DriveAuthRequiredException("Google не вернул токен доступа")
+
+        var rounds = 0
+        while (result.hasResolution() && rounds < 3) {
+            if (!interactive) throw DriveAuthRequiredException("Требуется подтверждение доступа в окне Google")
+            val pendingIntent = result.pendingIntent ?: throw DriveAuthRequiredException("Google не вернул окно подтверждения")
+            try {
+                result = AndroidDriveAuthBridge.launchResolution(pendingIntent)
+            } catch (t: Throwable) {
+                throw IllegalStateException(t.message ?: describeAndroidAuthError(t), t)
+            }
+            rounds++
+        }
+
+        if (result.hasResolution()) {
+            throw DriveAuthRequiredException("Google запросил слишком много шагов подтверждения подряд - попробуйте ещё раз")
+        }
+        val token = result.accessToken ?: throw DriveAuthRequiredException("Google не вернул токен доступа (проверьте SHA-1 Android-клиента и тестовый аккаунт)")
         if (!result.grantedScopes.contains(DRIVE_FILE_SCOPE)) {
-            throw DriveAuthRequiredException("Разрешение drive.file не выдано")
+            throw DriveAuthRequiredException("Разрешение drive.file не выдано - нажмите \"Войти\" и разрешите доступ к Google Диску")
         }
         return token
     }
