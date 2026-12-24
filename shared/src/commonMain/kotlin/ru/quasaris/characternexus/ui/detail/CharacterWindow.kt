@@ -117,7 +117,8 @@ fun CharacterWindow(
     spellbookManager: SpellbookManager? = null,
     magicItemManager: MagicItemManager? = null,
     pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
-    onPinnedTriggerPositioned: (Offset) -> Unit = {}
+    onPinnedTriggerPositioned: (Offset) -> Unit = {},
+    externalRevision: Long = 0L
 ) {
     if (character == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -128,7 +129,7 @@ fun CharacterWindow(
 
     val colorScheme = MaterialTheme.colorScheme
 
-    val state = rememberCharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
+    val state = rememberCharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager, reloadKey = externalRevision)
     state.CollectSettings()
 
     val scope = rememberCoroutineScope()
@@ -312,7 +313,7 @@ fun CharacterWindow(
     // Pager -> selection. committedDesktopTabs заморожен на время редактирования, поэтому
     // маппинг page -> tab всегда совпадает с тем, что реально показывает pager.
     // Раньше тут был guard !isDesktopTabEditing: свайп в режиме редактирования не обновлял
-    // выбор, и при выходе из режима pager «откатывался» на старую вкладку.
+    // выбор, и при выходе из режима pager "откатывался" на старую вкладку.
     LaunchedEffect(desktopPagerState.currentPage) {
         if (committedDesktopTabs.isNotEmpty()) {
             val idx = desktopPagerState.currentPage % committedDesktopTabs.size
@@ -326,7 +327,7 @@ fun CharacterWindow(
         if (!isDesktopTabEditing && committedDesktopTabs.isNotEmpty()) {
             var targetIndex = committedDesktopTabs.indexOfFirst { it.key == selectedDesktopTabKey }
             if (targetIndex == -1) {
-                // Выбранная вкладка исчезла (удалена/отключена) — остаёмся на том же месте, а не прыгаем на первую.
+                // Выбранная вкладка исчезла (удалена/отключена) - остаёмся на том же месте, а не прыгаем на первую.
                 targetIndex = lastDesktopTabIndex.coerceIn(0, committedDesktopTabs.lastIndex)
                 selectedDesktopTabKey = committedDesktopTabs[targetIndex].key
             }
@@ -1375,7 +1376,7 @@ fun CharacterDetailMainContent(
     val colorScheme = MaterialTheme.colorScheme
 
     // ВАЖНО: на десктопе pager должен работать с committedDesktopTabs (без STATS),
-    // а не с мобильным списком `tabs` — иначе индексы в pager и в логике выбора не совпадают.
+    // а не с мобильным списком `tabs` - иначе индексы в pager и в логике выбора не совпадают.
     val desktopTabs = remember(committedDesktopTabs, liveDesktopTabs) {
         committedDesktopTabs.ifEmpty { liveDesktopTabs }
     }

@@ -102,7 +102,8 @@ data class DriveRemoteFile(
     val webViewLink: String? = null,
     val canEdit: Boolean = true,
     val canShare: Boolean = true,
-    val isOwner: Boolean = false
+    val isOwner: Boolean = false,
+    val isPublicLink: Boolean = false
 ) {
     val contentHash: String? get() = properties[PROP_HASH]
     val canonicalUuid: String? get() = properties[PROP_CANONICAL_UUID]

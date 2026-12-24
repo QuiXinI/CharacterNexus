@@ -26,9 +26,14 @@ object SingleInstanceRelay {
      * file paths to that instance and returns true (caller should exit without
      * opening a window).
      */
+    private fun isLinkArg(value: String): Boolean {
+        return value.startsWith("characternexus://") || value.startsWith("https://quixini.github.io/NexusHomepage/s.html")
+    }
+
     fun forwardIfRunning(args: Array<String>): Boolean {
         val files = args.map { File(it) }.filter { it.isFile }
-        if (files.isEmpty()) return false
+        val links = args.filter { isLinkArg(it) }
+        if (files.isEmpty() && links.isEmpty()) return false
 
         return try {
             Socket().use { socket ->
@@ -37,6 +42,7 @@ object SingleInstanceRelay {
                 val writer = socket.getOutputStream().bufferedWriter(Charsets.UTF_8)
                 writer.appendLine(MAGIC)
                 files.forEach { writer.appendLine(it.absolutePath) }
+                links.forEach { writer.appendLine(it) }
                 writer.flush()
                 socket.shutdownOutput()
 
@@ -102,13 +108,16 @@ object SingleInstanceRelay {
                 }
 
                 bringWindowToFront()
-                paths.map { File(it) }.filter { it.isFile }.forEach { file ->
+                paths.filter { isLinkArg(it) }.forEach { link ->
+                    ru.quasaris.characternexus.drive.DriveLinkHub.submit(link)
+                }
+                paths.filterNot { isLinkArg(it) }.map { File(it) }.filter { it.isFile }.forEach { file ->
                     try {
                         val bytes = file.readBytes()
                         ExternalFileImportHub.submit(file.name, bytes)
                     } catch (e: Exception) {
                         e.printStackTrace()
-                        ExternalFileImportHub.reportError("Не удалось прочитать файл «${file.name}»: ${e.message}")
+                        ExternalFileImportHub.reportError("Не удалось прочитать файл \"${file.name}\": ${e.message}")
                     }
                 }
             }

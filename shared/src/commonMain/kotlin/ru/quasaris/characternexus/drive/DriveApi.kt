@@ -28,7 +28,7 @@ class DriveApi(
 ) {
     companion object {
         private const val FILE_FIELDS =
-            "id,name,mimeType,version,modifiedTime,headRevisionId,resourceKey,properties,webViewLink,capabilities(canEdit,canShare),owners(emailAddress)"
+            "id,name,mimeType,version,modifiedTime,headRevisionId,resourceKey,properties,webViewLink,capabilities(canEdit,canShare),owners(emailAddress),permissions(id,type,role)"
         private const val PROP_KIND_QUERY = "properties has { key='cnKind' and value='character-v1' }"
 
         fun defaultHttpClient(): HttpClient = HttpClient {
@@ -346,7 +346,11 @@ class DriveApi(
             webViewLink = webLink,
             canEdit = caps?.get("canEdit")?.jsonPrimitive?.booleanOrNull ?: true,
             canShare = caps?.get("canShare")?.jsonPrimitive?.booleanOrNull ?: true,
-            isOwner = isCurrentOwner
+            isOwner = isCurrentOwner,
+            isPublicLink = (obj["permissions"] as? JsonArray).orEmpty().any {
+                it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "anyone" &&
+                    it.jsonObject["role"]?.jsonPrimitive?.contentOrNull == "writer"
+            }
         )
     }
 

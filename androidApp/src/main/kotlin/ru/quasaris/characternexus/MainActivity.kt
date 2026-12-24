@@ -21,7 +21,14 @@ import ru.quasaris.characternexus.util.AndroidCrashHandler
 
 class MainActivity : ComponentActivity() {
 
+    private val driveAuthLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        ru.quasaris.characternexus.drive.AndroidDriveAuthBridge.handleActivityResult(result)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        ru.quasaris.characternexus.drive.AndroidDriveAuthBridge.attach(this, driveAuthLauncher)
         super.onCreate(savedInstanceState)
 
         // Step 1: Initialize Platform Context
@@ -92,12 +99,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleImportIntent(intent)
+    }
+
+    override fun onDestroy() {
+        ru.quasaris.characternexus.drive.AndroidDriveAuthBridge.detach(this)
+        super.onDestroy()
     }
 
     private fun handleImportIntent(intent: android.content.Intent?) {
         intent ?: return
         android.util.Log.d("MainActivity", "Import intent: action=${intent.action}, type=${intent.type}, data=${intent.data}")
+        if (intent.action == android.content.Intent.ACTION_VIEW && intent.data != null) {
+            val uriString = intent.data.toString()
+            if (ru.quasaris.characternexus.drive.DriveLinks.parse(uriString) != null) {
+                ru.quasaris.characternexus.drive.DriveLinkHub.submit(uriString)
+                intent.data = null
+                return
+            }
+        }
         val uris = mutableListOf<android.net.Uri>()
         when (intent.action) {
             android.content.Intent.ACTION_VIEW -> intent.data?.let { uris.add(it) }
@@ -144,7 +165,7 @@ class MainActivity : ComponentActivity() {
             val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
             if (bytes == null || bytes.isEmpty()) {
                 ru.quasaris.characternexus.backend.ExternalFileImportHub.reportError(
-                    "Не удалось прочитать содержимое файла «${name ?: uri}»."
+                    "Не удалось прочитать содержимое файла \"${name ?: uri}\"."
                 )
                 return
             }
@@ -155,7 +176,7 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             android.util.Log.e("MainActivity", "Failed to read uri $uri", e)
             ru.quasaris.characternexus.backend.ExternalFileImportHub.reportError(
-                "Не удалось открыть файл «$uri»: ${e.message}"
+                "Не удалось открыть файл \"$uri\": ${e.message}"
             )
         }
     }

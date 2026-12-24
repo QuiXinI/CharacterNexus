@@ -40,6 +40,12 @@ class DriveCoreTest {
     }
 
     @Test
+    fun pkceMatchesRfc7636Vector() {
+        val verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", DrivePkce.challenge(verifier))
+    }
+
+    @Test
     fun queryParserDecodesUnicodeAndSpecialChars() {
         val map = DriveLinks.parseQuery("a=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82&b=x+y%26z")
         assertEquals("Привет", map["a"])

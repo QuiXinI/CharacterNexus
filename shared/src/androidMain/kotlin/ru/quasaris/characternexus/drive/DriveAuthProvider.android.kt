@@ -43,7 +43,7 @@ private class AndroidDriveAuthProvider : DriveAuthProvider {
             _state.value = DriveAuthUiState(
                 email = selectedEmail,
                 needsInteractiveAuth = true,
-                statusMessage = "Нажмите «Войти», чтобы подтвердить доступ к Диску"
+                statusMessage = "Нажмите \"Войти\", чтобы подтвердить доступ к Диску"
             )
             null
         }

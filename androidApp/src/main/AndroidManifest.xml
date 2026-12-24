@@ -56,6 +56,19 @@
                 <data android:pathSuffix=".json" />
                 <data android:pathSuffix=".zip" />
             </intent-filter>
+            <!-- Google Drive shared character links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="characternexus" android:host="drive" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="quixini.github.io" android:path="/NexusHomepage/s.html" />
+            </intent-filter>
             <!-- Share-sheet import -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

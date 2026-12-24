@@ -51,7 +51,7 @@ private class JvmDriveAuthProvider : DriveAuthProvider {
             }
         }
         if (!refreshToken.isNullOrBlank()) {
-            val token = refreshAccessToken()
+            val token = runCatching { refreshAccessToken() }.getOrNull()
             if (token != null) {
                 val info = runCatching { fetchDriveAccountInfo(token) }.getOrNull()
                 if (info != null) {
@@ -62,7 +62,7 @@ private class JvmDriveAuthProvider : DriveAuthProvider {
         }
         if (_state.value.email == null) {
             persistedInitial.accountEmail?.let { email ->
-                _state.value = DriveAuthUiState(email = email, needsInteractiveAuth = true, statusMessage = "Сессия истекла — войдите снова")
+                _state.value = DriveAuthUiState(email = email, needsInteractiveAuth = true, statusMessage = "Сессия истекла - войдите снова")
             }
         }
         return null
@@ -75,9 +75,9 @@ private class JvmDriveAuthProvider : DriveAuthProvider {
             if (!tokenData.refreshToken.isNullOrBlank()) refreshToken = tokenData.refreshToken
             cachedToken = tokenData.accessToken
             tokenExpiresAt = tokenData.expiresAt
-            persist()
             val info = fetchDriveAccountInfo(tokenData.accessToken)
             publishSignedIn(info)
+            persist()
             info
         } catch (t: Throwable) {
             _state.value = _state.value.copy(isBusy = false, errorMessage = t.message ?: "Ошибка входа")
@@ -118,9 +118,9 @@ private class JvmDriveAuthProvider : DriveAuthProvider {
             if (!tokenData.refreshToken.isNullOrBlank()) refreshToken = tokenData.refreshToken
             cachedToken = tokenData.accessToken
             tokenExpiresAt = tokenData.expiresAt
-            persist()
             val info = fetchDriveAccountInfo(tokenData.accessToken)
             publishSignedIn(info)
+            persist()
             tokenData.accessToken
         } catch (t: Throwable) {
             _state.value = _state.value.copy(isBusy = false, errorMessage = t.message ?: "Доступ к файлу не предоставлен")

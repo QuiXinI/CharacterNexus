@@ -1,0 +1,247 @@
+package ru.quasaris.characternexus.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+import kotlinx.datetime.toLocalDateTime
+import ru.quasaris.characternexus.drive.*
+import ru.quasaris.characternexus.tabs.attacks.SectionHeader
+import ru.quasaris.characternexus.util.PlatformUtils
+
+val LocalDriveSyncManager = staticCompositionLocalOf<DriveSyncManager?> { null }
+
+@Composable
+fun DriveCharacterSyncContent(localUuid: String) {
+    val manager = LocalDriveSyncManager.current
+    val colorScheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val syncItems by manager?.syncItems?.collectAsState() ?: remember { mutableStateOf(emptyMap()) }
+    val authState by manager?.authState?.collectAsState() ?: remember { mutableStateOf(DriveAuthUiState()) }
+    val item = syncItems[localUuid]
+    var busyAction by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    var showUnlinkConfirm by remember { mutableStateOf(false) }
+
+    if (manager == null) {
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+            Text("Синхронизация недоступна")
+        }
+        return
+    }
+
+    if (showUnlinkConfirm) {
+        AlertDialog(
+            onDismissRequest = { showUnlinkConfirm = false },
+            title = { Text("Отключить синхронизацию?") },
+            text = { Text("Локальный персонаж останется у вас. Файл и настройки доступа на Google Диске тоже не удаляются, но правки больше не будут с ним синхронизироваться.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showUnlinkConfirm = false
+                    scope.launch { manager.unlinkLocal(localUuid) }
+                }) { Text("Отключить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnlinkConfirm = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+            .padding(bottom = 72.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SectionHeader("Google Диск")
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (item?.isLinked == true) "Сохранён на Диске" else "Сохранение на Диске",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (item?.isSyncing == true || busyAction) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
+                }
+                Text(item?.statusText ?: "Не сохранён на Диске", color = colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                if (item?.lastSyncedAt != null && item.lastSyncedAt > 0L) {
+                    Text("Последняя синхронизация: ${formatDriveDate(item.lastSyncedAt)}", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                }
+                if (authState.email != null) {
+                    Text("Аккаунт: ${authState.email}", style = MaterialTheme.typography.bodySmall, color = colorScheme.primary)
+                }
+
+                if (!authState.isSignedIn) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busyAction = true
+                                manager.signIn()
+                                busyAction = false
+                            }
+                        },
+                        enabled = !busyAction,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Войти в Google Drive") }
+                }
+
+                if (item?.isLinked != true) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busyAction = true
+                                val url = manager.saveToDrive(localUuid).getOrNull()
+                                if (url != null) {
+                                    PlatformUtils.setClipboardText("Character Nexus Drive link", url)
+                                    copied = true
+                                }
+                                busyAction = false
+                            }
+                        },
+                        enabled = !busyAction,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Сохранить на Диск") }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { scope.launch { manager.syncCharacterNow(localUuid) } },
+                            enabled = !busyAction,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Синхронизировать") }
+                        OutlinedButton(
+                            onClick = { showUnlinkConfirm = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Отключить") }
+                    }
+                }
+            }
+        }
+
+        SectionHeader("Доступность")
+
+        VisibilityOption(
+            selected = (item?.visibility ?: CharacterDriveVisibility.PRIVATE) == CharacterDriveVisibility.PRIVATE,
+            title = "Доступно только мне",
+            subtitle = if (item?.isOwner == false)
+                "Файл принадлежит другому аккаунту и доступен участникам, которым владелец открыл доступ по ссылке."
+            else "Файл виден только вам. Изменения синхронизируются между вашими устройствами.",
+            onClick = {
+                if (item?.isOwner != false) {
+                    scope.launch {
+                        busyAction = true
+                        manager.setVisibility(localUuid, CharacterDriveVisibility.PRIVATE)
+                        busyAction = false
+                    }
+                }
+            }
+        )
+
+        VisibilityOption(
+            selected = item?.visibility == CharacterDriveVisibility.LINK_PUBLIC,
+            title = "Доступно всем, у кого есть ссылка",
+            subtitle = "Любой получатель ссылки сможет открыть этого персонажа, редактировать его и получать обновления.",
+            onClick = {
+                if (item?.isOwner != false) {
+                    scope.launch {
+                        busyAction = true
+                        val url = manager.setVisibility(localUuid, CharacterDriveVisibility.LINK_PUBLIC).getOrNull()
+                        if (url != null) {
+                            PlatformUtils.setClipboardText("Character Nexus Drive link", url)
+                            copied = true
+                        }
+                        busyAction = false
+                    }
+                }
+            }
+        )
+
+        if (item?.isOwner == false) {
+            Text(
+                "Права на редактирование у вас те же, что у владельца. Изменять публичную видимость файла может его владелец.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (item?.visibility == CharacterDriveVisibility.LINK_PUBLIC && item.isLinked) {
+            val shareUrl = item.shareUrl ?: manager.getShareUrl(localUuid)
+            if (shareUrl != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = colorScheme.primaryContainer.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Ссылка для совместного редактирования", fontWeight = FontWeight.Bold)
+                        Text(shareUrl, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                PlatformUtils.setClipboardText("Character Nexus Drive link", shareUrl)
+                                copied = true
+                            }) { Text(if (copied) "Скопировано" else "Копировать ссылку") }
+                        }
+                        Text(
+                            "Ссылка ведёт на NexusHomepage: там получателю предложат открыть приложение, добавить персонажа в веб-версию или скачать приложение. При первом открытии Google попросит разовый доступ именно к этому файлу (drive.file).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisibilityOption(selected: Boolean, title: String, subtitle: String, onClick: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) colorScheme.secondaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.25f),
+        border = if (selected) androidx.compose.foundation.BorderStroke(1.5.dp, colorScheme.primary) else null
+    ) {
+        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RadioButton(selected = selected, onClick = onClick)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+internal fun formatDriveDate(epochMs: Long): String {
+    if (epochMs <= 0L) return "-"
+    return try {
+        val dt = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMs)
+            .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+        dt.toString().replace('T', ' ').take(16)
+    } catch (_: Throwable) {
+        epochMs.toString()
+    }
+}

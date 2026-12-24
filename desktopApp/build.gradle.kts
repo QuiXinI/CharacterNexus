@@ -1,5 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.util.Properties
 import org.gradle.api.file.DuplicatesStrategy
 
 plugins {
@@ -31,6 +32,19 @@ val osArch = System.getProperty("os.arch").lowercase().let {
     }
 }
 val platformName = "${osName}-${osArch}"
+
+val driveDesktopSecret: String? = run {
+    val props = Properties()
+    val localProps = rootProject.file("local.properties")
+    if (localProps.exists()) localProps.inputStream().use { props.load(it) }
+    props.getProperty("DRIVE_DESKTOP_CLIENT_SECRET") ?: System.getenv("DRIVE_DESKTOP_CLIENT_SECRET")
+}
+
+tasks.withType<JavaExec>().configureEach {
+    if (!driveDesktopSecret.isNullOrBlank()) {
+        systemProperty("characternexus.drive.desktopSecret", driveDesktopSecret)
+    }
+}
 
 dependencies {
     implementation(project(":shared"))
@@ -99,6 +113,9 @@ compose.desktop {
             "--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED",
             "--add-exports=jdk.unsupported/sun.misc=ALL-UNNAMED"
         )
+        if (!driveDesktopSecret.isNullOrBlank()) {
+            jvmArgs += "-Dcharacternexus.drive.desktopSecret=$driveDesktopSecret"
+        }
 
         buildTypes.release.proguard {
             isEnabled.set(false)

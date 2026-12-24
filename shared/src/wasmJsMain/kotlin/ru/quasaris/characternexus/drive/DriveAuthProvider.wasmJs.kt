@@ -40,7 +40,7 @@ private class WasmDriveAuthProvider : DriveAuthProvider {
             _state.value = DriveAuthUiState(
                 email = saved.accountEmail,
                 needsInteractiveAuth = true,
-                statusMessage = "Токен истёк — нажмите «Войти» для продолжения синхронизации"
+                statusMessage = "Токен истёк - нажмите \"Войти\" для продолжения синхронизации"
             )
         }
         return null

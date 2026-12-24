@@ -40,6 +40,9 @@ class DriveSyncManager(
     private val uploadJobs = mutableMapOf<String, Job>()
     private val conflictMeta = mutableMapOf<String, DriveRemoteFile>()
     private var indexFileIdByAccount = mutableMapOf<String, String>()
+    private var lastForegroundSyncAt: Long = 0L
+    private var lastCatalogRefreshAt: Long = 0L
+    private val lastCharacterOpenSyncAt = mutableMapOf<String, Long>()
 
     val authState: StateFlow<DriveAuthUiState> = auth.state
 
@@ -152,7 +155,7 @@ class DriveSyncManager(
     suspend fun refreshCatalog() {
         operationMutex.withLock {
             if (!ensureInteractiveAccountLocked()) return
-            refreshCatalogLocked()
+            refreshCatalogLocked(forceRefresh = true)
         }
     }
 
@@ -213,14 +216,16 @@ class DriveSyncManager(
             resourceKey = link.resourceKey,
             enabled = visibility == CharacterDriveVisibility.LINK_PUBLIC
         )
+        val afterMeta = try { api.getFile(link.fileId, link.resourceKey) } catch (_: Throwable) { null }
         val updated = link.copy(
             visibility = visibility,
+            resourceKey = afterMeta?.resourceKey ?: link.resourceKey,
             publicPermissionId = permissionId,
-            canShare = canShare
+            canShare = afterMeta?.canShare ?: canShare
         )
         updateLink(updated)
         messages.tryEmit(
-            if (visibility == CharacterDriveVisibility.LINK_PUBLIC) "Ссылка на персонажа активна — любой с ней сможет редактировать"
+            if (visibility == CharacterDriveVisibility.LINK_PUBLIC) "Ссылка на персонажа активна - любой с ней сможет редактировать"
             else "Публичный доступ снят. Синхронизация между вашими устройствами продолжается."
         )
         recomputeItems()
@@ -232,7 +237,13 @@ class DriveSyncManager(
     suspend fun unlinkLocal(localUuid: String) {
         operationMutex.withLock {
             storeMutex.withLock {
-                storeData = storeData.copy(links = storeData.links - localUuid)
+                val link = currentLinks()[localUuid]
+                val accountKey = activeAccountKey.orEmpty()
+                val dismissed = if (link != null) storeData.dismissedFileIdsByAccount[accountKey].orEmpty() + link.fileId else storeData.dismissedFileIdsByAccount[accountKey].orEmpty()
+                storeData = storeData.copy(
+                    links = storeData.links - localUuid,
+                    dismissedFileIdsByAccount = storeData.dismissedFileIdsByAccount + (accountKey to dismissed)
+                )
                 localStore.save(storeData)
             }
             linkStatuses.remove(localUuid)
@@ -260,6 +271,33 @@ class DriveSyncManager(
         storeMutex.withLock {
             storeData = storeData.copy(links = storeData.links - oldLink.localUuid)
             localStore.save(storeData)
+        }
+    }
+
+    fun onAppForegrounded() {
+        scope.launch {
+            val now = Clock.System.now().toEpochMilliseconds()
+            if (now - lastForegroundSyncAt < 30_000L) return@launch
+            lastForegroundSyncAt = now
+            operationMutex.withLock {
+                if (auth.state.value.isSignedIn) {
+                    runCatching { syncAllLocked(force = false, interactive = false) }
+                }
+            }
+        }
+    }
+
+    fun onCharacterOpened(localUuid: String) {
+        scope.launch {
+            val now = Clock.System.now().toEpochMilliseconds()
+            if (now - (lastCharacterOpenSyncAt[localUuid] ?: 0L) < 30_000L) return@launch
+            lastCharacterOpenSyncAt[localUuid] = now
+            operationMutex.withLock {
+                if (auth.state.value.isSignedIn && _conflicts.value.none { it.localUuid == localUuid }) {
+                    syncOneLocked(localUuid, force = false, interactive = false, ignoreConflictPrompt = false)
+                    recomputeItems()
+                }
+            }
         }
     }
 
@@ -292,10 +330,10 @@ class DriveSyncManager(
                 try {
                     val localUuid = downloadEntryLocked(entry)
                     downloaded++
-                    messages.tryEmit("Загружен персонаж «${entry.name}»")
+                    messages.tryEmit("Загружен персонаж \"${entry.name}\"")
                 } catch (t: Throwable) {
                     t.log()
-                    messages.tryEmit("Не удалось загрузить «${entry.name}»: ${t.message}")
+                    messages.tryEmit("Не удалось загрузить \"${entry.name}\": ${t.message}")
                 }
             }
             _remoteImportPrompt.value = null
@@ -310,7 +348,7 @@ class DriveSyncManager(
                 downloadEntryLocked(entry)
                 refreshCatalogLockedQuietly()
                 recomputeItems()
-                messages.tryEmit("Персонаж «${entry.name}» загружен")
+                messages.tryEmit("Персонаж \"${entry.name}\" загружен")
             } catch (t: Throwable) {
                 messages.tryEmit("Ошибка загрузки: ${t.message}")
             }
@@ -483,6 +521,18 @@ class DriveSyncManager(
             localStore.save(storeData)
         }
         linkStatuses[localUuid] = SyncItemStatus(webViewLink = createdMeta.webViewLink)
+        val latestLocal = repository.getFullCharacter(localUuid)
+        if (latestLocal != null) {
+            val (p, o) = DriveCharacterCodec.localPortraitBytes(latestLocal)
+            if (DriveCharacterCodec.contentHash(latestLocal, p, o) != hash) {
+                val dirtyLink = link.copy(isDirty = true, localUpdatedAt = now)
+                storeMutex.withLock {
+                    storeData = storeData.copy(links = storeData.links + (localUuid to dirtyLink))
+                    localStore.save(storeData)
+                }
+                scheduleUpload(localUuid)
+            }
+        }
         mergeCloudIndexEntryLocked(CloudIndexEntry(createdMeta.id, resourceKey, effectiveCanonical, char.name))
         recomputeItems()
         return link
@@ -503,6 +553,7 @@ class DriveSyncManager(
     }
 
     private suspend fun refreshAfterSignIn(autoPrompt: Boolean) {
+        withTimeoutOrNull(10_000) { repository.isInitialized.first { it } }
         operationMutex.withLock {
             runCatching { api.getAccountInfo() }
             try {
@@ -515,11 +566,16 @@ class DriveSyncManager(
         }
     }
 
-    private suspend fun refreshCatalogLocked(promptForMissing: Boolean = false) {
-        refreshCatalogLockedQuietly(promptForMissing)
+    private suspend fun refreshCatalogLocked(promptForMissing: Boolean = false, forceRefresh: Boolean = false) {
+        refreshCatalogLockedQuietly(promptForMissing, forceRefresh)
     }
 
-    private suspend fun refreshCatalogLockedQuietly(promptForMissing: Boolean = false) {
+    private suspend fun refreshCatalogLockedQuietly(promptForMissing: Boolean = false, forceRefresh: Boolean = false) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (!forceRefresh && !promptForMissing && lastCatalogRefreshAt > 0L && now - lastCatalogRefreshAt < CATALOG_REFRESH_INTERVAL_MS && _remoteCatalog.value.isNotEmpty()) {
+            return
+        }
+        lastCatalogRefreshAt = now
         _isCatalogLoading.value = true
         try {
             val accountKey = activeAccountKey ?: return
@@ -560,7 +616,8 @@ class DriveSyncManager(
 
             _remoteCatalog.value = catalog
             if (promptForMissing) {
-                val missing = catalog.filterNot { it.alreadyOnDevice }
+                val dismissed = storeData.dismissedFileIdsByAccount[accountKey].orEmpty()
+                val missing = catalog.filterNot { it.alreadyOnDevice || it.fileId in dismissed }
                 if (missing.isNotEmpty()) {
                     val email = auth.state.value.email.orEmpty()
                     _remoteImportPrompt.value = DriveRemoteImportPrompt(email, missing)
@@ -635,7 +692,7 @@ class DriveSyncManager(
             fileId = entry.fileId,
             resourceKey = resourceKey,
             canonicalCharacterUuid = decoded.canonicalUuid,
-            visibility = if (meta.isOwner) CharacterDriveVisibility.PRIVATE else CharacterDriveVisibility.LINK_PUBLIC,
+            visibility = if (meta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE,
             lastSyncedContentHash = meta.contentHash ?: decoded.computedHash,
             lastSyncedVersion = meta.version,
             lastSyncedModifiedTime = meta.modifiedTime,
@@ -647,7 +704,12 @@ class DriveSyncManager(
             isOwner = meta.isOwner
         )
         storeMutex.withLock {
-            storeData = storeData.copy(links = storeData.links + (localUuid to link))
+            val key = activeAccountKey.orEmpty()
+            val dismissed = storeData.dismissedFileIdsByAccount[key].orEmpty() - entry.fileId
+            storeData = storeData.copy(
+                links = storeData.links + (localUuid to link),
+                dismissedFileIdsByAccount = storeData.dismissedFileIdsByAccount + (key to dismissed)
+            )
             localStore.save(storeData)
         }
         linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
@@ -658,7 +720,7 @@ class DriveSyncManager(
     private suspend fun openShareLocked(target: DriveShareTarget): String {
         val alreadyLinked = currentLinks().entries.firstOrNull { it.value.fileId == target.fileId }?.key
         if (alreadyLinked != null && repository.getFullCharacterSync(alreadyLinked) != null) {
-            messages.tryEmit("Этот персонаж уже привязан к устройству — открываю")
+            messages.tryEmit("Этот персонаж уже привязан к устройству - открываю")
             return alreadyLinked
         }
 
@@ -696,7 +758,7 @@ class DriveSyncManager(
             fileId = resolvedMeta.id,
             resourceKey = effectiveResourceKey,
             canonicalCharacterUuid = resolvedMeta.canonicalUuid ?: decoded.canonicalUuid,
-            visibility = if (resolvedMeta.isOwner) CharacterDriveVisibility.PRIVATE else CharacterDriveVisibility.LINK_PUBLIC,
+            visibility = if (resolvedMeta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE,
             lastSyncedContentHash = resolvedMeta.contentHash ?: decoded.computedHash,
             lastSyncedVersion = resolvedMeta.version,
             lastSyncedModifiedTime = resolvedMeta.modifiedTime,
@@ -719,7 +781,6 @@ class DriveSyncManager(
     private fun onLocalCharacterEdited(character: ru.quasaris.characternexus.model.Character) {
         val activeLinks = currentLinks()
         val existing = activeLinks[character.uuid] ?: return
-        if (linkStatuses[character.uuid]?.isSyncing == true && !existing.isDirty) return
         val now = Clock.System.now().toEpochMilliseconds()
         val updated = existing.copy(isDirty = true, localUpdatedAt = now)
         scope.launch {
@@ -758,9 +819,15 @@ class DriveSyncManager(
     private fun onLocalCharactersDeleted(uuids: Collection<String>) {
         scope.launch {
             storeMutex.withLock {
+                val deletedFileIds = storeData.links.filterKeys { it in uuids }.values.map { it.fileId }.toSet()
                 val filtered = storeData.links.filterKeys { it !in uuids }
                 if (filtered.size != storeData.links.size) {
-                    storeData = storeData.copy(links = filtered)
+                    val accountKey = activeAccountKey.orEmpty()
+                    val dismissed = storeData.dismissedFileIdsByAccount[accountKey].orEmpty() + deletedFileIds
+                    storeData = storeData.copy(
+                        links = filtered,
+                        dismissedFileIdsByAccount = storeData.dismissedFileIdsByAccount + (accountKey to dismissed)
+                    )
                     localStore.save(storeData)
                 }
             }
@@ -843,6 +910,7 @@ class DriveSyncManager(
                         isDirty = if (stillSameEdits) false else currentAfter.isDirty,
                         canShare = meta.canShare,
                         isOwner = meta.isOwner,
+                        visibility = if (meta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE,
                         resourceKey = meta.resourceKey ?: link.resourceKey
                     ))
                     linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
@@ -872,7 +940,8 @@ class DriveSyncManager(
                             isDirty = !stillSameEdits || currentAfter.localUpdatedAt != captureLocalUpdatedAt,
                             resourceKey = updatedMeta.resourceKey ?: link.resourceKey,
                             canShare = meta.canShare,
-                            isOwner = meta.isOwner
+                            isOwner = meta.isOwner,
+                            visibility = if (meta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE
                         ))
                         linkStatuses[localUuid] = SyncItemStatus(webViewLink = updatedMeta.webViewLink)
                     } catch (race: DriveConflictRaceException) {
@@ -923,6 +992,7 @@ class DriveSyncManager(
             isDirty = false,
             canShare = meta.canShare,
             isOwner = meta.isOwner,
+            visibility = if (meta.isPublicLink) CharacterDriveVisibility.LINK_PUBLIC else CharacterDriveVisibility.PRIVATE,
             resourceKey = meta.resourceKey ?: link.resourceKey
         ))
         linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
@@ -1049,5 +1119,6 @@ class DriveSyncManager(
     companion object {
         const val MIN_UPLOAD_INTERVAL_MS = 60_000L
         const val PERIODIC_SYNC_INTERVAL_MS = 60_000L
+        const val CATALOG_REFRESH_INTERVAL_MS = 10L * 60_000L
     }
 }
