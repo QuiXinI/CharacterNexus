@@ -21,6 +21,12 @@ actual fun getPlatform(): Platform = JVMPlatform()
 actual val platformFileSystem: FileSystem = FileSystem.SYSTEM
 
 actual fun getAppDataDir(): Path {
+    val overrideDir = System.getProperty("characternexus.data.dir") ?: System.getenv("CHARACTERNEXUS_DATA_DIR")
+    if (!overrideDir.isNullOrBlank()) {
+        val custom = File(overrideDir)
+        if (!custom.exists()) custom.mkdirs()
+        return custom.absolutePath.toPath()
+    }
     val isPortable = System.getProperty("portable") == "true" || File("data").exists()
     val appDir = if (isPortable) {
         val rootDir = System.getProperty("compose.application.resources.dir")?.let {
