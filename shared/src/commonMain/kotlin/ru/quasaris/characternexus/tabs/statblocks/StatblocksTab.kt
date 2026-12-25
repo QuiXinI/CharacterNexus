@@ -298,7 +298,7 @@ fun StatblocksTab(
                         }
                     }
                 }
-                return@MaterialExpressiveTheme
+                return@Column
             }
 
             val sb = currentSb

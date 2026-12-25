@@ -190,6 +190,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.kotlinx.coroutinesSwing)
+            implementation("org.jetbrains.compose.ui:ui-test-junit4-desktop:${libs.versions.composeMultiplatform.get()}")
         }
         jsMain.dependencies {
             implementation(libs.wrappers.browser)
