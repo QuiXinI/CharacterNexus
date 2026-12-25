@@ -683,10 +683,8 @@ class DriveSyncManager(
     }
 
     private fun launchUserSync(initialLabel: String, block: suspend () -> Unit) {
-        synchronized(this) {
-            if (_syncRunState.value.isRunning) return
-            _syncRunState.value = DriveSyncRunState(isRunning = true, label = initialLabel)
-        }
+        if (_syncRunState.value.isRunning) return
+        _syncRunState.value = DriveSyncRunState(isRunning = true, label = initialLabel)
         scope.launch {
             try {
                 block()

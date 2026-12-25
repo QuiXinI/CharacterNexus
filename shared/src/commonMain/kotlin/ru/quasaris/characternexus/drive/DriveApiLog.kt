@@ -5,7 +5,6 @@ import ru.quasaris.characternexus.util.Logger
 object DriveApiLog {
     const val TAG = "DriveApi"
 
-    @Volatile
     var verboseEnabled: Boolean = false
 
     fun verbose(message: String) {
