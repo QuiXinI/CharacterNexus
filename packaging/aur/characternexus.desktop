@@ -7,3 +7,4 @@ Icon=characternexus
 Terminal=false
 Categories=Game;RolePlaying;
 StartupWMClass=ru-quasaris-characternexus-MainKt
+MimeType=x-scheme-handler/characternexus;

@@ -92,6 +92,8 @@ jobs:
           echo "version=$ver" >> $env:GITHUB_OUTPUT
 
       - name: Build Windows Portable 7z
+        env:
+          DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.DRIVE_DESKTOP_CLIENT_SECRET }}
         run: ./gradlew :desktopApp:packagePortable7z -PbuildProfile=release --no-daemon
 
       - name: Normalize Windows 7z filename
@@ -133,6 +135,8 @@ jobs:
         run: echo "version=$(tr -d '[:space:]' < version.txt)" >> $GITHUB_OUTPUT
 
       - name: Build Linux Distributable
+        env:
+          DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.DRIVE_DESKTOP_CLIENT_SECRET }}
         run: ./gradlew :desktopApp:createReleaseDistributable -PbuildProfile=release --no-daemon
 
       - name: Install Flatpak and Flatpak Builder
@@ -193,6 +197,8 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Linux Distributable
+        env:
+          DRIVE_DESKTOP_CLIENT_SECRET: ${{ secrets.DRIVE_DESKTOP_CLIENT_SECRET }}
         run: ./gradlew :desktopApp:createReleaseDistributable -PbuildProfile=release --no-daemon
 
       - name: Get Version

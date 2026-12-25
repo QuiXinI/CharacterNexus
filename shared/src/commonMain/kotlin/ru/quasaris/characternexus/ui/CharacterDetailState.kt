@@ -52,9 +52,10 @@ fun rememberCharacterDetailState(
     character: Character?,
     settingsViewModel: SettingsViewModel?,
     magicItemManager: MagicItemManager? = null,
-    spellbookManager: SpellbookManager? = null
+    spellbookManager: SpellbookManager? = null,
+    reloadKey: Long = 0L
 ): CharacterDetailState {
-    return remember(character?.uuid) {
+    return remember(character?.uuid, reloadKey) {
         CharacterDetailStateCache.getOrCreate(character, settingsViewModel, magicItemManager, spellbookManager)
             ?: CharacterDetailState(character, settingsViewModel, magicItemManager, spellbookManager)
     }

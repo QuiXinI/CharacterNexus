@@ -141,6 +141,7 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.datastore.preferences)
             implementation(libs.mpfilepicker)
+            implementation(libs.play.services.auth)
         }
         commonMain {
             kotlin.srcDir(generateBuildConstants)
@@ -188,6 +189,7 @@ kotlin {
         }
         wasmJsMain.dependencies {
             implementation(npm("fflate", "0.8.2"))
+            implementation(libs.ktor.client.js)
         }
     }
 }

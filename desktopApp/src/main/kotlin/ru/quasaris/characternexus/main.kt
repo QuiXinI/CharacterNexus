@@ -86,6 +86,9 @@ fun runApp(settingsManager: SettingsManager, launchFileArgs: List<String> = empt
     // removed externally, or the setting changed since last launch).
     LaunchedEffect(Unit) {
         ru.quasaris.characternexus.util.SingleInstanceRelay.startListening()
+        ProtocolHandlerRegistration.ensureRegistered()
+        launchFileArgs.filter { it.startsWith("characternexus://") || it.startsWith("https://quixini.github.io/NexusHomepage/router.html") }
+            .forEach { ru.quasaris.characternexus.drive.DriveLinkHub.submit(it) }
         val enabled = settingsManager.settings.fileAssociationsEnabled
         if (enabled) {
             // Always re-register when enabled: this also fixes stale or wrong

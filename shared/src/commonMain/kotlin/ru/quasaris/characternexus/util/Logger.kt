@@ -11,7 +11,7 @@ data class LogEntry(
     val timestamp: Long = 0L
 )
 
-private val _logFlow = MutableSharedFlow<LogEntry>(extraBufferCapacity = 500)
+private val _logFlow = MutableSharedFlow<LogEntry>(replay = 300, extraBufferCapacity = 500)
 val logFlow = _logFlow.asSharedFlow()
 
 expect object Logger {
@@ -21,7 +21,15 @@ expect object Logger {
 }
 
 fun logToFlow(level: String, tag: String, message: String, throwable: Throwable? = null) {
-    _logFlow.tryEmit(LogEntry(level, tag, message, throwable))
+    _logFlow.tryEmit(
+        LogEntry(
+            level = level,
+            tag = tag,
+            message = message,
+            throwable = throwable,
+            timestamp = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        )
+    )
 }
 
 fun Throwable.log(tag: String = "Error", message: String = "An error occurred") {

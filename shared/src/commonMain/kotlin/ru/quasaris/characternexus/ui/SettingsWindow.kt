@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +49,7 @@ import ru.quasaris.characternexus.util.PlatformUtils
 import kotlin.math.roundToInt
 
 enum class SettingsSubScreen {
+    ACCOUNTS,
     APPEARANCE,
     ADVANCED,
     KEYBINDS,
@@ -75,6 +77,7 @@ fun SettingsWindow(
     // For mobile/narrow screen overlays
     var showKeybindSettingsMobile by remember { mutableStateOf(false) }
     var showAppearanceSettingsMobile by remember { mutableStateOf(false) }
+    var showAccountsSettingsMobile by remember { mutableStateOf(false) }
     var showAdvancedSettingsMobile by remember { mutableStateOf(false) }
     var showPotatoModeSettingsMobile by remember { mutableStateOf(false) }
 
@@ -82,8 +85,8 @@ fun SettingsWindow(
     val masterBlurEnabled by settingsViewModel.masterBlurEnabled.collectAsState()
     val effectiveBlurFullscreen = masterBlurEnabled && forceBlurEnabled
 
-    LaunchedEffect(showKeybindSettingsMobile, showAppearanceSettingsMobile, showAdvancedSettingsMobile, showPotatoModeSettingsMobile) {
-        onFullscreenDialogOpenChange(showKeybindSettingsMobile || showAppearanceSettingsMobile || showAdvancedSettingsMobile || showPotatoModeSettingsMobile)
+    LaunchedEffect(showKeybindSettingsMobile, showAppearanceSettingsMobile, showAdvancedSettingsMobile, showPotatoModeSettingsMobile, showAccountsSettingsMobile) {
+        onFullscreenDialogOpenChange(showKeybindSettingsMobile || showAppearanceSettingsMobile || showAdvancedSettingsMobile || showPotatoModeSettingsMobile || showAccountsSettingsMobile)
     }
 
     if (showPotatoModeSettingsMobile) {
@@ -91,6 +94,10 @@ fun SettingsWindow(
             settingsViewModel = settingsViewModel,
             onDismiss = { showPotatoModeSettingsMobile = false }
         )
+    }
+
+    if (showAccountsSettingsMobile) {
+        AccountsSettingsWindow(onDismiss = { showAccountsSettingsMobile = false })
     }
 
     if (showAppearanceSettingsMobile) {
@@ -271,6 +278,9 @@ fun SettingsWindow(
                 ) {
                     if (selectedSubScreen != null) {
                         when (selectedSubScreen) {
+                            SettingsSubScreen.ACCOUNTS -> {
+                                AccountsSettingsContent(onBack = { selectedSubScreen = null })
+                            }
                             SettingsSubScreen.APPEARANCE -> {
                                 AppearanceSettingsContent(
                                     settingsViewModel = settingsViewModel,
@@ -356,6 +366,7 @@ fun SettingsWindow(
                         selectedSubScreen = null,
                         onSelectSubScreen = { subScreen ->
                             when (subScreen) {
+                                SettingsSubScreen.ACCOUNTS -> showAccountsSettingsMobile = true
                                 SettingsSubScreen.APPEARANCE -> showAppearanceSettingsMobile = true
                                 SettingsSubScreen.ADVANCED -> showAdvancedSettingsMobile = true
                                 SettingsSubScreen.KEYBINDS -> showKeybindSettingsMobile = true
@@ -720,6 +731,14 @@ fun SettingsNavigationCardsSection(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            SettingsNavigationCard(
+                title = "Аккаунты",
+                subtitle = "Google Drive, синхронизация и совместный доступ",
+                icon = Icons.Default.Person,
+                selected = selectedSubScreen == SettingsSubScreen.ACCOUNTS,
+                onClick = { onSelectSubScreen(SettingsSubScreen.ACCOUNTS) }
+            )
+
             SettingsNavigationCard(
                 title = "Внешний вид",
                 subtitle = "Темы, цвета, эффекты размытия и интерфейс",

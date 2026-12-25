@@ -255,6 +255,8 @@ fun CharacterDeletePreviewWindow(
     charactersToDelete: List<CharacterSummary>,
     onNavigateBack: () -> Unit,
     onConfirmDelete: (List<CharacterSummary>, (Int, Int, String, String) -> Unit) -> Unit,
+    canDeleteEverywhere: Boolean = false,
+    onConfirmDeleteEverywhere: ((List<CharacterSummary>, (Int, Int, String, String) -> Unit) -> Unit)? = null,
     onFullscreenDialogOpenChange: (Boolean) -> Unit = {},
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
@@ -265,6 +267,8 @@ fun CharacterDeletePreviewWindow(
     val items = remember(charactersToDelete) {
         charactersToDelete.map { OperationItem.CharacterDelete(it) }
     }
+    val showEverywhere = canDeleteEverywhere && onConfirmDeleteEverywhere != null
+    var deleteEverywhere by remember(showEverywhere) { mutableStateOf(false) }
 
     OperationPreviewWindow(
         operationType = OperationType.CHARACTER_DELETE,
@@ -280,7 +284,16 @@ fun CharacterDeletePreviewWindow(
         popupHazeState = popupHazeState,
         forceBlurEnabled = forceBlurEnabled,
         blurPopups = blurPopups,
-        settingsViewModel = settingsViewModel
+        settingsViewModel = settingsViewModel,
+        showDeleteEverywhereOption = showEverywhere,
+        deleteEverywhereChecked = deleteEverywhere,
+        onDeleteEverywhereCheckedChange = { deleteEverywhere = it },
+        onConfirmActionEverywhere = if (showEverywhere && onConfirmDeleteEverywhere != null) {
+            { selectedItems, onProgress, _ ->
+                val selectedChars = selectedItems.filterIsInstance<OperationItem.CharacterDelete>().map { it.character }
+                onConfirmDeleteEverywhere(selectedChars, onProgress)
+            }
+        } else null
     )
 }
 
@@ -331,7 +344,11 @@ fun OperationPreviewWindow(
     popupHazeState: HazeState? = null,
     forceBlurEnabled: Boolean = false,
     blurPopups: Boolean = false,
-    settingsViewModel: SettingsViewModel? = null
+    settingsViewModel: SettingsViewModel? = null,
+    showDeleteEverywhereOption: Boolean = false,
+    deleteEverywhereChecked: Boolean = false,
+    onDeleteEverywhereCheckedChange: (Boolean) -> Unit = {},
+    onConfirmActionEverywhere: ((List<OperationItem>, (Int, Int, String, String) -> Unit, (Int, Int, String, String) -> Unit) -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isOled = colorScheme.background == Color.Black
@@ -470,7 +487,12 @@ fun OperationPreviewWindow(
 
                                 Spacer(modifier = Modifier.width(4.dp))
 
-                                val buttonLabel = if (isDeletion) "Удалить ($selectedCount)" else "Импортировать ($selectedCount)"
+                                val everywhereActive = deleteEverywhereChecked && onConfirmActionEverywhere != null
+                                val buttonLabel = when {
+                                    !isDeletion -> "Импортировать ($selectedCount)"
+                                    everywhereActive -> "Удалить везде ($selectedCount)"
+                                    else -> "Удалить ($selectedCount)"
+                                }
                                 val buttonColors = if (isDeletion) {
                                     ButtonDefaults.buttonColors(containerColor = colorScheme.error, contentColor = colorScheme.onError)
                                 } else {
@@ -492,7 +514,8 @@ fun OperationPreviewWindow(
                                             val startMsg = if (isDeletion) "Начало процесса удаления ($selectedCount элементов)..." else "Начало процесса импорта ($selectedCount элементов)..."
                                             operationLogs.add("INFO" to startMsg)
 
-                                            onConfirmAction(selectedToProcess, { current, total, itemName, logMsg ->
+                                            val confirmAction = if (everywhereActive && onConfirmActionEverywhere != null) onConfirmActionEverywhere else onConfirmAction
+                                            confirmAction.invoke(selectedToProcess, { current, total, itemName, logMsg ->
                                                 progressCurrent = current
                                                 progressTotal = total
                                                 currentItemName = itemName
@@ -853,6 +876,39 @@ fun OperationPreviewWindow(
                                     color = colorScheme.error,
                                     fontWeight = FontWeight.Medium
                                 )
+                            }
+                        }
+                    }
+                }
+
+                if (isDeletion && showDeleteEverywhereOption) {
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !isProcessing) { onDeleteEverywhereCheckedChange(!deleteEverywhereChecked) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (deleteEverywhereChecked) colorScheme.errorContainer.copy(alpha = 0.6f) else colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, if (deleteEverywhereChecked) colorScheme.error else colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Checkbox(
+                                    checked = deleteEverywhereChecked,
+                                    onCheckedChange = onDeleteEverywhereCheckedChange,
+                                    enabled = !isProcessing
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Удалить отовсюду (на Google Диске и других устройствах)", fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
+                                    Text(
+                                        "Файл на Диске удаляется. При синхронизации с Диска остальные устройства получат сигнал удаления по ID и тоже удалят этого персонажа. Перед удалением сохраняются резервные копии (.cb) в drive_sync_backups.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }

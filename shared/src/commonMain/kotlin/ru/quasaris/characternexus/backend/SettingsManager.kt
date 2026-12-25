@@ -83,6 +83,7 @@ data class AppSettings(
     var rollCloseButtonPosition: String = DiceRollPosition.TOP_RIGHT.name,
     var debugInfoEnabled: Boolean = false,
     var powerSavingDebugOverlayEnabled: Boolean = false,
+    var driveApiVerboseLog: Boolean = false,
     var deletionWarningEnabled: Boolean = true,
     var fullscreenEditingOnly: Boolean = false,
     var topMarginStep: Int = 2,

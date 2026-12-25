@@ -19,6 +19,35 @@
         </circle>
     </svg>
     <script type="application/javascript" src="fflate.min.js"></script>
-    <script type="application/javascript" src="webApp.js"></script>
+    <script type="application/javascript">
+        (function () {
+            const hashParams = new URLSearchParams(window.location.hash.startsWith('#') ? window.location.hash.substring(1) : '');
+            const queryParams = new URLSearchParams(window.location.search);
+            const merged = new URLSearchParams(queryParams);
+            hashParams.forEach((value, key) => merged.set(key, value));
+            if ((merged.get('access_token') || merged.get('error')) && merged.get('state')) {
+                if (window.opener) {
+                    try {
+                        window.opener.postMessage({
+                            source: 'cn-oauth-callback',
+                            state: merged.get('state'),
+                            access_token: merged.get('access_token'),
+                            expires_in: merged.get('expires_in'),
+                            picked_file_ids: merged.get('picked_file_ids'),
+                            error: merged.get('error'),
+                            error_description: merged.get('error_description')
+                        }, window.location.origin);
+                    } catch (e) {}
+                    document.body.innerHTML = '<div style="font-family:sans-serif;padding:32px;color:#eee">Авторизация завершена. Это окно можно закрыть.</div>';
+                    setTimeout(function () { window.close(); }, 50);
+                    return;
+                }
+            }
+            const appScript = document.createElement('script');
+            appScript.type = 'application/javascript';
+            appScript.src = 'webApp.js';
+            document.body.appendChild(appScript);
+        })();
+    </script>
 </body>
 </html>

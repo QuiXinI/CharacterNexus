@@ -101,7 +101,7 @@ fun CharacterSettingsContent(
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
     val hazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
     var selectedTabIndex by remember { mutableStateOf(0) }
-    val tabs = listOf("Идентичность", "Хиты")
+    val tabs = listOf("Идентичность", "Хиты", "Диск")
 
     PredictiveBackBox(
         onBack = onDismiss,
@@ -174,6 +174,7 @@ fun CharacterSettingsContent(
                     statsMap = statsMap,
                     level = state.level.toIntOrNull() ?: 1
                 )
+                2 -> DriveCharacterSyncContent(state.characterUuid, onDeleted = { state.showCharacterSettings = false })
             }
 
             Button(

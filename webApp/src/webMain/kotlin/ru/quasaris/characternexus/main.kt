@@ -22,6 +22,12 @@ import ru.quasaris.characternexus.backend.storage.FileSystemCharacterStorage
 fun main() {
     platformContext = PlatformContext()
 
+    val initialUrl = kotlinx.browser.window.location.href
+    if (ru.quasaris.characternexus.drive.DriveLinks.parse(initialUrl) != null && initialUrl.contains("?")) {
+        ru.quasaris.characternexus.drive.DriveLinkHub.submit(initialUrl)
+        kotlinx.browser.window.history.replaceState(null, "", kotlinx.browser.window.location.pathname)
+    }
+
     registerBrowserFileDrop()
 
     val settingsManager = SettingsManager()

@@ -94,6 +94,9 @@ class SettingsViewModel(
     private val _powerSavingDebugOverlayEnabled = MutableStateFlow(settingsManager.settings.powerSavingDebugOverlayEnabled)
     val powerSavingDebugOverlayEnabled = _powerSavingDebugOverlayEnabled.asStateFlow()
 
+    private val _driveApiVerboseLog = MutableStateFlow(settingsManager.settings.driveApiVerboseLog)
+    val driveApiVerboseLog = _driveApiVerboseLog.asStateFlow()
+
     private val _deletionWarningEnabled = MutableStateFlow(settingsManager.settings.deletionWarningEnabled)
     val deletionWarningEnabled = _deletionWarningEnabled.asStateFlow()
 
@@ -377,6 +380,7 @@ class SettingsViewModel(
     val systemPowerSaving = powerSavingController.systemPowerSaving
 
     init {
+        ru.quasaris.characternexus.drive.DriveApiLog.verboseEnabled = settingsManager.settings.driveApiVerboseLog
         powerSavingController.start()
     }
 
@@ -472,6 +476,13 @@ class SettingsViewModel(
     fun updateDebugInfoEnabled(enabled: Boolean) {
         _debugInfoEnabled.value = enabled
         settingsManager.settings.debugInfoEnabled = enabled
+        settingsManager.save()
+    }
+
+    fun updateDriveApiVerboseLog(enabled: Boolean) {
+        _driveApiVerboseLog.value = enabled
+        ru.quasaris.characternexus.drive.DriveApiLog.verboseEnabled = enabled
+        settingsManager.settings.driveApiVerboseLog = enabled
         settingsManager.save()
     }
 
@@ -846,6 +857,8 @@ class SettingsViewModel(
         _rollPosition.value = DiceRollPosition.valueOf(s.rollPosition)
         _rollCloseButtonPosition.value = DiceRollPosition.valueOf(s.rollCloseButtonPosition)
         _debugInfoEnabled.value = s.debugInfoEnabled
+        _driveApiVerboseLog.value = s.driveApiVerboseLog
+        ru.quasaris.characternexus.drive.DriveApiLog.verboseEnabled = s.driveApiVerboseLog
         _deletionWarningEnabled.value = s.deletionWarningEnabled
         _advantageLogic.value = s.advantageLogic
         _exportFormat.value = s.exportFormat

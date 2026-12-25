@@ -72,6 +72,7 @@ import ru.quasaris.characternexus.ui.util.LocalDisplayFold
 import ru.quasaris.characternexus.ui.util.rememberDisplayFold
 import ru.quasaris.characternexus.util.*
 import ru.quasaris.characternexus.backend.*
+import ru.quasaris.characternexus.drive.DriveSyncManager
 import ru.quasaris.characternexus.backend.ImportBundleResult
 import ru.quasaris.characternexus.backend.glossary.GlossaryImporter
 import ru.quasaris.characternexus.ui.externalFileDropTarget
@@ -171,6 +172,19 @@ fun App(
         }
     }
 
+    val driveSyncManager = remember(characterRepository) { DriveSyncManager(characterRepository) }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, driveSyncManager) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                driveSyncManager.onAppForegrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(characterRepository) {
         characterRepository.charactersSummaryState.collect { newList ->
             characters.clear()
@@ -194,7 +208,8 @@ fun App(
         CompositionLocalProvider(
             LocalPotatoMode provides potatoModeEnabled,
             LocalDisplayFold provides displayFold,
-            LocalUriHandler provides syncUriHandler
+            LocalUriHandler provides syncUriHandler,
+            LocalDriveSyncManager provides driveSyncManager
         ) {
             quasarisTheme(
                 themeBehavior = themeBehavior,
@@ -410,7 +425,7 @@ fun App(
                                             messages.add("Импортировано заклинаний: $importedSpellsCount")
                                         }
                                         if (unknownNames.isNotEmpty()) {
-                                            val namesText = unknownNames.joinToString(", ") { "«$it»" }
+                                            val namesText = unknownNames.joinToString(", ") { "\"$it\"" }
                                             messages.add("Не удалось распознать: $namesText. Ожидался лист персонажа (.cb, .characterbook), модуль (.spellbook, .sb) или список заклинаний (.json).")
                                         }
                                         if (messages.isNotEmpty()) {
@@ -532,6 +547,7 @@ fun App(
                                                     },
                                                     onImportCharacter = { importedCharacter ->
                                                         updateCharacter(importedCharacter)
+                                                        driveSyncManager.onCharactersImported(listOf(importedCharacter))
                                                         characters.clear()
                                                         characters.addAll(loadCharacters())
                                                     },
@@ -703,6 +719,7 @@ fun App(
                                                     setBrowserTitle("Удаление персонажей - Character Nexus Online")
                                                 }
                                                 val charsToDelete = pendingCharacterDeleteList
+                                                val driveAuth by driveSyncManager.authState.collectAsState()
                                                 if (charsToDelete != null) {
                                                     CharacterDeletePreviewWindow(
                                                         charactersToDelete = charsToDelete,
@@ -727,6 +744,30 @@ fun App(
                                                                 }
                                                             }
                                                         },
+                                                        canDeleteEverywhere = driveAuth.isSignedIn,
+                                                        onConfirmDeleteEverywhere = if (driveAuth.isSignedIn) {
+                                                            { selectedChars, onProgress ->
+                                                                scope.launch {
+                                                                    try {
+                                                                        val uuids = selectedChars.map { it.uuid }
+                                                                        val result = driveSyncManager.deleteEverywhere(uuids, onProgress)
+                                                                        if (result.getOrDefault(0) > 0) {
+                                                                            characters.removeAll { it.uuid in uuids }
+                                                                            if (characters.none { it.uuid == lastCharacterUuid }) {
+                                                                                lastCharacterUuid = null
+                                                                                onCharacterUuidChange(null)
+                                                                            }
+                                                                        }
+                                                                        kotlinx.coroutines.delay(800L)
+                                                                    } catch (e: Exception) {
+                                                                        e.log()
+                                                                    }
+                                                                    if (settingsViewModel?.debugInfoEnabled?.value != true) {
+                                                                        navController.popBackStack("menu", inclusive = false)
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else null,
                                                         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
                                                         hazeState = hazeState,
                                                         popupHazeState = overlayHazeState,
@@ -917,6 +958,30 @@ fun App(
                                                     }
                                                 }
 
+                                                val externalVersions by characterRepository.externalCharacterVersions.collectAsState()
+                                                val targetExternalRevision = externalVersions[characterUuid] ?: 0L
+                                                var appliedExternalRevision by remember(characterUuid) { mutableLongStateOf(0L) }
+                                                LaunchedEffect(characterUuid, targetExternalRevision) {
+                                                    if (characterUuid != null) {
+                                                        character = characterRepository.getFullCharacter(characterUuid)
+                                                    }
+                                                    appliedExternalRevision = targetExternalRevision
+                                                }
+                                                LaunchedEffect(characterUuid) {
+                                                    characterUuid?.let { driveSyncManager.onCharacterOpened(it) }
+                                                }
+
+                                                val isInCharacterList = characters.any { it.uuid == characterUuid }
+                                                var wasInCharacterList by remember(characterUuid) { mutableStateOf(false) }
+                                                LaunchedEffect(characterUuid, isInCharacterList) {
+                                                    if (isInCharacterList) {
+                                                        wasInCharacterList = true
+                                                    } else if (wasInCharacterList) {
+                                                        character = null
+                                                        navController.popBackStack()
+                                                    }
+                                                }
+
                                                 LaunchedEffect(character?.name) {
                                                     val charName = character?.name?.ifBlank { "Персонаж" } ?: "Персонаж"
                                                     setBrowserTitle("$charName - Character Nexus Online")
@@ -987,7 +1052,8 @@ fun App(
                                                     spellbookManager = spellbookManager,
                                                     magicItemManager = safeMagicItemManager,
                                                     pinnedDiceState = pinnedDiceState,
-                                                    onPinnedTriggerPositioned = { pinnedTriggerTopLeft = it }
+                                                    onPinnedTriggerPositioned = { pinnedTriggerTopLeft = it },
+                                                    externalRevision = appliedExternalRevision
                                                 )
                                             }
                                         }
@@ -1124,6 +1190,15 @@ fun App(
                                                         settingsViewModel = settingsViewModel
                                                     )
                                                 }
+
+                                                DriveGlobalDialogs(
+                                                    manager = driveSyncManager,
+                                                    onNavigateToCharacter = { uuid ->
+                                                        navController.navigate("edit/$uuid")
+                                                    },
+                                                    debugInfoEnabled = settingsViewModel?.debugInfoEnabled?.collectAsState()?.value == true
+                                                )
+                                                DriveSyncFloatingButton(manager = driveSyncManager)
                                             }
                                         }
                                     }

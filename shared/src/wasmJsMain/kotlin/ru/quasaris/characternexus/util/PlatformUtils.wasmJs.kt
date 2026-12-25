@@ -21,6 +21,7 @@ actual object PlatformUtils {
     }
 
     actual fun setClipboardText(label: String, text: String) {
+        copyTextToClipboardJs(text)
     }
 
     actual fun performHapticFeedback(type: HapticType) {
@@ -190,3 +191,7 @@ actual fun decodeBytesSmart(bytes: ByteArray): String {
 @Suppress("UNUSED_PARAMETER")
 private fun decodeWindows1251Js(u8: JsAny): String? =
     js("(() => { try { const decoder = new TextDecoder('windows-1251'); return decoder.decode(u8); } catch (e) { return null; } })()")
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+@Suppress("UNUSED_PARAMETER")
+private fun copyTextToClipboardJs(text: String): Unit = js("navigator.clipboard.writeText(text)")
