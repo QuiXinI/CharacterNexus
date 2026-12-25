@@ -475,6 +475,18 @@ private fun BasicsTab(
     ownerClasses: List<ClassEntry>
 ) {
     EditorCard("Название и тип") {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "Быстрый способ: нажмите иконку «Загрузить» (стрелка вверх) в правом верхнем углу — можно вставить сырой текст статблока для автоматического разбора.",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(10.dp)
+            )
+        }
         OutlinedTextField(
             value = draft.name,
             onValueChange = { v -> onUpdate { it.copy(name = v) } },

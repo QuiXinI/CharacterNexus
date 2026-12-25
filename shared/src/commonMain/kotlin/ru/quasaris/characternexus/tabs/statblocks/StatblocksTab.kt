@@ -734,6 +734,8 @@ fun StatblocksTab(
                     spellbookManager = spellbookManager,
                     ownerStatsMap = state.statsMap,
                     ownerClasses = state.classes,
+                    ownerSpellAttackBonus = StatblockContextFactory.spellAttackAndDc(state.spellSettings, state.statsMap, state.statsMap["proficiencyBonus"]?.toIntOrNull() ?: ru.quasaris.characternexus.backend.getProficiencyBonus(state.level)).first,
+                    ownerSpellSaveDc = StatblockContextFactory.spellAttackAndDc(state.spellSettings, state.statsMap, state.statsMap["proficiencyBonus"]?.toIntOrNull() ?: ru.quasaris.characternexus.backend.getProficiencyBonus(state.level)).second,
                     settingsViewModel = settingsViewModel,
                     onRoll = onRoll,
                     isDesktop = isDesktop

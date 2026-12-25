@@ -865,8 +865,14 @@ fun DynamicFieldItem(
                                                 IconButton(
                                                     onClick = {
                                                         val b = BlockContentParser.toBlocks(field.content).toMutableList()
-                                                        val res = state?.resourceManager?.create("Новый ресурс")
-                                                            ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid())
+                                                        val res: DynamicContentBlock.Resource = if (scope != null) {
+                                                            val r = DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid())
+                                                            scope.onResourceUpsert(r)
+                                                            r
+                                                        } else {
+                                                            state?.resourceManager?.create("Новый ресурс")
+                                                                ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid())
+                                                        }
                                                         b.add(DynamicContentBlock.ResourceRef(res.id))
                                                         onFieldChange(field.copy(content = BlockContentParser.toText(b)))
                                                     },
@@ -878,6 +884,41 @@ fun DynamicFieldItem(
                                                         modifier = Modifier.size(18.dp),
                                                         tint = colorScheme.onSurfaceVariant
                                                     )
+                                                }
+                                                if (state != null && state.statblocks.isNotEmpty()) {
+                                                    var showFromStatblock by remember { mutableStateOf(false) }
+                                                    IconButton(
+                                                        onClick = { showFromStatblock = true },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Pets,
+                                                            contentDescription = "Вставить из статблока существа",
+                                                            modifier = Modifier.size(18.dp),
+                                                            tint = colorScheme.primary
+                                                        )
+                                                    }
+                                                    if (showFromStatblock) {
+                                                        ru.quasaris.characternexus.tabs.statblocks.StatblockLinkPickerDialog(
+                                                            statblocks = state.statblocks,
+                                                            onDismiss = { showFromStatblock = false },
+                                                            onInsertAttack = { atk ->
+                                                                val b = BlockContentParser.toBlocks(field.content).toMutableList()
+                                                                b.add(DynamicContentBlock.AttackRef(atk.id))
+                                                                onFieldChange(field.copy(content = BlockContentParser.toText(b)))
+                                                            },
+                                                            onInsertSpell = { spell ->
+                                                                val b = BlockContentParser.toBlocks(field.content).toMutableList()
+                                                                b.add(DynamicContentBlock.SpellRef(id = ru.quasaris.characternexus.util.generateUuid(), spellId = spell.id))
+                                                                onFieldChange(field.copy(content = BlockContentParser.toText(b)))
+                                                            },
+                                                            onInsertResource = { res ->
+                                                                val b = BlockContentParser.toBlocks(field.content).toMutableList()
+                                                                b.add(DynamicContentBlock.ResourceRef(res.id))
+                                                                onFieldChange(field.copy(content = BlockContentParser.toText(b)))
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1317,8 +1358,14 @@ fun DynamicFieldFullscreenContent(
                                                 IconButton(
                                                     onClick = {
                                                         val b = BlockContentParser.toBlocks(field.content).toMutableList()
-                                                        val res = state?.resourceManager?.create("Новый ресурс")
-                                                            ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid())
+                                                        val res: DynamicContentBlock.Resource = if (scope != null) {
+                                                            val r = DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid())
+                                                            scope.onResourceUpsert(r)
+                                                            r
+                                                        } else {
+                                                            state?.resourceManager?.create("Новый ресурс")
+                                                                ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid())
+                                                        }
                                                         b.add(DynamicContentBlock.ResourceRef(res.id))
                                                         onFieldChange(field.copy(title = title, isLocked = isLocked, content = BlockContentParser.toText(b)))
                                                     },
@@ -1330,6 +1377,41 @@ fun DynamicFieldFullscreenContent(
                                                         modifier = Modifier.size(18.dp),
                                                         tint = colorScheme.onSurfaceVariant
                                                     )
+                                                }
+                                                if (state != null && state.statblocks.isNotEmpty()) {
+                                                    var showFromStatblockFs by remember { mutableStateOf(false) }
+                                                    IconButton(
+                                                        onClick = { showFromStatblockFs = true },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Pets,
+                                                            contentDescription = "Вставить из статблока существа",
+                                                            modifier = Modifier.size(18.dp),
+                                                            tint = colorScheme.primary
+                                                        )
+                                                    }
+                                                    if (showFromStatblockFs) {
+                                                        ru.quasaris.characternexus.tabs.statblocks.StatblockLinkPickerDialog(
+                                                            statblocks = state.statblocks,
+                                                            onDismiss = { showFromStatblockFs = false },
+                                                            onInsertAttack = { atk ->
+                                                                val b = BlockContentParser.toBlocks(field.content).toMutableList()
+                                                                b.add(DynamicContentBlock.AttackRef(atk.id))
+                                                                onFieldChange(field.copy(title = title, isLocked = isLocked, content = BlockContentParser.toText(b)))
+                                                            },
+                                                            onInsertSpell = { spell ->
+                                                                val b = BlockContentParser.toBlocks(field.content).toMutableList()
+                                                                b.add(DynamicContentBlock.SpellRef(id = ru.quasaris.characternexus.util.generateUuid(), spellId = spell.id))
+                                                                onFieldChange(field.copy(title = title, isLocked = isLocked, content = BlockContentParser.toText(b)))
+                                                            },
+                                                            onInsertResource = { res ->
+                                                                val b = BlockContentParser.toBlocks(field.content).toMutableList()
+                                                                b.add(DynamicContentBlock.ResourceRef(res.id))
+                                                                onFieldChange(field.copy(title = title, isLocked = isLocked, content = BlockContentParser.toText(b)))
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                                 IconButton(
                                                     onClick = { isPlainTextMode = !isPlainTextMode },
