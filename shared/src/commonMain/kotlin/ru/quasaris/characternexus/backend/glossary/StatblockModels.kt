@@ -182,6 +182,12 @@ data class Statblock(
     fun resolvedMaxHp(statsMap: Map<String, String>): Int =
         maxOf(1, if (maxHpFormula.isBlank()) maxHp else evaluateFormula(maxHpFormula, statsMap))
 
+    fun withAdjustedMaxHp(newMaxHp: Int): Statblock {
+        val safeNewMax = newMaxHp.coerceAtLeast(1)
+        val delta = safeNewMax - maxHp
+        return copy(maxHp = safeNewMax, currentHp = (currentHp + delta).coerceAtLeast(1))
+    }
+
     fun resolvedProficiencyBonus(statsMap: Map<String, String>): Int =
         if (proficiencyBonusFormula.isBlank()) proficiencyBonus else evaluateFormula(proficiencyBonusFormula, statsMap)
 
