@@ -174,7 +174,7 @@ fun CharacterSettingsContent(
                     statsMap = statsMap,
                     level = state.level.toIntOrNull() ?: 1
                 )
-                2 -> DriveCharacterSyncContent(state.characterUuid)
+                2 -> DriveCharacterSyncContent(state.characterUuid, onDeleted = { state.showCharacterSettings = false })
             }
 
             Button(

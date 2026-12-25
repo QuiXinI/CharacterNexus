@@ -87,6 +87,32 @@ class DriveCoreTest {
     }
 
     @Test
+    fun tombstonesMatchByFileIdAndDoNotTouchSiblingLinksWithSameCanonicalUuid() {
+        val tombstones = listOf(CloudTombstone(fileId = "file-A", canonicalUuid = "canon-1", name = "Гэндальф", deletedAt = 10L))
+        val links = mapOf(
+            "local-1" to DriveCharacterLink(localUuid = "local-1", fileId = "file-A", canonicalCharacterUuid = "canon-1"),
+            "local-copy" to DriveCharacterLink(localUuid = "local-copy", fileId = "file-B", canonicalCharacterUuid = "canon-1"),
+            "local-other" to DriveCharacterLink(localUuid = "local-other", fileId = "file-C", canonicalCharacterUuid = "canon-2")
+        )
+        assertEquals(setOf("local-1"), findRemoteDeletedLocalUuids(tombstones, links))
+        assertEquals(emptySet(), findRemoteDeletedLocalUuids(emptyList(), links))
+    }
+
+    @Test
+    fun cloudIndexDocumentTombstonesSurviveRoundTripAndLegacyJsonDecodes() {
+        val store = DriveLocalStore()
+        val legacy = store.parseCloudIndex("""{"version":1,"entries":[{"fileId":"f1","name":"Тест"}]}""".encodeToByteArray())
+        assertEquals(1, legacy.entries.size)
+        assertEquals(emptyList(), legacy.tombstones)
+
+        val withTombstone = legacy.copy(
+            tombstones = listOf(CloudTombstone(fileId = "f1", canonicalUuid = "c1", name = "Тест", deletedAt = 123L))
+        )
+        val parsed = store.parseCloudIndex(store.serializeCloudIndex(withTombstone))
+        assertEquals(withTombstone, parsed)
+    }
+
+    @Test
     fun pkceMatchesRfc7636Vector() {
         val verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
         assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", DrivePkce.challenge(verifier))

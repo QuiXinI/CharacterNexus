@@ -31,7 +31,9 @@ data class ManifestEntry(
     val uuid: String,
     val name: String,
     val folder: String,
-    val folderUuid: String? = null
+    val folderUuid: String? = null,
+    val folderPath: List<String>? = null,
+    val orderInFolder: Int = -1
 )
 
 @Serializable
@@ -47,7 +49,14 @@ data class ImportResult(
     val character: Character,
     val portraitBytes: ByteArray? = null,
     val originalBytes: ByteArray? = null,
-    val originalUuid: String = character.uuid
+    val originalUuid: String = character.uuid,
+    val folderPath: List<String>? = null,
+    val orderInFolder: Int = -1
+)
+
+data class BundleImages(
+    val portraitBytes: ByteArray?,
+    val originalBytes: ByteArray?
 )
 
 data class ImportBundleResult(
@@ -70,7 +79,10 @@ object ArchiveManager {
     suspend fun getExportBundleBytes(
         characters: List<Character>,
         folders: List<CharacterFolder> = emptyList(),
-        globalOrder: List<String> = emptyList()
+        globalOrder: List<String> = emptyList(),
+        imagesOverride: BundleImages? = null,
+        folderPath: List<String>? = null,
+        orderInFolder: Int = -1
     ): ByteArray = withContext(ioDispatcher) {
         val files = mutableMapOf<String, ByteArray>()
         val manifestEntries = mutableListOf<ManifestEntry>()
@@ -78,21 +90,26 @@ object ArchiveManager {
         characters.forEach { character ->
             val folderName = "${character.name.filter { it.isLetterOrDigit() }}_${character.uuid.take(4)}"
             val prefix = if (characters.size > 1 || folders.isNotEmpty()) "$folderName/" else ""
-            
-            manifestEntries.add(ManifestEntry(character.uuid, character.name, folderName, character.folderUuid))
+
+            manifestEntries.add(ManifestEntry(character.uuid, character.name, folderName, character.folderUuid, folderPath, orderInFolder))
 
             val charJson = json.encodeToString(character)
             files["${prefix}character.json"] = charJson.encodeToByteArray()
 
-            character.imageData?.let { imageId ->
-                val portraitFile = ImageManager.getPortraitFile(imageId, character.uuid)
-                val originalFile = ImageManager.getOriginalFile(imageId, character.uuid)
+            if (imagesOverride != null) {
+                imagesOverride.portraitBytes?.let { files["${prefix}portrait.webp"] = it }
+                imagesOverride.originalBytes?.let { files["${prefix}original.webp"] = it }
+            } else {
+                character.imageData?.let { imageId ->
+                    val portraitFile = ImageManager.getPortraitFile(imageId, character.uuid)
+                    val originalFile = ImageManager.getOriginalFile(imageId, character.uuid)
 
-                if (platformFileSystem.exists(portraitFile)) {
-                    files["${prefix}portrait.webp"] = platformFileSystem.read(portraitFile) { readByteArray() }
-                }
-                if (platformFileSystem.exists(originalFile)) {
-                    files["${prefix}original.webp"] = platformFileSystem.read(originalFile) { readByteArray() }
+                    if (platformFileSystem.exists(portraitFile)) {
+                        files["${prefix}portrait.webp"] = platformFileSystem.read(portraitFile) { readByteArray() }
+                    }
+                    if (platformFileSystem.exists(originalFile)) {
+                        files["${prefix}original.webp"] = platformFileSystem.read(originalFile) { readByteArray() }
+                    }
                 }
             }
         }
@@ -219,7 +236,7 @@ object ArchiveManager {
                             val originalBytes = normalizedFiles["${prefix}original.webp"] 
                                 ?: normalizedFiles.entries.find { it.key.startsWith(prefix, ignoreCase = true) && it.key.endsWith("original.webp", ignoreCase = true) }?.value
 
-                            results.add(createImportResult(charWithFolder, portraitBytes, originalBytes))
+                            results.add(createImportResult(charWithFolder, portraitBytes, originalBytes, manifestEntry?.folderPath, manifestEntry?.orderInFolder ?: -1))
                         }
                     }
                 } else {
@@ -303,7 +320,13 @@ object ArchiveManager {
         ImportBundleResult(results, importedFolders, importedGlobalOrder)
     }
 
-    private fun createImportResult(char: Character, portraitBytes: ByteArray?, originalBytes: ByteArray?): ImportResult {
+    private fun createImportResult(
+        char: Character,
+        portraitBytes: ByteArray?,
+        originalBytes: ByteArray?,
+        folderPath: List<String>? = null,
+        orderInFolder: Int = -1
+    ): ImportResult {
         val originalUuid = char.uuid
         val newUuid = generateUuid()
         val newId = (0..Int.MAX_VALUE).random()
@@ -316,7 +339,9 @@ object ArchiveManager {
             character = freshChar,
             portraitBytes = portraitBytes,
             originalBytes = originalBytes,
-            originalUuid = originalUuid
+            originalUuid = originalUuid,
+            folderPath = folderPath,
+            orderInFolder = orderInFolder
         )
     }
 

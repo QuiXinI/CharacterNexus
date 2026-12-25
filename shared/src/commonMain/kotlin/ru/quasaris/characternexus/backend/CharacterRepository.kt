@@ -212,21 +212,31 @@ class CharacterRepository(
         onLocalCharacterChanged?.invoke(effectiveCharacter)
     }
 
-    suspend fun applyExternalCharacter(character: Character) = withContext(ioDispatcher) {
+    suspend fun applyExternalCharacter(
+        character: Character,
+        folderPath: List<String>? = null,
+        orderInFolder: Int = -1
+    ) = withContext(ioDispatcher) {
         saveJobs.remove(character.uuid)?.cancel()
         val existingSummary = _charactersSummaryState.value.find { it.uuid == character.uuid }
-        val effectiveFolder = existingSummary?.folderUuid ?: character.folderUuid
-        val normalized = character.copy(folderUuid = effectiveFolder)
+        val targetFolderUuid = if (folderPath != null) {
+            resolveOrCreateFolderPath(folderPath)
+        } else {
+            existingSummary?.folderUuid ?: character.folderUuid
+        }
+        val normalized = character.copy(folderUuid = targetFolderUuid)
         fullCharactersCache[normalized.uuid] = normalized
         ru.quasaris.characternexus.ui.CharacterDetailStateCache.remove(normalized.uuid)
 
         val currentSummaries = _charactersSummaryState.value.toMutableList()
         val index = currentSummaries.indexOfFirst { it.uuid == normalized.uuid }
-        val newSummary = normalized.toSummary(effectiveFolder)
+        val newSummary = normalized.toSummary(targetFolderUuid)
         if (index != -1) currentSummaries[index] = newSummary else currentSummaries.add(newSummary)
         _charactersSummaryState.value = currentSummaries
 
-        if (_globalOrderState.value.none { it == normalized.uuid }) {
+        if (folderPath != null) {
+            _globalOrderState.value = placeInSiblingOrder(_globalOrderState.value, normalized.uuid, targetFolderUuid, orderInFolder)
+        } else if (_globalOrderState.value.none { it == normalized.uuid }) {
             _globalOrderState.value = _globalOrderState.value + normalized.uuid
         }
 
@@ -240,6 +250,69 @@ class CharacterRepository(
         }
         _externalCharacterVersions.value = _externalCharacterVersions.value +
             (normalized.uuid to ((_externalCharacterVersions.value[normalized.uuid] ?: 0L) + 1L))
+    }
+
+    fun localFolderPath(uuid: String): List<String> {
+        var folderUuid = _charactersSummaryState.value.find { it.uuid == uuid }?.folderUuid ?: return emptyList()
+        val foldersById = _foldersState.value.associateBy { it.uuid }
+        val segments = ArrayList<String>()
+        var guard = 0
+        while (guard++ < 32) {
+            val folder = foldersById[folderUuid] ?: break
+            segments.add(folder.name.trim())
+            val parent = folder.parentFolderUuid ?: break
+            folderUuid = parent
+        }
+        return segments.asReversed()
+    }
+
+    fun localOrderInFolder(uuid: String): Int {
+        val summary = _charactersSummaryState.value.find { it.uuid == uuid } ?: return 0
+        val folderUuid = summary.folderUuid
+        val orderedSiblings = _globalOrderState.value.filter { id ->
+            _charactersSummaryState.value.any { it.uuid == id && it.folderUuid == folderUuid }
+        }
+        val idx = orderedSiblings.indexOf(uuid)
+        return if (idx >= 0) idx else orderedSiblings.size
+    }
+
+    private fun resolveOrCreateFolderPath(folderPath: List<String>): String? {
+        val segments = folderPath.map { it.trim() }.filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return null
+
+        val workingFolders = _foldersState.value.toMutableList()
+        var parentUuid: String? = null
+        for (segment in segments) {
+            val existing = workingFolders.find { it.parentFolderUuid == parentUuid && it.name.trim().equals(segment, ignoreCase = true) }
+            val folder = existing ?: CharacterFolder(name = segment, parentFolderUuid = parentUuid)
+            if (existing == null) {
+                workingFolders.add(folder)
+                _globalOrderState.value = _globalOrderState.value + folder.uuid
+            }
+            parentUuid = folder.uuid
+        }
+        _foldersState.value = workingFolders
+        return parentUuid
+    }
+
+    private fun placeInSiblingOrder(
+        currentOrder: List<String>,
+        uuid: String,
+        folderUuid: String?,
+        orderInFolder: Int
+    ): List<String> {
+        val without = currentOrder.filter { it != uuid }.toMutableList()
+        val siblings = without.filter { id ->
+            _charactersSummaryState.value.any { it.uuid == id && it.folderUuid == folderUuid }
+        }
+        val targetIndex = if (orderInFolder < 0) siblings.size else orderInFolder.coerceAtMost(siblings.size)
+        val insertIndex = when {
+            siblings.isEmpty() -> without.size
+            targetIndex >= siblings.size -> without.indexOf(siblings.last()) + 1
+            else -> without.indexOf(siblings[targetIndex]).let { if (it >= 0) it else without.size }
+        }
+        without.add(insertIndex.coerceIn(0, without.size), uuid)
+        return without
     }
 
     private val saveJobs = mutableMapOf<String, Job>()
@@ -444,6 +517,14 @@ class CharacterRepository(
 
         updateGlobalOrderAfterMove(uuids, folderUuid, beforeUuid)
         saveListState()
+
+        uuids.distinct().forEach { uuid ->
+            fullCharactersCache[uuid]?.let { cached ->
+                val updated = cached.copy(folderUuid = folderUuid)
+                fullCharactersCache[uuid] = updated
+                onLocalCharacterChanged?.invoke(updated)
+            }
+        }
     }
 
     fun moveFolderToFolder(folderUuid: String, newParentUuid: String?, beforeUuid: String? = null) {

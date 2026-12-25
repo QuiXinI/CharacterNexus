@@ -27,9 +27,19 @@ data class CloudIndexEntry(
 )
 
 @Serializable
+data class CloudTombstone(
+    val fileId: String = "",
+    val canonicalUuid: String = "",
+    val name: String = "",
+    val deletedAt: Long = 0L,
+    val writer: String = ""
+)
+
+@Serializable
 data class CloudIndexDocument(
     val version: Int = 1,
-    val entries: List<CloudIndexEntry> = emptyList()
+    val entries: List<CloudIndexEntry> = emptyList(),
+    val tombstones: List<CloudTombstone> = emptyList()
 )
 
 class DriveLocalStore {

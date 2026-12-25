@@ -95,6 +95,7 @@ data class DriveRemoteFile(
     val id: String,
     val name: String,
     val mimeType: String = "",
+    val trashed: Boolean = false,
     val version: String? = null,
     val modifiedTime: String? = null,
     val headRevisionId: String? = null,
@@ -253,6 +254,23 @@ fun decideEmbeddedDriveLinkAction(
         return EmbeddedDriveLinkAction.AUTO_ATTACH
     }
     return EmbeddedDriveLinkAction.PROMPT_FOREIGN
+}
+
+data class DrivePlacement(
+    val folderPath: List<String> = emptyList(),
+    val orderInFolder: Int = -1
+)
+
+fun findRemoteDeletedLocalUuids(
+    tombstones: List<CloudTombstone>,
+    links: Map<String, DriveCharacterLink>
+): Set<String> {
+    if (tombstones.isEmpty() || links.isEmpty()) return emptySet()
+    val fileIds = tombstones.mapNotNull { it.fileId.takeIf(String::isNotBlank) }.toSet()
+    val fallbackCanonical = tombstones.filter { it.fileId.isBlank() }.map { it.canonicalUuid }.filter { it.isNotBlank() }.toSet()
+    return links.values.filter { link ->
+        link.fileId in fileIds || (link.canonicalCharacterUuid.isNotBlank() && link.canonicalCharacterUuid in fallbackCanonical)
+    }.map { it.localUuid }.toSet()
 }
 
 internal enum class SyncOneOutcomeType { SKIPPED, UNCHANGED, UPLOADED, DOWNLOADED, CONFLICT, ERROR }

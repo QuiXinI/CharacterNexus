@@ -11,6 +11,7 @@ kotlin {
     wasmJs {
         browser {
             commonWebpackConfig {
+                devtool = null
                 devServer = (devServer ?: org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpackConfig.DevServer()).apply {
                     port = 8080
                 }
@@ -38,6 +39,18 @@ kotlin {
             dependsOn(webMain)
         }
     }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenExec>().configureEach {
+    binaryenArguments.set(
+        listOf(
+            "--enable-gc",
+            "--enable-reference-types",
+            "--enable-exception-handling",
+            "--enable-bulk-memory",
+            "--enable-nontrapping-float-to-int"
+        )
+    )
 }
 
 tasks.matching { it.name == "wasmJsProcessResources" }.configureEach {

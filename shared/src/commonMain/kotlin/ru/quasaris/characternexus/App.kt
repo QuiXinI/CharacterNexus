@@ -719,6 +719,7 @@ fun App(
                                                     setBrowserTitle("Удаление персонажей - Character Nexus Online")
                                                 }
                                                 val charsToDelete = pendingCharacterDeleteList
+                                                val driveAuth by driveSyncManager.authState.collectAsState()
                                                 if (charsToDelete != null) {
                                                     CharacterDeletePreviewWindow(
                                                         charactersToDelete = charsToDelete,
@@ -743,6 +744,30 @@ fun App(
                                                                 }
                                                             }
                                                         },
+                                                        canDeleteEverywhere = driveAuth.isSignedIn,
+                                                        onConfirmDeleteEverywhere = if (driveAuth.isSignedIn) {
+                                                            { selectedChars, onProgress ->
+                                                                scope.launch {
+                                                                    try {
+                                                                        val uuids = selectedChars.map { it.uuid }
+                                                                        val result = driveSyncManager.deleteEverywhere(uuids, onProgress)
+                                                                        if (result.getOrDefault(0) > 0) {
+                                                                            characters.removeAll { it.uuid in uuids }
+                                                                            if (characters.none { it.uuid == lastCharacterUuid }) {
+                                                                                lastCharacterUuid = null
+                                                                                onCharacterUuidChange(null)
+                                                                            }
+                                                                        }
+                                                                        kotlinx.coroutines.delay(800L)
+                                                                    } catch (e: Exception) {
+                                                                        e.log()
+                                                                    }
+                                                                    if (settingsViewModel?.debugInfoEnabled?.value != true) {
+                                                                        navController.popBackStack("menu", inclusive = false)
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else null,
                                                         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
                                                         hazeState = hazeState,
                                                         popupHazeState = overlayHazeState,
@@ -944,6 +969,17 @@ fun App(
                                                 }
                                                 LaunchedEffect(characterUuid) {
                                                     characterUuid?.let { driveSyncManager.onCharacterOpened(it) }
+                                                }
+
+                                                val isInCharacterList = characters.any { it.uuid == characterUuid }
+                                                var wasInCharacterList by remember(characterUuid) { mutableStateOf(false) }
+                                                LaunchedEffect(characterUuid, isInCharacterList) {
+                                                    if (isInCharacterList) {
+                                                        wasInCharacterList = true
+                                                    } else if (wasInCharacterList) {
+                                                        character = null
+                                                        navController.popBackStack()
+                                                    }
                                                 }
 
                                                 LaunchedEffect(character?.name) {

@@ -26,7 +26,7 @@ import ru.quasaris.characternexus.util.PlatformUtils
 val LocalDriveSyncManager = staticCompositionLocalOf<DriveSyncManager?> { null }
 
 @Composable
-fun DriveCharacterSyncContent(localUuid: String) {
+fun DriveCharacterSyncContent(localUuid: String, onDeleted: (() -> Unit)? = null) {
     val manager = LocalDriveSyncManager.current
     val colorScheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -36,6 +36,7 @@ fun DriveCharacterSyncContent(localUuid: String) {
     var busyAction by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     var showUnlinkConfirm by remember { mutableStateOf(false) }
+    var showDeleteEverywhereConfirm by remember { mutableStateOf(false) }
     var showQuickShare by remember(localUuid) { mutableStateOf(false) }
 
     if (manager == null) {
@@ -58,6 +59,35 @@ fun DriveCharacterSyncContent(localUuid: String) {
             },
             dismissButton = {
                 TextButton(onClick = { showUnlinkConfirm = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (showDeleteEverywhereConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!busyAction) showDeleteEverywhereConfirm = false },
+            title = { Text("Удалить персонажа отовсюду?") },
+            text = {
+                Text("Персонаж будет удалён на этом устройстве и с Google Диска. Другие устройства при синхронизации с Диска получат сигнал удаления по ID и тоже удалят этого персонажа. Перед удалением сохраняется резервная копия (.cb) в папку drive_sync_backups.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (busyAction) return@TextButton
+                        scope.launch {
+                            busyAction = true
+                            val result = manager.deleteEverywhere(listOf(localUuid))
+                            busyAction = false
+                            showDeleteEverywhereConfirm = false
+                            if (result.getOrDefault(0) > 0) onDeleted?.invoke()
+                        }
+                    },
+                    enabled = !busyAction,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colorScheme.error)
+                ) { Text("Удалить везде") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteEverywhereConfirm = false }, enabled = !busyAction) { Text("Отмена") }
             }
         )
     }
@@ -223,6 +253,21 @@ fun DriveCharacterSyncContent(localUuid: String) {
                     }
                 }
             }
+        }
+
+        SectionHeader("Удаление отовсюду")
+        OutlinedButton(
+            onClick = { showDeleteEverywhereConfirm = true },
+            enabled = authState.isSignedIn && !busyAction,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.error)
+        ) { Text("Удалить персонажа отовсюду") }
+        if (!authState.isSignedIn) {
+            Text(
+                "Для удаления с сигналом на другие устройства войдите в Google Диск.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
         }
     }
 }

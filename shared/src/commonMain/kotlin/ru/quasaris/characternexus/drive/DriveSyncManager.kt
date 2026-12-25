@@ -271,6 +271,136 @@ class DriveSyncManager(
         } else null
     }
 
+    suspend fun deleteEverywhere(
+        localUuids: List<String>,
+        onProgress: (Int, Int, String, String) -> Unit = { _, _, _, _ -> }
+    ): Result<Int> = runCatching {
+        operationMutex.withLock {
+            if (!ensureInteractiveAccountLocked()) throw DriveAuthRequiredException("Войдите в Google Drive")
+            if (activeAccountKey == null) activeAccountKey = api.getAccountInfo().key
+            val targets = localUuids.distinct()
+            var deletedCount = 0
+            var errorCount = 0
+            targets.forEachIndexed { index, localUuid ->
+                val localChar = repository.getFullCharacter(localUuid)
+                val link = currentLinks()[localUuid]
+                val fileId = link?.fileId ?: localChar?.driveLink?.fileId.orEmpty()
+                val canonicalUuid = link?.canonicalCharacterUuid?.takeIf { it.isNotBlank() }
+                    ?: localChar?.driveLink?.canonicalUuid?.takeIf { it.isNotBlank() }
+                    ?: localChar?.uuid.orEmpty()
+                val name = localChar?.name?.ifBlank { "Персонаж" } ?: "Персонаж"
+                if (localChar != null) saveBackupLocked(localChar)
+
+                try {
+                    recordCloudTombstoneLocked(
+                        CloudTombstone(
+                            fileId = fileId,
+                            canonicalUuid = canonicalUuid,
+                            name = name,
+                            deletedAt = Clock.System.now().toEpochMilliseconds(),
+                            writer = auth.state.value.email ?: "Character Nexus"
+                        )
+                    )
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    t.log()
+                    errorCount++
+                    ru.quasaris.characternexus.util.onUiThread {
+                        onProgress(index + 1, targets.size, name, "Ошибка записи сигнала удаления для $name: ${t.message}")
+                    }
+                    return@forEachIndexed
+                }
+
+                if (fileId.isNotBlank()) {
+                    val rk = link?.resourceKey ?: localChar?.driveLink?.resourceKey
+                    try {
+                        api.deleteFile(fileId, rk)
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        if (t !is DriveApiException || t.statusCode != 404) {
+                            try {
+                                api.trashFile(fileId, rk)
+                            } catch (tr: Throwable) {
+                                if (tr !is DriveApiException || tr.statusCode != 404) tr.log()
+                            }
+                        }
+                    }
+                }
+
+                unlinkLocalStoreOnlyLocked(localUuid, fileId)
+                repository.deleteCharacters(listOf(localUuid))
+                deletedCount++
+                ru.quasaris.characternexus.util.onUiThread {
+                    onProgress(index + 1, targets.size, name, "Удалён отовсюду: $name (резервная копия сохранена)")
+                }
+            }
+            runCatching { refreshCatalogLocked(forceRefresh = true) }
+            recomputeItems()
+            if (errorCount > 0) {
+                messages.tryEmit("Удалено отовсюду: $deletedCount из ${targets.size}. Для $errorCount сигнал удаления на Диск не записался.")
+            } else {
+                messages.tryEmit("Удалено отовсюду персонажей: $deletedCount. На других устройствах они будут удалены при синхронизации.")
+            }
+            deletedCount
+        }
+    }.onFailure { t ->
+        if (t is CancellationException) throw t
+        t.log()
+        messages.tryEmit("Не удалось удалить отовсюду: ${t.message ?: "ошибка Диска"}")
+    }
+
+    private suspend fun unlinkLocalStoreOnlyLocked(localUuid: String, fileId: String) {
+        uploadJobs.remove(localUuid)?.cancel()
+        storeMutex.withLock {
+            val accountKey = activeAccountKey.orEmpty()
+            val dismissed = storeData.dismissedFileIdsByAccount[accountKey].orEmpty() + listOf(fileId).filter { it.isNotBlank() }
+            storeData = storeData.copy(
+                links = storeData.links - localUuid,
+                dismissedFileIdsByAccount = storeData.dismissedFileIdsByAccount + (accountKey to dismissed)
+            )
+            localStore.save(storeData)
+        }
+        linkStatuses.remove(localUuid)
+        conflictMeta.remove(localUuid)
+        _conflicts.value = _conflicts.value.filterNot { it.localUuid == localUuid }
+    }
+
+    private suspend fun removeLocalAfterRemoteDeletionLocked(link: DriveCharacterLink, localChar: Character?) {
+        val name = localChar?.name?.ifBlank { "Персонаж" } ?: "Персонаж"
+        if (localChar != null) saveBackupLocked(localChar)
+        unlinkLocalStoreOnlyLocked(link.localUuid, link.fileId)
+        repository.deleteCharacters(listOf(link.localUuid))
+        recomputeItems()
+        messages.tryEmit("Персонаж \"$name\" получил сигнал удаления с Диска и был удалён (копия в drive_sync_backups)")
+    }
+
+    private suspend fun applyRemoteDeletionsFromIndexLocked(indexDoc: CloudIndexDocument) {
+        val matched = findRemoteDeletedLocalUuids(indexDoc.tombstones, currentLinks())
+        if (matched.isEmpty()) return
+        for (localUuid in matched) {
+            val link = currentLinks()[localUuid] ?: continue
+            val localChar = repository.getFullCharacter(localUuid)
+            removeLocalAfterRemoteDeletionLocked(link, localChar)
+        }
+    }
+
+    private suspend fun recordCloudTombstoneLocked(tombstone: CloudTombstone) {
+        val accountKey = activeAccountKey ?: throw DriveAuthRequiredException()
+        val folderId = findOrCreateFolderLocked(accountKey)
+        val existingDoc = readCloudIndexLocked(folderId)
+        val cutoff = Clock.System.now().toEpochMilliseconds() - TOMBSTONE_RETENTION_MS
+        val kept = existingDoc.tombstones.filter { existing ->
+            val sameFile = tombstone.fileId.isNotBlank() && existing.fileId == tombstone.fileId
+            val sameFallback = tombstone.fileId.isBlank() && tombstone.canonicalUuid.isNotBlank() && existing.canonicalUuid == tombstone.canonicalUuid
+            !sameFile && !sameFallback && existing.deletedAt >= cutoff
+        }
+        val doc = existingDoc.copy(
+            entries = existingDoc.entries.filterNot { tombstone.fileId.isNotBlank() && it.fileId == tombstone.fileId },
+            tombstones = (kept + tombstone).sortedBy { it.deletedAt }.takeLast(MAX_TOMBSTONES)
+        )
+        writeCloudIndexLocked(folderId, doc)
+    }
+
     suspend fun unlinkLocal(localUuid: String) {
         operationMutex.withLock {
             storeMutex.withLock {
@@ -769,7 +899,12 @@ class DriveSyncManager(
                 when (choice) {
                     DriveConflictChoice.KEEP_LOCAL -> {
                         val meta = api.getFile(link.fileId, link.resourceKey)
-                        val (bytes, hash) = DriveCharacterCodec.encodeBundle(localBefore, link.canonicalCharacterUuid)
+                        val (bytes, hash) = DriveCharacterCodec.encodeBundle(
+                            localBefore,
+                            link.canonicalCharacterUuid,
+                            repository.localFolderPath(localUuid),
+                            repository.localOrderInFolder(localUuid)
+                        )
                         val now = Clock.System.now().toEpochMilliseconds()
                         val updatedMeta = api.updateFileContent(
                             fileId = link.fileId,
@@ -859,7 +994,12 @@ class DriveSyncManager(
         val char = explicitCharacter ?: repository.getFullCharacter(localUuid) ?: return null
         val effectiveCanonical = canonicalUuid ?: char.uuid
         val folderId = findOrCreateFolderLocked(activeAccountKey ?: throw DriveAuthRequiredException())
-        val (bytes, hash) = DriveCharacterCodec.encodeBundle(char.copy(driveLink = null), effectiveCanonical)
+        val (bytes, hash) = DriveCharacterCodec.encodeBundle(
+            char.copy(driveLink = null),
+            effectiveCanonical,
+            repository.localFolderPath(localUuid),
+            repository.localOrderInFolder(localUuid)
+        )
         val now = Clock.System.now().toEpochMilliseconds()
         val writer = auth.state.value.email ?: "Character Nexus"
         val createdMeta = api.createFile(
@@ -907,7 +1047,7 @@ class DriveSyncManager(
         val latestLocal = repository.getFullCharacter(localUuid)
         if (latestLocal != null) {
             val (p, o) = DriveCharacterCodec.localPortraitBytes(latestLocal)
-            if (DriveCharacterCodec.contentHash(latestLocal, p, o) != hash) {
+            if (DriveCharacterCodec.contentHash(latestLocal, p, repository.localFolderPath(localUuid)) != hash) {
                 val dirtyLink = link.copy(isDirty = true, localUpdatedAt = now)
                 storeMutex.withLock {
                     storeData = storeData.copy(links = storeData.links + (localUuid to dirtyLink))
@@ -969,7 +1109,12 @@ class DriveSyncManager(
             val fromFolder = api.listSyncCharacterFiles(folderId)
             val indexDoc = readCloudIndexLocked(folderId)
             val combined = LinkedHashMap<String, DriveRemoteFile>()
-            fromFolder.forEach { combined[it.id] = it }
+            fromFolder.filterNot { it.trashed }.forEach { combined[it.id] = it }
+            runCatching { applyRemoteDeletionsFromIndexLocked(indexDoc) }.onFailure {
+                if (it is CancellationException) throw it
+                it.log()
+            }
+            indexDoc.tombstones.mapNotNull { it.fileId.takeIf(String::isNotBlank) }.forEach { combined.remove(it) }
 
             val extraEntries = indexDoc.entries.filter { it.fileId !in combined }.take(100)
             for (entry in extraEntries) {
@@ -1037,30 +1182,36 @@ class DriveSyncManager(
             val folderId = findOrCreateFolderLocked(accountKey)
             val existingDoc = readCloudIndexLocked(folderId)
             val merged = existingDoc.entries.filterNot { it.fileId == entry.fileId } + entry
-            val doc = CloudIndexDocument(entries = merged.takeLast(500))
-            val indexMeta = api.findIndexFile(folderId)
-            if (indexMeta != null) {
-                api.updateFileContent(
-                    fileId = indexMeta.id,
-                    resourceKey = indexMeta.resourceKey,
-                    name = SYNC_INDEX_FILE_NAME,
-                    bytes = localStore.serializeCloudIndex(doc),
-                    properties = mapOf(PROP_KIND to KIND_INDEX),
-                    expectedVersion = indexMeta.version,
-                    mediaMimeType = "application/json"
-                )
-            } else {
-                val created = api.createFile(
-                    folderId = folderId,
-                    name = SYNC_INDEX_FILE_NAME,
-                    bytes = localStore.serializeCloudIndex(doc),
-                    mimeType = "application/json",
-                    properties = mapOf(PROP_KIND to KIND_INDEX)
-                )
-                indexFileIdByAccount[accountKey] = created.id
-            }
+            val doc = existingDoc.copy(entries = merged.takeLast(500))
+            writeCloudIndexLocked(folderId, doc)
         } catch (t: Throwable) {
             t.log()
+        }
+    }
+
+    private suspend fun writeCloudIndexLocked(folderId: String, doc: CloudIndexDocument) {
+        val accountKey = activeAccountKey.orEmpty()
+        val indexMeta = api.findIndexFile(folderId)
+        if (indexMeta != null) {
+            indexFileIdByAccount[accountKey] = indexMeta.id
+            api.updateFileContent(
+                fileId = indexMeta.id,
+                resourceKey = indexMeta.resourceKey,
+                name = SYNC_INDEX_FILE_NAME,
+                bytes = localStore.serializeCloudIndex(doc),
+                properties = mapOf(PROP_KIND to KIND_INDEX),
+                expectedVersion = indexMeta.version,
+                mediaMimeType = "application/json"
+            )
+        } else {
+            val created = api.createFile(
+                folderId = folderId,
+                name = SYNC_INDEX_FILE_NAME,
+                bytes = localStore.serializeCloudIndex(doc),
+                mimeType = "application/json",
+                properties = mapOf(PROP_KIND to KIND_INDEX)
+            )
+            indexFileIdByAccount[accountKey] = created.id
         }
     }
 
@@ -1144,7 +1295,11 @@ class DriveSyncManager(
             ?: throw IllegalStateException("Файл на Диске не содержит персонажа Character Nexus")
         val localUuid = decoded.character.uuid
         val savedChar = DriveCharacterCodec.saveDecodedImages(localUuid, decoded).copy(folderUuid = null)
-        repository.applyExternalCharacter(savedChar)
+        repository.applyExternalCharacter(
+            savedChar,
+            folderPath = decoded.placement?.folderPath,
+            orderInFolder = decoded.placement?.orderInFolder ?: -1
+        )
         val link = importedLink(
             localUuid, meta, resourceKey, decoded.canonicalUuid,
             meta.contentHash ?: decoded.computedHash
@@ -1163,13 +1318,17 @@ class DriveSyncManager(
         val bytes = api.downloadFile(entry.fileId, resourceKey)
         val decoded = DriveCharacterCodec.decodeBundle(bytes, entry.canonicalUuid.ifBlank { null })
             ?: throw IllegalStateException("Файл на Диске не содержит персонажа Character Nexus")
-        val withImages = DriveCharacterCodec.saveDecodedImages(localUuid, decoded)
+        val withImages = DriveCharacterCodec.saveDecodedImages(localUuid, decoded, localBefore.imageData)
         val saved = withImages.copy(
             uuid = localUuid,
             id = localBefore.id,
             folderUuid = localBefore.folderUuid
         )
-        repository.applyExternalCharacter(saved)
+        repository.applyExternalCharacter(
+            saved,
+            folderPath = decoded.placement?.folderPath,
+            orderInFolder = decoded.placement?.orderInFolder ?: -1
+        )
         val link = importedLink(localUuid, meta, resourceKey, decoded.canonicalUuid, meta.contentHash ?: decoded.computedHash)
         writeLinkLocked(link)
         linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
@@ -1184,7 +1343,7 @@ class DriveSyncManager(
         val decoded = DriveCharacterCodec.decodeBundle(bytes, entry.canonicalUuid.ifBlank { null })
             ?: throw IllegalStateException("Файл на Диске не содержит персонажа Character Nexus")
         val (p, o) = DriveCharacterCodec.localPortraitBytes(localBefore)
-        val localHash = DriveCharacterCodec.contentHash(localBefore, p, o)
+        val localHash = DriveCharacterCodec.contentHash(localBefore, p, repository.localFolderPath(localUuid))
         val remoteHash = meta.contentHash ?: decoded.computedHash
         val sameContent = localHash == remoteHash
         val link = importedLink(
@@ -1230,7 +1389,7 @@ class DriveSyncManager(
                 val localChar = repository.getFullCharacter(candidate) ?: continue
                 val localHash = hashCache[candidate] ?: run {
                     val (p, o) = DriveCharacterCodec.localPortraitBytes(localChar)
-                    DriveCharacterCodec.contentHash(localChar, p, o).also { hashCache[candidate] = it }
+                    DriveCharacterCodec.contentHash(localChar, p, repository.localFolderPath(candidate)).also { hashCache[candidate] = it }
                 }
                 if (localHash == metaHash) {
                     val canonical = meta.canonicalUuid ?: candidate
@@ -1275,7 +1434,11 @@ class DriveSyncManager(
             ?: throw IllegalStateException("Файл не является персонажем Character Nexus")
         val localUuid = decoded.character.uuid
         val saved = DriveCharacterCodec.saveDecodedImages(localUuid, decoded).copy(folderUuid = null)
-        repository.applyExternalCharacter(saved)
+        repository.applyExternalCharacter(
+            saved,
+            folderPath = decoded.placement?.folderPath,
+            orderInFolder = decoded.placement?.orderInFolder ?: -1
+        )
 
         val now = Clock.System.now().toEpochMilliseconds()
         val link = DriveCharacterLink(
@@ -1408,7 +1571,7 @@ class DriveSyncManager(
             DriveCharacterCodec.decodeBundle(remoteBytes, embedded.canonicalUuid.ifBlank { null })?.computedHash
         }
         val (p, o) = DriveCharacterCodec.localPortraitBytes(char)
-        val localHash = DriveCharacterCodec.contentHash(char, p, o)
+        val localHash = DriveCharacterCodec.contentHash(char, p, repository.localFolderPath(char.uuid))
         val now = Clock.System.now().toEpochMilliseconds()
         val canonical = resolvedMeta.canonicalUuid?.takeIf { it.isNotBlank() }
             ?: embedded.canonicalUuid.takeIf { it.isNotBlank() }
@@ -1528,6 +1691,15 @@ class DriveSyncManager(
         interactive: Boolean,
         trackProgress: Boolean = false
     ): SyncBatchSummary {
+        runCatching {
+            if (auth.state.value.isSignedIn && activeAccountKey != null) {
+                val folderId = findOrCreateFolderLocked(activeAccountKey ?: return@runCatching)
+                applyRemoteDeletionsFromIndexLocked(readCloudIndexLocked(folderId))
+            }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            it.log()
+        }
         val ids = currentLinks().keys.toList()
         var uploaded = 0
         var downloaded = 0
@@ -1594,8 +1766,13 @@ class DriveSyncManager(
                 } else throw t
             }
 
+            if (meta.trashed) {
+                removeLocalAfterRemoteDeletionLocked(link, localBefore)
+                return SyncOneOutcome(SyncOneOutcomeType.SKIPPED)
+            }
+
             val (localPortrait, localOriginal) = DriveCharacterCodec.localPortraitBytes(localBefore)
-            val localHash = DriveCharacterCodec.contentHash(localBefore, localPortrait, localOriginal)
+            val localHash = DriveCharacterCodec.contentHash(localBefore, localPortrait, repository.localFolderPath(localUuid))
             var remoteHash = meta.contentHash
             if (remoteHash == null) {
                 val remoteBytes = api.downloadFile(link.fileId, link.resourceKey)
@@ -1627,7 +1804,12 @@ class DriveSyncManager(
                     linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
                 }
                 DriveSyncAction.UPLOAD_LOCAL -> {
-                    val (bytes, hash) = DriveCharacterCodec.encodeBundle(localBefore, link.canonicalCharacterUuid)
+                    val (bytes, hash) = DriveCharacterCodec.encodeBundle(
+                        localBefore,
+                        link.canonicalCharacterUuid,
+                        repository.localFolderPath(localUuid),
+                        repository.localOrderInFolder(localUuid)
+                    )
                     val now = Clock.System.now().toEpochMilliseconds()
                     try {
                         val updatedMeta = api.updateFileContent(
@@ -1694,15 +1876,20 @@ class DriveSyncManager(
         val decoded = DriveCharacterCodec.decodeBundle(bytes, link.canonicalCharacterUuid)
             ?: throw IllegalStateException("Не удалось прочитать версию с Диска")
         val localUuid = link.localUuid
-        val saved = DriveCharacterCodec.saveDecodedImages(localUuid, decoded).copy(
+        val savedImages = DriveCharacterCodec.saveDecodedImages(localUuid, decoded, localBefore?.imageData)
+        val saved = savedImages.copy(
             uuid = localUuid,
             id = localBefore?.id ?: decoded.character.id,
             folderUuid = localBefore?.folderUuid
         )
-        repository.applyExternalCharacter(saved)
+        repository.applyExternalCharacter(
+            saved,
+            folderPath = decoded.placement?.folderPath,
+            orderInFolder = decoded.placement?.orderInFolder ?: -1
+        )
         val now = Clock.System.now().toEpochMilliseconds()
         updateLink(link.copy(
-            lastSyncedContentHash = decoded.computedHash,
+            lastSyncedContentHash = meta.contentHash ?: decoded.computedHash,
             lastSyncedVersion = meta.version,
             lastSyncedModifiedTime = meta.modifiedTime,
             lastSyncedAt = now,
@@ -1854,5 +2041,7 @@ class DriveSyncManager(
         const val MIN_UPLOAD_INTERVAL_MS = 60_000L
         const val PERIODIC_SYNC_INTERVAL_MS = 60_000L
         const val CATALOG_REFRESH_INTERVAL_MS = 10L * 60_000L
+        const val MAX_TOMBSTONES = 300
+        const val TOMBSTONE_RETENTION_MS = 180L * 24L * 60L * 60L * 1000L
     }
 }

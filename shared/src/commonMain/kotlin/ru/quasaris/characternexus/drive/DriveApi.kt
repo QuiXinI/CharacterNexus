@@ -28,7 +28,7 @@ class DriveApi(
 ) {
     companion object {
         private const val FILE_FIELDS =
-            "id,name,mimeType,version,modifiedTime,headRevisionId,resourceKey,properties,webViewLink,capabilities(canEdit,canShare),owners(emailAddress),permissions(id,type,role)"
+            "id,name,mimeType,trashed,version,modifiedTime,headRevisionId,resourceKey,properties,webViewLink,capabilities(canEdit,canShare),owners(emailAddress),permissions(id,type,role)"
         private const val PROP_KIND_QUERY = "properties has { key='cnKind' and value='character-v1' }"
 
         fun defaultHttpClient(): HttpClient = HttpClient {
@@ -230,6 +230,24 @@ class DriveApi(
         }
     }
 
+    suspend fun deleteFile(fileId: String, resourceKey: String? = null) {
+        executeJsonWithRetry(resourceKey = resourceKey) { token ->
+            httpClient.delete("https://www.googleapis.com/drive/v3/files/$fileId") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                if (!resourceKey.isNullOrBlank()) header("X-Goog-Drive-Resource-Keys", "$fileId/$resourceKey")
+                parameter("supportsAllDrives", "true")
+            }
+        }
+    }
+
+    suspend fun trashFile(fileId: String, resourceKey: String? = null): DriveRemoteFile {
+        return updateFileMetadataOnly(
+            fileId = fileId,
+            resourceKey = resourceKey,
+            metadata = buildJsonObject { put("trashed", true) }
+        )
+    }
+
     suspend fun setAnyoneLinkWriter(fileId: String, resourceKey: String?, enabled: Boolean): String? {
         val listResponse = executeJsonWithRetry(resourceKey = resourceKey) { token ->
             httpClient.get("https://www.googleapis.com/drive/v3/files/$fileId/permissions") {
@@ -338,6 +356,7 @@ class DriveApi(
             id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            trashed = obj["trashed"]?.jsonPrimitive?.booleanOrNull ?: false,
             version = obj["version"]?.jsonPrimitive?.contentOrNull,
             modifiedTime = obj["modifiedTime"]?.jsonPrimitive?.contentOrNull,
             headRevisionId = obj["headRevisionId"]?.jsonPrimitive?.contentOrNull,
