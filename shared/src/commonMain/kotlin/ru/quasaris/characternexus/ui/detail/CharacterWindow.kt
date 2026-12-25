@@ -885,6 +885,15 @@ fun CharacterWindow(
         )
     }
 
+    ru.quasaris.characternexus.tabs.statblocks.StatblockExternalEditorsHost(
+        state = state,
+        onRoll = onRoll,
+        spellbookManager = spellbookManager,
+        forceBlurEnabled = forceBlurEnabled,
+        hazeState = popupHazeState ?: hazeState,
+        settingsViewModel = settingsViewModel
+    )
+
     AnimatedVisibility(
         visible = showDebugLogs,
         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),

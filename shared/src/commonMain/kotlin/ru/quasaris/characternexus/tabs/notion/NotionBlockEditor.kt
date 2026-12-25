@@ -69,6 +69,7 @@ fun NotionBlockEditor(
     onIsPlainTextModeChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onRoll: (RollResult) -> Unit = {},
+    scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
     bottomActionRow: (@Composable (
         onInsertTextLine: () -> Unit,
         onInsertDivider: () -> Unit,
@@ -445,9 +446,25 @@ fun NotionBlockEditor(
 
     val insertLinkAction = { showLinkDialog = true }
 
+    fun makeResourceForInsert(): DynamicContentBlock.Resource {
+        if (scope != null) {
+            val res = DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = generateUuid())
+            scope.onResourceUpsert(res)
+            return res
+        }
+        return state?.resourceManager?.create("Новый ресурс")
+            ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = generateUuid()).also { state?.resourceManager?.upsert(it) }
+    }
+
+    fun makeAttackForInsert(): AttackEntry {
+        val atk = AttackEntry(name = "Новая атака")
+        if (scope != null) scope.onAttacksChange(scope.attacks + atk)
+        else state?.let { s -> s.attacks = s.attacks + atk }
+        return atk
+    }
+
     val insertResourceAction = {
-        val res = state?.resourceManager?.create("Новый ресурс")
-            ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = generateUuid())
+        val res = makeResourceForInsert()
         if (effectiveIsPlainText) {
             val tag = res.toTag()
             val cur = plainTextValue
@@ -482,10 +499,7 @@ fun NotionBlockEditor(
     }
 
     val insertAttackAction = {
-        val atk = AttackEntry(name = "Новая атака")
-        state?.let { s ->
-            s.attacks = s.attacks + atk
-        }
+        val atk = makeAttackForInsert()
         if (effectiveIsPlainText) {
             val tag = "{Атака: id=${atk.id}}"
             val cur = plainTextValue
@@ -748,7 +762,8 @@ fun NotionBlockEditor(
                                 onInsertResource = insertResourceAction,
                                 onInsertInfoBlock = insertInfoBlockAction,
                                 onInsertAttack = insertAttackAction,
-                                onInsertSpell = insertSpellAction
+                                onInsertSpell = insertSpellAction,
+                                scope = scope
                             )
                         }
                     )
@@ -832,7 +847,8 @@ fun NotionBlockEditor(
                                         onInsertResource = insertResourceAction,
                                         onInsertInfoBlock = insertInfoBlockAction,
                                         onInsertAttack = insertAttackAction,
-                                        onInsertSpell = insertSpellAction
+                                        onInsertSpell = insertSpellAction,
+                                        scope = scope
                                     )
                                 }
 
@@ -862,8 +878,7 @@ fun NotionBlockEditor(
                 { insertAfterActive(DynamicContentBlock.Text("")) },
                 { insertAfterActive(DynamicContentBlock.Divider) },
                 {
-                    val res = state?.resourceManager?.create("Новый ресурс")
-                        ?: DynamicContentBlock.Resource(name = "Новый ресурс", current = "0", max = "0", id = generateUuid())
+                    val res = makeResourceForInsert()
                     insertAfterActive(DynamicContentBlock.ResourceRef(res.id))
                 },
                 {
@@ -872,10 +887,7 @@ fun NotionBlockEditor(
                     insertAfterActive(DynamicContentBlock.InfoBlockRef(info.id))
                 },
                 {
-                    val atk = AttackEntry(name = "Новая атака")
-                    state?.let { s ->
-                        s.attacks = s.attacks + atk
-                    }
+                    val atk = makeAttackForInsert()
                     insertAfterActive(DynamicContentBlock.AttackRef(atk.id))
                 },
                 {

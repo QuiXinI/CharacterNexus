@@ -45,7 +45,8 @@ fun SingleSpellBlockCard(
     statsMap: Map<String, String> = emptyMap(),
     characterLevel: Int = 1,
     onRoll: (RollResult) -> Unit = {},
-    isDesktop: Boolean = false
+    isDesktop: Boolean = false,
+    scope: DynamicFieldScope? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -53,14 +54,37 @@ fun SingleSpellBlockCard(
         spellbookManager?.loadSpells() ?: emptyList()
     }
 
-    val spellSettings = state?.spellSettings ?: SpellSettings()
-    val characterLevelInt = state?.level?.toIntOrNull() ?: characterLevel
-    val pb = getProficiencyBonus(characterLevelInt.toString())
-    val abilityModifier = remember(spellSettings.spellcastingAbility, statsMap) {
+    val externalSpellCtx = if (scope == null && block.spellId != null) state?.statblockSpellContexts?.get(block.spellId) else null
+    val spellSettings = scope?.spellSettings ?: externalSpellCtx?.spellSettings ?: state?.spellSettings ?: SpellSettings()
+    val characterLevelInt = scope?.characterLevel ?: externalSpellCtx?.characterLevel ?: state?.level?.toIntOrNull() ?: characterLevel
+    val effectiveStatsMap = if (externalSpellCtx != null && scope == null) externalSpellCtx.statsMap else statsMap
+    val pb = scope?.proficiencyBonus ?: (if (externalSpellCtx != null) effectiveStatsMap["proficiencyBonus"]?.toIntOrNull() else null) ?: getProficiencyBonus(characterLevelInt.toString())
+    val abilityModifier = remember(spellSettings.spellcastingAbility, effectiveStatsMap) {
         if (spellSettings.spellcastingAbility != Attribute.NONE) {
             val statKey = spellSettings.spellcastingAbility.name.lowercase()
-            calculateModifier(statsMap[statKey] ?: "10")
+            calculateModifier(effectiveStatsMap[statKey] ?: "10")
         } else 0
+    }
+
+    fun openSpellPicker(initialTab: Int) {
+        when {
+            scope != null -> scope.onPickSpell(block, initialTab) { newId -> onUpdateBlock(block.copy(spellId = newId)) }
+            state != null -> {
+                if (externalSpellCtx != null) {
+                    state.statblockSpellPickRequest = StatblockSpellPickRequest(
+                        block = block,
+                        initialTab = initialTab,
+                        ownerInstanceId = externalSpellCtx.instanceId,
+                        ownerSpellOverrides = spellSettings.spellOverrides,
+                        statsMap = effectiveStatsMap,
+                        characterLevel = characterLevelInt,
+                        onResult = { newId -> onUpdateBlock(block.copy(spellId = newId)) }
+                    )
+                } else {
+                    state.openSingleSpellDialog(block, initialTab)
+                }
+            }
+        }
     }
 
     val renderDiceInOrder by settingsViewModel?.renderDiceInOrder?.collectAsState() ?: remember { mutableStateOf(true) }
@@ -99,22 +123,25 @@ fun SingleSpellBlockCard(
         spellSettings.getCharacterSpells(baseSpells)
     }
 
-    val (spellAtk, spellAtkDice) = calculateAttackFormulaParts(
+    val (baseSpellAtk, spellAtkDice) = calculateAttackFormulaParts(
         baseFlat = pb + abilityModifier,
         bonuses = spellSettings.spellAttackBonuses,
-        stats = statsMap,
+        stats = effectiveStatsMap,
         renderInOrder = renderDiceInOrder
     )
-    val (spellDc, spellSaveDiceParts) = calculateAttackFormulaParts(
+    val (baseSpellDc, spellSaveDiceParts) = calculateAttackFormulaParts(
         baseFlat = 8 + pb + abilityModifier,
         bonuses = spellSettings.spellSaveDcBonuses,
-        stats = statsMap,
+        stats = effectiveStatsMap,
         renderInOrder = renderDiceInOrder
     )
+    val spellAtk = spellSettings.fixedSpellAttackBonus ?: baseSpellAtk
+    val spellDc = spellSettings.fixedSpellSaveDc ?: baseSpellDc
 
-    val resolvedSpell: SpellCard? = remember(block.spellId, allCharacterSpells, baseSpells, spellSettings.spellOverrides) {
+    val resolvedSpell: SpellCard? = remember(block.spellId, allCharacterSpells, baseSpells, spellSettings.spellOverrides, externalSpellCtx) {
         block.spellId?.let { id ->
             spellSettings.spellOverrides[id]
+                ?: externalSpellCtx?.spell
                 ?: allCharacterSpells.find { it.matchesId(id) }
                 ?: baseSpells.find { it.matchesId(id) }
         }
@@ -154,7 +181,7 @@ fun SingleSpellBlockCard(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            state?.openSingleSpellDialog(block, initialTab = 0)
+                            openSpellPicker(0)
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
@@ -165,7 +192,7 @@ fun SingleSpellBlockCard(
                     }
                     OutlinedButton(
                         onClick = {
-                            state?.openSingleSpellDialog(block, initialTab = 1)
+                            openSpellPicker(1)
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp)
@@ -185,7 +212,7 @@ fun SingleSpellBlockCard(
             isExpanded = expanded,
             onToggleExpand = { expanded = !expanded },
             onEdit = {
-                state?.openSingleSpellDialog(block, initialTab = 1)
+                openSpellPicker(1)
             },
             onRollDamage = { formula, titleText, advantage ->
                 val isHealing = resolvedSpell.damageTypes.contains(DamageType.HEALING)
@@ -196,7 +223,7 @@ fun SingleSpellBlockCard(
                     bonuses = listOf(SimpleBonus(formula = formula, name = if (isHealing) "Лечение" else "Урон")),
                     isDamage = !isHealing,
                     isHealing = isHealing,
-                    stats = statsMap,
+                    stats = effectiveStatsMap,
                     exhaustion = 0,
                     sourceType = RollSourceType.OTHER,
                     advantageType = advantage,
@@ -207,9 +234,9 @@ fun SingleSpellBlockCard(
                 if (resolvedSpell.attackTypes.contains(MagicAttackType.ATTACK)) {
                     onRoll(DiceRoller.roll(
                         title = "${resolvedSpell.name} (Атака)",
-                        baseModifier = pb + abilityModifier,
-                        bonuses = spellSettings.spellAttackBonuses,
-                        stats = statsMap,
+                        baseModifier = spellAtk,
+                        bonuses = if (spellSettings.fixedSpellAttackBonus != null) emptyList() else spellSettings.spellAttackBonuses,
+                        stats = effectiveStatsMap,
                         exhaustion = 0,
                         sourceType = RollSourceType.ATTACK,
                         advantageType = advantage,
@@ -218,7 +245,7 @@ fun SingleSpellBlockCard(
                 }
             },
             isEditable = true,
-            statsMap = statsMap,
+            statsMap = effectiveStatsMap,
             characterLevel = characterLevelInt,
             spellAttackBonus = spellAtk,
             spellAttackDice = spellAtkDice,
@@ -238,8 +265,8 @@ fun SingleSpellBlockCard(
             isAnyItemDragging = false,
             isOverridden = spellSettings.isSpellOverridden(resolvedSpell.id, baseSpells),
             settingsViewModel = settingsViewModel,
-            resources = state?.resourceManager?.items ?: emptyList(),
-            onUpdateResource = { res -> state?.resourceManager?.upsert(res) }
+            resources = if (scope != null) scope.resources else (state?.allAccessibleResources ?: emptyList()),
+            onUpdateResource = { res -> if (scope != null) scope.onResourceUpsert(res) else state?.upsertStatblockResource(res) }
         )
     }
 }

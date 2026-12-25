@@ -170,7 +170,9 @@ fun DynamicFieldsTab(
     header: @Composable () -> Unit = {},
     footer: @Composable () -> Unit = {},
     extraContent: @Composable (DynamicNoteState) -> Unit = {},
-    extraHeaderActions: @Composable (DynamicNoteState) -> Unit = {}
+    extraHeaderActions: @Composable (DynamicNoteState) -> Unit = {},
+    scope: DynamicFieldScope? = null,
+    showCollapsedPreview: Boolean = false
 ) {
     val gridState = rememberLazyStaggeredGridState()
 
@@ -214,12 +216,14 @@ fun DynamicFieldsTab(
 
     var fullscreenFieldIndex by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(fullscreenFieldIndex, extraContent, extraHeaderActions, isContentVisible) {
+    LaunchedEffect(fullscreenFieldIndex, extraContent, extraHeaderActions, isContentVisible, scope, statsMap) {
         onFullscreenVisibilityChanged(fullscreenFieldIndex != null)
         state?.activeDynamicField = fullscreenFieldIndex?.let { items.getOrNull(it) }
         state?.activeDynamicFieldExtraContent = if (fullscreenFieldIndex != null) extraContent else null
         state?.activeDynamicFieldExtraHeaderActions = if (fullscreenFieldIndex != null) extraHeaderActions else null
         state?.activeDynamicFieldContentVisible = if (fullscreenFieldIndex != null) isContentVisible(items[fullscreenFieldIndex!!]) else true
+        state?.activeDynamicFieldScope = if (fullscreenFieldIndex != null) scope else null
+        state?.activeDynamicFieldStatsMap = if (fullscreenFieldIndex != null) statsMap else null
         state?.isFullscreenDynamicFieldOpen = fullscreenFieldIndex != null
     }
 
@@ -268,6 +272,8 @@ fun DynamicFieldsTab(
     DisposableEffect(Unit) {
         onDispose {
             state?.activeDynamicField = null
+            state?.activeDynamicFieldScope = null
+            state?.activeDynamicFieldStatsMap = null
             state?.isFullscreenDynamicFieldOpen = false
         }
     }
@@ -374,7 +380,9 @@ fun DynamicFieldsTab(
                             state = state,
                             onRoll = onRoll,
                             viewportTopY = mainViewportTopY,
-                            isDesktop = isDesktop
+                            isDesktop = isDesktop,
+                            scope = scope,
+                            showCollapsedPreview = showCollapsedPreview
                         )
                     }
                 }
@@ -463,7 +471,8 @@ fun DynamicFieldsTab(
                 isContentVisible = isContentVisible(field),
                 isReorderRowsButtonVisible = isReorderRowsButtonVisible(field),
                 state = state,
-                onRoll = onRoll
+                onRoll = onRoll,
+                scope = scope
             )
         }
     }
@@ -501,7 +510,9 @@ fun DynamicFieldItem(
     viewportTopY: Float = 0f,
     extraContent: @Composable (DynamicNoteState) -> Unit = {},
     extraHeaderActions: @Composable (DynamicNoteState) -> Unit = {},
-    isDesktop: Boolean = false
+    isDesktop: Boolean = false,
+    scope: DynamicFieldScope? = null,
+    showCollapsedPreview: Boolean = false
 ) {
     val blurDynamicFields by settingsViewModel?.blurDynamicFields?.collectAsState() ?: remember { mutableStateOf(true) }
     val isExpanded = if (isCollapsible) field.isExpanded else true
@@ -735,6 +746,27 @@ fun DynamicFieldItem(
                     }
                 }
 
+                if (!isExpanded && showCollapsedPreview) {
+                    val preview = remember(field.content) {
+                        BlockContentParser.toBlocks(field.content)
+                            .filterIsInstance<DynamicContentBlock.Text>()
+                            .joinToString(" ") { it.content }
+                            .replace(Regex("[#*_`>\\[\\]]"), "")
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                    }
+                    if (preview.isNotEmpty()) {
+                        Text(
+                            text = preview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = isExpanded && (!isEditMode || !collapseOnEdit),
                     enter = fadeIn() + expandVertically(clip = true),
@@ -776,7 +808,8 @@ fun DynamicFieldItem(
                                         viewportTopY = viewportTopY,
                                         popupHazeState = popupHazeState,
                                         onRoll = onRoll,
-                                        isDesktop = isDesktop
+                                        isDesktop = isDesktop,
+                                        scope = scope
                                     )
                                 }
                             }
@@ -962,7 +995,8 @@ fun DynamicFieldFullscreenDialog(
     extraContent: @Composable (DynamicNoteState) -> Unit = {},
     extraHeaderActions: @Composable (DynamicNoteState) -> Unit = {},
     isContentVisible: Boolean = true,
-    isReorderRowsButtonVisible: Boolean = true
+    isReorderRowsButtonVisible: Boolean = true,
+    scope: DynamicFieldScope? = null
 ) {
     var title by remember(field.id) { mutableStateOf(field.title) }
     var isLocked by remember(field.id) { mutableStateOf(field.isLocked) }
@@ -997,7 +1031,8 @@ fun DynamicFieldFullscreenDialog(
             extraContent = extraContent,
             extraHeaderActions = extraHeaderActions,
             isContentVisible = isContentVisible,
-            isReorderRowsButtonVisible = isReorderRowsButtonVisible
+            isReorderRowsButtonVisible = isReorderRowsButtonVisible,
+            scope = scope
         )
     }
 
@@ -1041,7 +1076,8 @@ fun DynamicFieldFullscreenContent(
     extraContent: @Composable (DynamicNoteState) -> Unit = {},
     extraHeaderActions: @Composable (DynamicNoteState) -> Unit = {},
     isContentVisible: Boolean = true,
-    isReorderRowsButtonVisible: Boolean = true
+    isReorderRowsButtonVisible: Boolean = true,
+    scope: DynamicFieldScope? = null
 ) {
     val isOled = MaterialTheme.colorScheme.background == Color.Black
     val effectiveBlur = forceBlurEnabled && !isOled
@@ -1225,7 +1261,8 @@ fun DynamicFieldFullscreenContent(
                                             viewportTopY = localViewportTopY,
                                             popupHazeState = localHazeState,
                                             onRoll = onRoll,
-                                            isDesktop = isDesktop
+                                            isDesktop = isDesktop,
+                                            scope = scope
                                         )
                                     }
                                 }

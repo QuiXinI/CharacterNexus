@@ -270,12 +270,13 @@ fun CharacterDetailDialogs(
                 hazeState = popupHazeState ?: hazeState,
                 forceBlurEnabled = forceBlurEnabled,
                 settingsViewModel = state.settingsViewModel,
-                statsMap = statsMap,
+                statsMap = state.activeDynamicFieldStatsMap ?: statsMap,
                 isDesktop = isDesktop,
                 state = state,
                 extraContent = state.activeDynamicFieldExtraContent ?: {},
                 extraHeaderActions = state.activeDynamicFieldExtraHeaderActions ?: {},
-                isContentVisible = state.activeDynamicFieldContentVisible
+                isContentVisible = state.activeDynamicFieldContentVisible,
+                scope = state.activeDynamicFieldScope
             )
         }
 

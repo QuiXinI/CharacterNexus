@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.model.DynamicContentBlock
+import ru.quasaris.characternexus.model.DynamicFieldScope
 import ru.quasaris.characternexus.tabs.resources.ResourceBlock
 import ru.quasaris.characternexus.ui.CharacterDetailState
 
@@ -21,14 +22,15 @@ internal fun ResourceBlockRow(
     fieldId: String,
     isDesktop: Boolean = false,
     onUpdateBlock: (DynamicContentBlock.Resource) -> Unit,
-    onDeleteRequest: (Int) -> Unit
+    onDeleteRequest: (Int) -> Unit,
+    scope: DynamicFieldScope? = null
 ) {
     ResourceBlock(
         resource = resource,
         statsMap = statsMap,
         onUpdate = { updated ->
             onUpdateBlock(updated)
-            if (updated.id.isNotEmpty()) state?.resourceManager?.upsert(updated)
+            if (scope != null) scope.onResourceUpsert(updated) else state?.upsertStatblockResource(updated)
         },
         hazeState = hazeState,
         forceBlurEnabled = forceBlurEnabled,
@@ -37,13 +39,15 @@ internal fun ResourceBlockRow(
         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
         onSubDialogOpenChange = { },
         state = state,
-        onOpenConfig = state?.let { s ->
-            { res: DynamicContentBlock.Resource ->
-                s.activeResourceConfig = res
-                s.activeResourceIndex = absoluteIndex
-                s.activeNoteId = fieldId
-                s.isResourceConfigOpen = true
-            }
+        onOpenConfig = when {
+            scope != null -> ({ res: DynamicContentBlock.Resource -> scope.onEditResource(res) })
+            state != null -> ({ res: DynamicContentBlock.Resource ->
+                state.activeResourceConfig = res
+                state.activeResourceIndex = absoluteIndex
+                state.activeNoteId = fieldId
+                state.isResourceConfigOpen = true
+            })
+            else -> null
         },
         onDeleteRequest = { onDeleteRequest(absoluteIndex) },
         isDesktop = isDesktop
@@ -63,14 +67,22 @@ internal fun ResourceRefBlockRow(
     absoluteIndex: Int,
     fieldId: String,
     isDesktop: Boolean = false,
-    onDeleteRequest: (Int) -> Unit
+    onDeleteRequest: (Int) -> Unit,
+    scope: DynamicFieldScope? = null
 ) {
-    val resource = state?.resourceManager?.get(refBlock.id)
-        ?: DynamicContentBlock.Resource(name = "Загрузка...", current = "0", max = "0", id = refBlock.id)
+    val statblockResCtx = if (scope == null) state?.statblockResourceContexts?.get(refBlock.id) else null
+    val resource = scope?.resources?.find { it.id == refBlock.id }
+        ?: state?.resourceManager?.get(refBlock.id)
+        ?: statblockResCtx?.resource
+        ?: DynamicContentBlock.Resource(name = "Ресурс", current = "0", max = "0", id = refBlock.id)
+    val effectiveStatsMap = if (statblockResCtx != null && scope == null) statblockResCtx.statsMap else statsMap
+
     ResourceBlock(
         resource = resource,
-        statsMap = statsMap,
-        onUpdate = { updated -> state?.resourceManager?.upsert(updated) },
+        statsMap = effectiveStatsMap,
+        onUpdate = { updated ->
+            if (scope != null) scope.onResourceUpsert(updated) else state?.upsertStatblockResource(updated)
+        },
         hazeState = hazeState,
         forceBlurEnabled = forceBlurEnabled,
         blurDynamicFields = blurDynamicFields,
@@ -78,13 +90,18 @@ internal fun ResourceRefBlockRow(
         onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
         onSubDialogOpenChange = { },
         state = state,
-        onOpenConfig = state?.let { s ->
-            { res: DynamicContentBlock.Resource ->
-                s.activeResourceConfig = res
-                s.activeResourceIndex = absoluteIndex
-                s.activeNoteId = fieldId
-                s.isResourceConfigOpen = true
-            }
+        onOpenConfig = when {
+            scope != null -> ({ res: DynamicContentBlock.Resource -> scope.onEditResource(res) })
+            statblockResCtx != null && state != null -> ({ _: DynamicContentBlock.Resource ->
+                state.externalStatblockResourceEdit = statblockResCtx.resource
+            })
+            state != null -> ({ res: DynamicContentBlock.Resource ->
+                state.activeResourceConfig = res
+                state.activeResourceIndex = absoluteIndex
+                state.activeNoteId = fieldId
+                state.isResourceConfigOpen = true
+            })
+            else -> null
         },
         onDeleteRequest = { onDeleteRequest(absoluteIndex) },
         isDesktop = isDesktop
