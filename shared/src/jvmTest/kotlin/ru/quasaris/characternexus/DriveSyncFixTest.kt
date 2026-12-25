@@ -3,13 +3,22 @@ package ru.quasaris.characternexus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import ru.quasaris.characternexus.backend.CharacterRepository
 import ru.quasaris.characternexus.backend.ImageManager
 import ru.quasaris.characternexus.backend.storage.CharacterStorage
+import ru.quasaris.characternexus.drive.DriveAccountInfo
+import ru.quasaris.characternexus.drive.DriveAuthProvider
+import ru.quasaris.characternexus.drive.DriveAuthUiState
 import ru.quasaris.characternexus.drive.DriveCharacterCodec
+import ru.quasaris.characternexus.drive.DriveConflictChoice
 import ru.quasaris.characternexus.drive.DrivePlacement
+import ru.quasaris.characternexus.drive.DriveSyncManager
 import ru.quasaris.characternexus.model.Character
 import ru.quasaris.characternexus.model.CharacterFolder
 import ru.quasaris.characternexus.model.CharacterListState
@@ -129,6 +138,59 @@ class DriveSyncFixTest {
 
         val (p, _) = DriveCharacterCodec.localPortraitBytes(repository.getFullCharacter("local-new")!!)
         assertEquals(remoteHash, DriveCharacterCodec.contentHash(saved, p, repository.localFolderPath("local-new")))
+    }
+
+    @Test
+    fun resolveConflictReportsProgressAndReturnsFailureResultWhenSignInFails() = runBlocking {
+        System.setProperty("characternexus.data.dir", tempDir.absolutePath)
+        val repository = CharacterRepository(
+            InMemoryStorage(CharacterListState(), mutableMapOf()),
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        repository.isInitialized.first { it }
+        val manager = DriveSyncManager(repository, FailingDriveAuthProvider())
+        val stages = mutableListOf<String>()
+
+        val result = manager.resolveConflict("missing-local", DriveConflictChoice.KEEP_LOCAL) { stages.add(it) }
+
+        assertTrue(result.isFailure)
+        assertEquals("Вход в Google Диск не подтверждён", result.exceptionOrNull()?.message)
+        assertTrue(stages.isNotEmpty(), "resolveConflict did not report progress stages")
+    }
+
+    @Test
+    fun resolveConflictsBatchDeduplicatesTargetsAndStopsCleanlyWhenSignInFails() = runBlocking {
+        System.setProperty("characternexus.data.dir", tempDir.absolutePath)
+        val repository = CharacterRepository(
+            InMemoryStorage(CharacterListState(), mutableMapOf()),
+            CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        repository.isInitialized.first { it }
+        val manager = DriveSyncManager(repository, FailingDriveAuthProvider())
+
+        withTimeout(5_000) {
+            var lastCompleted = -1
+            val summary = manager.resolveConflictsBatch(
+                listOf("a", "b", "a"),
+                DriveConflictChoice.KEEP_LOCAL
+            ) { done, _, _ -> lastCompleted = done }
+
+            assertEquals(2, summary.total)
+            assertEquals(0, summary.resolved)
+            assertEquals(2, summary.errors.size)
+            assertEquals(0, lastCompleted)
+        }
+    }
+
+    private class FailingDriveAuthProvider : DriveAuthProvider {
+        private val _state = MutableStateFlow(DriveAuthUiState())
+        override val state: StateFlow<DriveAuthUiState> = _state.asStateFlow()
+        override suspend fun restoreSession(): DriveAccountInfo? = null
+        override suspend fun signInInteractive(): Result<DriveAccountInfo> =
+            Result.failure(IllegalStateException("Вход отменён"))
+        override suspend fun getAccessToken(forceRefresh: Boolean, interactive: Boolean): String? = null
+        override suspend fun acquireFileAccessToken(fileId: String): String? = null
+        override suspend fun signOut() {}
     }
 
     private class InMemoryStorage(

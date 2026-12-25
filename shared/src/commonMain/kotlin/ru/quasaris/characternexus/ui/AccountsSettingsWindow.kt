@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ru.quasaris.characternexus.drive.*
 import ru.quasaris.characternexus.util.PlatformUtils
@@ -282,7 +283,8 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
 @Composable
 fun DriveGlobalDialogs(
     manager: DriveSyncManager,
-    onNavigateToCharacter: (String) -> Unit
+    onNavigateToCharacter: (String) -> Unit,
+    debugInfoEnabled: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val incoming by manager.incomingLinkPrompt.collectAsState()
@@ -294,7 +296,6 @@ fun DriveGlobalDialogs(
     val ownSyncPrompt by manager.ownSyncPrompt.collectAsState()
     val authState by manager.authState.collectAsState()
     var snackbarText by remember { mutableStateOf<String?>(null) }
-    var resolvingConflict by remember { mutableStateOf(false) }
 
     LaunchedEffect(manager) {
         launch { manager.messages.collect { snackbarText = it } }
@@ -548,12 +549,68 @@ fun DriveGlobalDialogs(
 
     val conflict = conflicts.firstOrNull()
     conflict?.let { item ->
+        var resolvingConflict by remember(item.localUuid) { mutableStateOf(false) }
+        var conflictStage by remember(item.localUuid) { mutableStateOf<String?>(null) }
+        var conflictBatchProgress by remember(item.localUuid) { mutableStateOf<Float?>(null) }
+        var conflictError by remember(item.localUuid) { mutableStateOf<String?>(null) }
+
+        val startResolution: (DriveConflictChoice, Boolean) -> Unit = { choice, applyToAll ->
+            if (!resolvingConflict) {
+                val targetIds = if (applyToAll) conflicts.map { it.localUuid } else listOf(item.localUuid)
+                resolvingConflict = true
+                conflictError = null
+                conflictBatchProgress = if (applyToAll) 0f else null
+                conflictStage = if (applyToAll) {
+                    "Подготовка к применению ко всем конфликтам (${targetIds.size})..."
+                } else {
+                    when (choice) {
+                        DriveConflictChoice.KEEP_LOCAL -> "Отправка вашей версии на Диск..."
+                        DriveConflictChoice.KEEP_REMOTE -> "Загрузка версии с Диска..."
+                        DriveConflictChoice.SAVE_BOTH -> "Сохранение обеих версий..."
+                    }
+                }
+                scope.launch {
+                    try {
+                        if (applyToAll) {
+                            val summary = manager.resolveConflictsBatch(targetIds, choice) { done, total, stage ->
+                                conflictBatchProgress = if (total > 0) done.toFloat() / total else 0f
+                                conflictStage = stage
+                            }
+                            if (summary.errors.isNotEmpty()) {
+                                val details = summary.errors.take(3).joinToString("; ") +
+                                    if (summary.errors.size > 3) " и ещё ${summary.errors.size - 3}" else ""
+                                conflictError = "Применено к ${summary.resolved} из ${summary.total}. Не удалось обработать: $details. Для оставшихся можно повторить попытку."
+                            }
+                        } else {
+                            val result = manager.resolveConflict(item.localUuid, choice) { stage ->
+                                conflictStage = stage
+                            }
+                            result.onFailure { error ->
+                                conflictError = "Не удалось применить выбор: ${error.message ?: "неизвестная ошибка"}. Кнопки снова доступны, можно повторить попытку."
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        conflictError = "Не удалось применить выбор: ${e.message ?: "неизвестная ошибка"}. Кнопки снова доступны, можно повторить попытку."
+                    } finally {
+                        resolvingConflict = false
+                        conflictStage = null
+                        conflictBatchProgress = null
+                    }
+                }
+            }
+        }
+
         AlertDialog(
             onDismissRequest = {},
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
             title = { Text("Конфликт версий: ${item.characterName}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text("Персонаж менялся и здесь, и на Диске с момента последней синхронизации.")
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -568,40 +625,75 @@ fun DriveGlobalDialogs(
                         }
                     }
                     Text("Прежде чем перезаписать локальную версию, приложение сохранит её резервную копию (.cb).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    if (resolvingConflict) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val progress = conflictBatchProgress
+                            if (progress != null) {
+                                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Text(
+                                text = conflictStage ?: "Выполняем операцию...",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (authState.isBusy && !authState.statusMessage.isNullOrBlank()) {
+                                Text(
+                                    text = authState.statusMessage!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    conflictError?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    if (debugInfoEnabled) {
+                        Text(
+                            text = "Отладка: кнопка \"!\" применяет вариант сразу ко всем текущим конфликтам (сейчас: ${conflicts.size}).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(2.dp))
-                    Button(
-                        onClick = {
-                            resolvingConflict = true
-                            scope.launch {
-                                manager.resolveConflict(item.localUuid, DriveConflictChoice.KEEP_LOCAL)
-                                resolvingConflict = false
-                            }
-                        },
-                        enabled = !resolvingConflict,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Оставить мою версию") }
-                    OutlinedButton(
-                        onClick = {
-                            resolvingConflict = true
-                            scope.launch {
-                                manager.resolveConflict(item.localUuid, DriveConflictChoice.KEEP_REMOTE)
-                                resolvingConflict = false
-                            }
-                        },
-                        enabled = !resolvingConflict,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Взять версию с Диска") }
-                    OutlinedButton(
-                        onClick = {
-                            resolvingConflict = true
-                            scope.launch {
-                                manager.resolveConflict(item.localUuid, DriveConflictChoice.SAVE_BOTH)
-                                resolvingConflict = false
-                            }
-                        },
-                        enabled = !resolvingConflict,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Сохранить обе версии (мою - отдельно)") }
+                    ConflictChoiceRow(
+                        label = "Оставить мою версию",
+                        choice = DriveConflictChoice.KEEP_LOCAL,
+                        isPrimary = true,
+                        resolving = resolvingConflict,
+                        showAllButton = debugInfoEnabled,
+                        onChoose = { startResolution(it, false) },
+                        onChooseAll = { startResolution(it, true) }
+                    )
+                    ConflictChoiceRow(
+                        label = "Взять версию с Диска",
+                        choice = DriveConflictChoice.KEEP_REMOTE,
+                        isPrimary = false,
+                        resolving = resolvingConflict,
+                        showAllButton = debugInfoEnabled,
+                        onChoose = { startResolution(it, false) },
+                        onChooseAll = { startResolution(it, true) }
+                    )
+                    ConflictChoiceRow(
+                        label = "Сохранить обе версии (мою - отдельно)",
+                        choice = DriveConflictChoice.SAVE_BOTH,
+                        isPrimary = false,
+                        resolving = resolvingConflict,
+                        showAllButton = debugInfoEnabled,
+                        onChoose = { startResolution(it, false) },
+                        onChooseAll = { startResolution(it, true) }
+                    )
                 }
             },
             confirmButton = {}
@@ -619,6 +711,45 @@ fun DriveGlobalDialogs(
             ) {
                 Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }
+}
+
+@Composable
+private fun ConflictChoiceRow(
+    label: String,
+    choice: DriveConflictChoice,
+    isPrimary: Boolean,
+    resolving: Boolean,
+    showAllButton: Boolean,
+    onChoose: (DriveConflictChoice) -> Unit,
+    onChooseAll: (DriveConflictChoice) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isPrimary) {
+            Button(
+                onClick = { onChoose(choice) },
+                enabled = !resolving,
+                modifier = Modifier.weight(1f)
+            ) { Text(label) }
+        } else {
+            OutlinedButton(
+                onClick = { onChoose(choice) },
+                enabled = !resolving,
+                modifier = Modifier.weight(1f)
+            ) { Text(label) }
+        }
+        if (showAllButton) {
+            OutlinedButton(
+                onClick = { onChooseAll(choice) },
+                enabled = !resolving,
+                modifier = Modifier.width(46.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) { Text("!") }
         }
     }
 }

@@ -888,90 +888,179 @@ class DriveSyncManager(
         }
     }
 
-    suspend fun resolveConflict(localUuid: String, choice: DriveConflictChoice) {
-        operationMutex.withLock {
-            try {
-                if (!ensureInteractiveAccountLocked()) return@withLock
-                val link = currentLinks()[localUuid] ?: return@withLock
-                val localBefore = repository.getFullCharacter(localUuid) ?: return@withLock
-                saveBackupLocked(localBefore)
+    suspend fun resolveConflict(
+        localUuid: String,
+        choice: DriveConflictChoice,
+        onProgress: (String) -> Unit = {}
+    ): Result<Unit> {
+        onProgress("Ожидание очереди синхронизации...")
+        val result = operationMutex.withLock {
+            resolveConflictLocked(localUuid, choice, onProgress = onProgress)
+        }
+        result.onSuccess {
+            messages.tryEmit(conflictSuccessMessage(choice))
+        }.onFailure {
+            it.log()
+            messages.tryEmit("Не удалось разрешить конфликт: ${it.message ?: "ошибка Диска"}")
+        }
+        return result
+    }
 
-                when (choice) {
-                    DriveConflictChoice.KEEP_LOCAL -> {
-                        val meta = api.getFile(link.fileId, link.resourceKey)
-                        val (bytes, hash) = DriveCharacterCodec.encodeBundle(
-                            localBefore,
-                            link.canonicalCharacterUuid,
-                            repository.localFolderPath(localUuid),
-                            repository.localOrderInFolder(localUuid)
-                        )
-                        val now = Clock.System.now().toEpochMilliseconds()
-                        val updatedMeta = api.updateFileContent(
-                            fileId = link.fileId,
-                            resourceKey = link.resourceKey,
-                            name = remoteFileName(localBefore.name),
-                            bytes = bytes,
-                            properties = DriveCharacterCodec.baseProperties(
-                                hash, link.canonicalCharacterUuid, now, auth.state.value.email ?: "Character Nexus"
-                            ),
-                            expectedVersion = meta.version
-                        )
-                        updateLink(link.copy(
-                            lastSyncedContentHash = hash,
-                            lastSyncedVersion = updatedMeta.version,
-                            lastSyncedModifiedTime = updatedMeta.modifiedTime,
-                            lastUploadedAt = now,
-                            lastSyncedAt = now,
-                            localUpdatedAt = now,
-                            isDirty = false,
-                            resourceKey = updatedMeta.resourceKey ?: link.resourceKey
-                        ))
-                    }
-                    DriveConflictChoice.KEEP_REMOTE -> {
-                        applyRemoteFileToLocalLocked(link, api.getFile(link.fileId, link.resourceKey))
-                    }
-                    DriveConflictChoice.SAVE_BOTH -> {
-                        val newUuid = generateUuid()
-                        val copyImageId = generateUuid()
-                        val (portrait, original) = DriveCharacterCodec.localPortraitBytes(localBefore)
-                        val copyChar = localBefore.copy(
-                            uuid = newUuid,
-                            id = kotlin.random.Random.nextInt(1, Int.MAX_VALUE),
-                            name = "${localBefore.name.ifBlank { "Персонаж" }} (моя версия)",
-                            imageData = if (portrait != null || original != null) copyImageId else null,
-                            folderUuid = localBefore.folderUuid,
-                            driveLink = null
-                        )
-                        ru.quasaris.characternexus.backend.ImageManager.saveSyncImageBytes(
-                            newUuid,
-                            portraitBytes = portrait,
-                            originalBytes = original
-                        )
-                        repository.applyExternalCharacter(copyChar)
-                        createNewDriveFileLocked(
-                            localUuid = newUuid,
-                            visibility = CharacterDriveVisibility.PRIVATE,
-                            canonicalUuid = newUuid,
-                            explicitCharacter = copyChar
-                        )
-                        applyRemoteFileToLocalLocked(link, api.getFile(link.fileId, link.resourceKey))
-                    }
-                }
-                conflictMeta.remove(localUuid)
-                _conflicts.value = _conflicts.value.filterNot { it.localUuid == localUuid }
-                linkStatuses.remove(localUuid)
-                recomputeItems()
-                messages.tryEmit(
-                    when (choice) {
-                        DriveConflictChoice.KEEP_LOCAL -> "Ваша версия загружена на Диск"
-                        DriveConflictChoice.KEEP_REMOTE -> "Загружена версия с Диска (прежняя сохранена в локальных резервах)"
-                        DriveConflictChoice.SAVE_BOTH -> "Ваша версия сохранена отдельным персонажем (и в приватном файле на Диске)"
-                    }
-                )
+    suspend fun resolveConflictsBatch(
+        localUuids: List<String>,
+        choice: DriveConflictChoice,
+        onProgress: (completed: Int, total: Int, stage: String) -> Unit = { _, _, _ -> }
+    ): DriveConflictBatchSummary {
+        val targets = localUuids.distinct()
+        if (targets.isEmpty()) return DriveConflictBatchSummary(0, 0)
+        onProgress(0, targets.size, "Ожидание очереди синхронизации...")
+        return operationMutex.withLock {
+            val ready = try {
+                onProgress(0, targets.size, "Проверка подключения к Google Диску...")
+                ensureInteractiveAccountLocked()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 t.log()
-                messages.tryEmit("Не удалось разрешить конфликт: ${t.message}")
+                false
             }
+            if (!ready) {
+                val message = "Вход в Google Диск не подтверждён"
+                messages.tryEmit("Не удалось применить ко всем конфликтам: $message")
+                val errors = targets.map { uuid ->
+                    val itemName = _conflicts.value.firstOrNull { it.localUuid == uuid }?.characterName ?: "Персонаж"
+                    "$itemName: $message"
+                }
+                return@withLock DriveConflictBatchSummary(targets.size, 0, errors)
+            }
+
+            var resolved = 0
+            val errors = mutableListOf<String>()
+            targets.forEachIndexed { index, uuid ->
+                val itemName = _conflicts.value.firstOrNull { it.localUuid == uuid }?.characterName
+                    ?: repository.getFullCharacter(uuid)?.name?.ifBlank { null }
+                    ?: "Персонаж"
+                val result = resolveConflictLocked(uuid, choice, accountChecked = true) { stage ->
+                    onProgress(index, targets.size, "Конфликт ${index + 1} из ${targets.size} ($itemName): $stage")
+                }
+                result.onSuccess {
+                    resolved++
+                    onProgress(index + 1, targets.size, "Готово ${index + 1} из ${targets.size}: $itemName")
+                }.onFailure { error ->
+                    error.log()
+                    errors.add("$itemName: ${error.message ?: "ошибка"}")
+                    onProgress(index + 1, targets.size, "Ошибка на ${index + 1} из ${targets.size}: $itemName")
+                }
+            }
+            messages.tryEmit(
+                if (errors.isEmpty()) "Вариант применён ко всем конфликтам ($resolved из ${targets.size})"
+                else "Конфликты: применено $resolved из ${targets.size}, ошибок: ${errors.size}"
+            )
+            DriveConflictBatchSummary(targets.size, resolved, errors)
+        }
+    }
+
+    private fun conflictSuccessMessage(choice: DriveConflictChoice): String = when (choice) {
+        DriveConflictChoice.KEEP_LOCAL -> "Ваша версия загружена на Диск"
+        DriveConflictChoice.KEEP_REMOTE -> "Загружена версия с Диска (прежняя сохранена в локальных резервах)"
+        DriveConflictChoice.SAVE_BOTH -> "Ваша версия сохранена отдельным персонажем (и в приватном файле на Диске)"
+    }
+
+    private suspend fun resolveConflictLocked(
+        localUuid: String,
+        choice: DriveConflictChoice,
+        accountChecked: Boolean = false,
+        onProgress: (String) -> Unit
+    ): Result<Unit> {
+        return try {
+            if (!accountChecked) {
+                onProgress("Проверка подключения к Google Диску...")
+                if (!ensureInteractiveAccountLocked()) {
+                    throw DriveAuthRequiredException("Вход в Google Диск не подтверждён")
+                }
+            }
+            val link = currentLinks()[localUuid]
+                ?: throw IllegalStateException("Привязка персонажа к файлу на Диске не найдена")
+            val localBefore = repository.getFullCharacter(localUuid)
+                ?: throw IllegalStateException("Локальный персонаж не найден")
+
+            onProgress("Сохранение локальной резервной копии (.cb)...")
+            saveBackupLocked(localBefore)
+
+            when (choice) {
+                DriveConflictChoice.KEEP_LOCAL -> {
+                    onProgress("Отправка вашей версии на Диск...")
+                    val meta = api.getFile(link.fileId, link.resourceKey)
+                    val (bytes, hash) = DriveCharacterCodec.encodeBundle(
+                        localBefore,
+                        link.canonicalCharacterUuid,
+                        repository.localFolderPath(localUuid),
+                        repository.localOrderInFolder(localUuid)
+                    )
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    val updatedMeta = api.updateFileContent(
+                        fileId = link.fileId,
+                        resourceKey = link.resourceKey,
+                        name = remoteFileName(localBefore.name),
+                        bytes = bytes,
+                        properties = DriveCharacterCodec.baseProperties(
+                            hash, link.canonicalCharacterUuid, now, auth.state.value.email ?: "Character Nexus"
+                        ),
+                        expectedVersion = meta.version
+                    )
+                    updateLink(link.copy(
+                        lastSyncedContentHash = hash,
+                        lastSyncedVersion = updatedMeta.version,
+                        lastSyncedModifiedTime = updatedMeta.modifiedTime,
+                        lastUploadedAt = now,
+                        lastSyncedAt = now,
+                        localUpdatedAt = now,
+                        isDirty = false,
+                        resourceKey = updatedMeta.resourceKey ?: link.resourceKey
+                    ))
+                }
+                DriveConflictChoice.KEEP_REMOTE -> {
+                    onProgress("Загрузка версии с Диска и обновление персонажа...")
+                    applyRemoteFileToLocalLocked(link, api.getFile(link.fileId, link.resourceKey))
+                }
+                DriveConflictChoice.SAVE_BOTH -> {
+                    onProgress("Сохранение вашей версии отдельным персонажем...")
+                    val newUuid = generateUuid()
+                    val copyImageId = generateUuid()
+                    val (portrait, original) = DriveCharacterCodec.localPortraitBytes(localBefore)
+                    val copyChar = localBefore.copy(
+                        uuid = newUuid,
+                        id = kotlin.random.Random.nextInt(1, Int.MAX_VALUE),
+                        name = "${localBefore.name.ifBlank { "Персонаж" }} (моя версия)",
+                        imageData = if (portrait != null || original != null) copyImageId else null,
+                        folderUuid = localBefore.folderUuid,
+                        driveLink = null
+                    )
+                    ru.quasaris.characternexus.backend.ImageManager.saveSyncImageBytes(
+                        newUuid,
+                        portraitBytes = portrait,
+                        originalBytes = original
+                    )
+                    repository.applyExternalCharacter(copyChar)
+                    createNewDriveFileLocked(
+                        localUuid = newUuid,
+                        visibility = CharacterDriveVisibility.PRIVATE,
+                        canonicalUuid = newUuid,
+                        explicitCharacter = copyChar
+                    )
+                    onProgress("Загрузка версии с Диска в исходного персонажа...")
+                    applyRemoteFileToLocalLocked(link, api.getFile(link.fileId, link.resourceKey))
+                }
+            }
+            onProgress("Обновление статуса синхронизации...")
+            conflictMeta.remove(localUuid)
+            _conflicts.value = _conflicts.value.filterNot { it.localUuid == localUuid }
+            linkStatuses.remove(localUuid)
+            recomputeItems()
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            Result.failure(t)
         }
     }
 

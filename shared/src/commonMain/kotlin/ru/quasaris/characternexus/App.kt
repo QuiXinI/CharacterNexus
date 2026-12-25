@@ -1195,7 +1195,8 @@ fun App(
                                                     manager = driveSyncManager,
                                                     onNavigateToCharacter = { uuid ->
                                                         navController.navigate("edit/$uuid")
-                                                    }
+                                                    },
+                                                    debugInfoEnabled = settingsViewModel?.debugInfoEnabled?.collectAsState()?.value == true
                                                 )
                                             }
                                         }

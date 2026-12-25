@@ -141,6 +141,12 @@ enum class DriveConflictChoice {
     SAVE_BOTH
 }
 
+data class DriveConflictBatchSummary(
+    val total: Int,
+    val resolved: Int,
+    val errors: List<String> = emptyList()
+)
+
 data class DriveConflictPrompt(
     val localUuid: String,
     val characterName: String,
