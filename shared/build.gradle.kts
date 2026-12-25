@@ -188,6 +188,9 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+        jvmTest.dependencies {
+            implementation(libs.kotlinx.coroutinesSwing)
+        }
         jsMain.dependencies {
             implementation(libs.wrappers.browser)
         }

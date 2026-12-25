@@ -874,7 +874,9 @@ data class SpellSettings(
     val spellAbilityOverrides: Map<String, Attribute> = emptyMap(),
     val allowCantripUpcast: Boolean = false,
     val spellOverrides: Map<String, SpellCard> = emptyMap(),
-    val trackedDurations: List<TrackedSpellDuration> = emptyList()
+    val trackedDurations: List<TrackedSpellDuration> = emptyList(),
+    val fixedSpellSaveDc: Int? = null,
+    val fixedSpellAttackBonus: Int? = null
 )
 
 fun transliterateCyrillic(text: String): String {

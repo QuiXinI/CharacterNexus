@@ -52,7 +52,8 @@ private val canonicalTypeOrder = listOf(
     "class",
     "subclass",
     "species",
-    "feat"
+    "feat",
+    "statblock"
 )
 
 private fun getTypeMeta(wireName: String): TypeMeta {
@@ -63,6 +64,7 @@ private fun getTypeMeta(wireName: String): TypeMeta {
         "subclass" -> TypeMeta("subclass", "Подкласс", "Подклассы", Icons.Default.KeyboardDoubleArrowDown)
         "species" -> TypeMeta("species", "Вид", "Виды", Icons.Default.Groups)
         "feat" -> TypeMeta("feat", "Черта", "Черты", Icons.Default.Star)
+        "statblock" -> TypeMeta("statblock", "Статблок", "Статблоки", Icons.Default.Pets)
         else -> TypeMeta(
             wireName = wireName,
             singularLabel = wireName,
@@ -509,6 +511,7 @@ fun ModuleEditorWindow(
                                                         GlossaryType.SPECIES -> repository.species().find { it.id == content.id }?.let { editor = EditorTarget.SpeciesTarget(it) }
                                                         GlossaryType.FEAT -> repository.feats().find { it.id == content.id }?.let { editor = EditorTarget.FeatTarget(it) }
                                                         GlossaryType.MAGIC_ITEM -> repository.magicItems().find { it.id == content.id }?.let { editor = EditorTarget.ItemTarget(it) }
+                                                        GlossaryType.STATBLOCK -> repository.statblockById(content.id)
                                                         null -> {}
                                                     }
                                                 },
