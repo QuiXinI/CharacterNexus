@@ -930,6 +930,8 @@ class CharacterDetailState(
 
     var activeDynamicFieldScope by mutableStateOf<DynamicFieldScope?>(null)
     var activeDynamicFieldStatsMap by mutableStateOf<Map<String, String>?>(null)
+    var statblockOnAddItem by mutableStateOf<(() -> Unit)?>(null)
+    var statblockOnToggleExpansion by mutableStateOf<(() -> Unit)?>(null)
 
     var externalStatblockAttackEdit by mutableStateOf<StatblockAttackEditRequest?>(null)
     var externalStatblockResourceEdit by mutableStateOf<DynamicContentBlock.Resource?>(null)

@@ -118,7 +118,8 @@ fun CharacterWindow(
     magicItemManager: MagicItemManager? = null,
     pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
     onPinnedTriggerPositioned: (Offset) -> Unit = {},
-    externalRevision: Long = 0L
+    externalRevision: Long = 0L,
+    moduleManager: ru.quasaris.characternexus.backend.ModuleManager? = null
 ) {
     if (character == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -715,6 +716,7 @@ fun CharacterWindow(
                                                 CharacterTab.INVENTORY -> state.inventory = state.inventory + DynamicNoteState()
                                                 CharacterTab.SPELLS -> state.spells = state.spells + DynamicNoteState()
                                                 CharacterTab.NOTES -> state.notes = state.notes + DynamicNoteState()
+                                                CharacterTab.STATBLOCKS -> state.statblockOnAddItem?.invoke()
                                                 else -> {}
                                             }
                                         }
@@ -799,7 +801,8 @@ fun CharacterWindow(
                     magicItemManager = magicItemManager,
                     pinnedDiceState = pinnedDiceState,
                     onPinnedTriggerPositioned = onPinnedTriggerPositioned,
-                    isOled = isOled
+                    isOled = isOled,
+                    moduleManager = moduleManager
                 )
 
                 if (!isDesktop) {
@@ -1378,7 +1381,8 @@ fun CharacterDetailMainContent(
     desktopPagerAlpha: Float = 1f,
     pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
     onPinnedTriggerPositioned: (Offset) -> Unit = {},
-    isOled: Boolean = false
+    isOled: Boolean = false,
+    moduleManager: ru.quasaris.characternexus.backend.ModuleManager? = null
 ) {
     val focusManager = LocalFocusManager.current
     val keybinds by settingsViewModel?.keybinds?.collectAsState() ?: remember { mutableStateOf(emptyMap<KeybindAction, Key>()) }
@@ -1560,6 +1564,7 @@ fun CharacterDetailMainContent(
                         CharacterTab.INVENTORY -> state.inventory = state.inventory + DynamicNoteState()
                         CharacterTab.SPELLS -> state.spells = state.spells + DynamicNoteState()
                         CharacterTab.NOTES -> state.notes = state.notes + DynamicNoteState()
+                        CharacterTab.STATBLOCKS -> state.statblockOnAddItem?.invoke()
                         else -> {}
                     }
                 }
@@ -1987,7 +1992,8 @@ fun CharacterDetailMainContent(
                             showImagePicker = showImagePicker,
                             isDesktop = isDesktop,
                             magicItemManager = magicItemManager,
-                            onExportPortraitClick = onExportPortraitClick
+                            onExportPortraitClick = onExportPortraitClick,
+                            moduleManager = moduleManager
                         )
                     }
                 }
@@ -2051,7 +2057,8 @@ fun TabContent(
     showImagePicker: () -> Unit,
     isDesktop: Boolean = false,
     magicItemManager: MagicItemManager? = null,
-    onExportPortraitClick: () -> Unit = {}
+    onExportPortraitClick: () -> Unit = {},
+    moduleManager: ru.quasaris.characternexus.backend.ModuleManager? = null
 ) {
     when (displayTab) {
         is DisplayTab.BuiltIn -> {
@@ -2235,9 +2242,21 @@ fun TabContent(
                     )
                 }
                 CharacterTab.STATBLOCKS -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(CharacterTab.STATBLOCKS.title)
-                    }
+                    ru.quasaris.characternexus.tabs.statblocks.StatblocksTab(
+                        state = state,
+                        onRoll = onRoll,
+                        settingsViewModel = settingsViewModel,
+                        spellbookManager = spellbookManager,
+                        moduleManager = moduleManager,
+                        hazeState = hazeState,
+                        popupHazeState = popupHazeState,
+                        forceBlurEnabled = forceBlurEnabled,
+                        blurPopups = blurPopups,
+                        isEditMode = state.isEditMode,
+                        onToggleEditMode = { state.isEditMode = !state.isEditMode },
+                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
+                        isDesktop = isDesktop
+                    )
                 }
                 CharacterTab.NOTES -> {
                     NotesTab(

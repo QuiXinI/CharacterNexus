@@ -994,6 +994,7 @@ fun App(
                                                         navController.popBackStack()
                                                     },
                                                     onOpenDrawer = openDrawerAction,
+                                                    moduleManager = moduleManager,
                                                     onDeleteCharacter = { charToDelete ->
                                                         val charSummary = characters.find { it.uuid == charToDelete.uuid }
                                                             ?: CharacterSummary(
