@@ -1060,15 +1060,19 @@ class CharacterDetailState(
         val pb = statblock.resolvedProficiencyBonus(smap)
         return DynamicFieldScope(
             attacks = statblock.attacks,
-            onAttacksChange = { newAttacks -> onUpdateStatblock(statblock.copy(attacks = newAttacks)) },
+            onAttacksChange = { newAttacks ->
+                val latest = statblocks.find { it.instanceId == statblock.instanceId } ?: statblock
+                onUpdateStatblock(latest.copy(attacks = newAttacks))
+            },
             onEditAttack = onOpenAttackEdit,
             onDeleteAttack = onDeleteAttack,
             resources = statblock.resources,
             onResourceUpsert = { res ->
-                val newList = if (statblock.resources.any { it.id == res.id }) {
-                    statblock.resources.map { if (it.id == res.id) res else it }
-                } else statblock.resources + res
-                onUpdateStatblock(statblock.copy(resources = newList))
+                val latest = statblocks.find { it.instanceId == statblock.instanceId } ?: statblock
+                val newList = if (latest.resources.any { it.id == res.id }) {
+                    latest.resources.map { if (it.id == res.id) res else it }
+                } else latest.resources + res
+                onUpdateStatblock(latest.copy(resources = newList))
             },
             onEditResource = onOpenResourceEdit,
             onPickSpell = { block, initialTab, onResult -> onPickSpell(block, initialTab, onResult) },
