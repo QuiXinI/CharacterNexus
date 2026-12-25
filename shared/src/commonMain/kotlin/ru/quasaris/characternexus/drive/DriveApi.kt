@@ -305,7 +305,9 @@ class DriveApi(
         block: suspend (String) -> io.ktor.client.statement.HttpResponse
     ): ByteArray {
         val response = executeWithRetry(resourceKey, block)
-        return response.body()
+        val bytes = response.body<ByteArray>()
+        DriveApiLog.verbose("Drive API download ${response.call.request.method.value} ${response.call.request.url}: ${bytes.size} bytes")
+        return bytes
     }
 
     private suspend fun executeWithRetry(
@@ -313,17 +315,49 @@ class DriveApi(
         block: suspend (String) -> io.ktor.client.statement.HttpResponse
     ): io.ktor.client.statement.HttpResponse {
         return requestMutex.withLock {
-            var token = getAccessToken(false)
-            var response = block(token)
-            if (response.status.value == 401) {
-                token = tokenProvider(true) ?: throw DriveAuthRequiredException()
-                response = block(token)
+            val startMark = kotlin.time.TimeSource.Monotonic.markNow()
+            var token = try {
+                getAccessToken(false)
+            } catch (t: Throwable) {
+                DriveApiLog.error("Drive API: токен доступа не получен (${t.message})", t)
+                throw t
             }
+            var response = try {
+                block(token)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                DriveApiLog.error("Drive API: сетевой сбой запроса: ${t::class.simpleName}: ${t.message}", t)
+                throw t
+            }
+            val method = response.call.request.method.value
+            val url = response.call.request.url.toString()
+            DriveApiLog.verbose("Drive API --> $method $url")
+            if (response.status.value == 401) {
+                DriveApiLog.info("Drive API 401 ($method $url): обновляем access token и повторяем запрос")
+                token = try {
+                    tokenProvider(true)
+                } catch (t: Throwable) {
+                    DriveApiLog.error("Drive API: обновление токена после 401 упало: ${t.message}", t)
+                    throw t
+                } ?: throw DriveAuthRequiredException().also {
+                    DriveApiLog.error("Drive API: обновление токена после 401 не вернуло токен")
+                }
+                response = try {
+                    block(token)
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    DriveApiLog.error("Drive API: сетевой сбой повторного запроса $method $url: ${t.message}", t)
+                    throw t
+                }
+            }
+            val elapsed = startMark.elapsedNow().inWholeMilliseconds
             if (response.status.value !in 200..299) {
                 val text = try { response.bodyAsText() } catch (_: Throwable) { "" }
                 val errorCode = parseErrorCode(text)
+                DriveApiLog.error("Drive API <-- ${response.status.value} $method $url (${elapsed} мс, errorCode=$errorCode): ${text.take(2000)}")
                 throw DriveApiException(response.status.value, errorCode, humanReadableError(response.status.value, errorCode, text))
             }
+            DriveApiLog.verbose("Drive API <-- ${response.status.value} $method $url (${elapsed} мс)")
             response
         }
     }
@@ -332,10 +366,13 @@ class DriveApi(
         if (response.status.value == 204) return buildJsonObject {}
         val text = response.bodyAsText()
         if (text.isBlank()) return buildJsonObject {}
+        if (DriveApiLog.verboseEnabled) {
+            DriveApiLog.verbose("Drive API body: ${text.take(8000)}${if (text.length > 8000) "...(обрезано)" else ""}")
+        }
         return try {
             json.parseToJsonElement(text).jsonObject
         } catch (e: Exception) {
-            e.log()
+            DriveApiLog.error("Drive API: не удалось распарсить JSON ответ: ${text.take(500)}", e)
             throw DriveApiException(500, message = "Некорректный ответ Google Drive API")
         }
     }
@@ -391,7 +428,12 @@ class DriveApi(
         return when (status) {
             403 -> if (reason == "rateLimitExceeded" || reason == "userRateLimitExceeded") {
                 "Превышен лимит запросов Google Drive. Синхронизация повторится позже."
-            } else "Нет доступа к файлу на Диске (403)"
+            } else buildString {
+                append("Нет доступа к файлу на Диске (403")
+                if (!reason.isNullOrBlank()) append(", $reason")
+                append(")")
+                if (!detail.isNullOrBlank()) append(": $detail")
+            }
             404 -> "Файл на Диске не найден или не открыт доступ для приложения (404)"
             429 -> "Google Drive временно ограничивает частоту запросов (429)"
             else -> detail ?: "Ошибка Google Drive API ($status)"
@@ -436,7 +478,10 @@ internal suspend fun fetchDriveAccountInfo(accessToken: String): DriveAccountInf
             header(HttpHeaders.Authorization, "Bearer $accessToken")
             parameter("fields", "user(permissionId,emailAddress,displayName)")
         }
+        DriveApiLog.verbose("Drive API about --> GET https://www.googleapis.com/drive/v3/about (${response.status.value})")
         if (response.status.value !in 200..299) {
+            val raw = try { response.bodyAsText() } catch (_: Throwable) { "" }
+            DriveApiLog.error("Drive API about <-- ${response.status.value}: ${raw.take(1000)}")
             throw DriveApiException(response.status.value, message = "Не удалось получить данные аккаунта Google (${response.status.value})")
         }
         val root = Json { ignoreUnknownKeys = true }.parseToJsonElement(response.bodyAsText()).jsonObject

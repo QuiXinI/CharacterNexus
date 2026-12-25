@@ -220,6 +220,30 @@ fun AdvancedSettingsContent(
                             )
                         }
 
+                        val driveApiVerboseLog by settingsViewModel.driveApiVerboseLog.collectAsState()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Подробный лог Google Drive API",
+                                    fontSize = 16.sp,
+                                    color = colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Полный вывод всех запросов, ответов и ошибок Drive API в лог (токены не записываются)",
+                                    fontSize = 12.sp,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = driveApiVerboseLog,
+                                onCheckedChange = { settingsViewModel.updateDriveApiVerboseLog(it) }
+                            )
+                        }
+
                         Button(
                             onClick = {
                                 ru.quasaris.characternexus.util.Logger.i("AdvancedSettingsWindow", "View Logs button clicked")
@@ -270,6 +294,7 @@ fun AdvancedSettingsContent(
             }
         }
     }
+    LocalDriveSyncManager.current?.let { DriveSyncFloatingButton(manager = it) }
 }
 
 @Composable

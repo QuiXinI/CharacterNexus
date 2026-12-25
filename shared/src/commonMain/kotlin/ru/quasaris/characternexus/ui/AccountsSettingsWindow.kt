@@ -44,6 +44,7 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
     val syncRun by manager?.syncRunState?.collectAsState() ?: remember { mutableStateOf(DriveSyncRunState()) }
     val syncItems by manager?.syncItems?.collectAsState() ?: remember { mutableStateOf(emptyMap<String, DriveSyncUiItem>()) }
     val lastAutoSyncAt by manager?.lastAutoSyncAt?.collectAsState() ?: remember { mutableLongStateOf(0L) }
+    val autoDownloadMissing by manager?.autoDownloadMissing?.collectAsState() ?: remember { mutableStateOf(false) }
     val unlinkedCount = syncItems.values.count { !it.isLinked }
     var linkInput by remember { mutableStateOf("") }
     var linkInputError by remember { mutableStateOf<String?>(null) }
@@ -60,7 +61,7 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmBindAll = false
-                    scope.launch { manager?.bindAllUnlinkedToDrive() }
+                    manager?.launchBindAllUnlinkedToDrive()
                 }) { Text("Привязать ($unlinkedCount)") }
             },
             dismissButton = {
@@ -128,12 +129,12 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                         Text(authState.email ?: "", fontWeight = FontWeight.SemiBold)
                         authState.displayName?.let { if (it != authState.email) Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (authState.needsInteractiveAuth) {
-                            Button(onClick = { scope.launch { manager?.signIn() } }, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { manager?.launchSignIn() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("Подтвердить доступ к Диску")
                             }
                         }
                         Button(
-                            onClick = { scope.launch { manager?.syncNow() } },
+                            onClick = { manager?.launchSyncNow() },
                             enabled = !authState.isBusy && !syncRun.isRunning,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(if (syncRun.isRunning) "Синхронизация идёт…" else "Синхронизировать всё сейчас") }
@@ -143,6 +144,13 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                         } else if (syncRun.lastSummary != null) {
                             Text(syncRun.lastSummary!!, style = MaterialTheme.typography.bodySmall, color = colorScheme.primary)
                         }
+                        val itemErrors = syncItems.values.filter { !it.lastError.isNullOrBlank() }
+                        itemErrors.take(4).forEach { item ->
+                            Text("${item.characterName}: ${item.lastError}", style = MaterialTheme.typography.bodySmall, color = colorScheme.error)
+                        }
+                        if (itemErrors.size > 4) {
+                            Text("И ещё ${itemErrors.size - 4} ошибок. Подробности в логе отладки.", style = MaterialTheme.typography.labelSmall, color = colorScheme.error)
+                        }
                         if (lastAutoSyncAt > 0L) {
                             Text("Последняя фоновая проверка: ${formatDriveDate(lastAutoSyncAt)}", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
                         }
@@ -151,12 +159,40 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
                         }
                     } else {
                         Button(
-                            onClick = { scope.launch { manager?.signIn() } },
+                            onClick = { manager?.launchSignIn() },
                             enabled = !authState.isBusy && manager != null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(if (authState.isBusy) "Вход…" else "Войти с Google")
                         }
+                    }
+
+                    Button(
+                        onClick = { manager?.launchDownloadMissingFromDrive() },
+                        enabled = manager != null && authState.isSignedIn && !syncRun.isRunning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Загрузить недостающих персонажей с Диска")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Всегда загружать недостающих", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Автоматически скачивать с Диска персонажей, которых ещё нет на этом устройстве",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoDownloadMissing,
+                            onCheckedChange = { manager?.setAutoDownloadMissing(it) },
+                            enabled = manager != null
+                        )
                     }
 
                     OutlinedButton(
@@ -278,6 +314,7 @@ fun AccountsSettingsContent(onBack: (() -> Unit)? = null) {
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+    manager?.let { DriveSyncFloatingButton(manager = it) }
 }
 
 @Composable

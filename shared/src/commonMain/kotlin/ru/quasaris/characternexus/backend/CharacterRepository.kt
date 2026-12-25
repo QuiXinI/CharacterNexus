@@ -287,7 +287,19 @@ class CharacterRepository(
             val folder = existing ?: CharacterFolder(name = segment, parentFolderUuid = parentUuid)
             if (existing == null) {
                 workingFolders.add(folder)
-                _globalOrderState.value = _globalOrderState.value + folder.uuid
+                val currentOrder = _globalOrderState.value.toMutableList()
+                if (folder.uuid !in currentOrder) {
+                    val siblingIds = workingFolders.filter { it.parentFolderUuid == parentUuid && it.uuid != folder.uuid }.map { it.uuid } +
+                        _charactersSummaryState.value.filter { it.folderUuid == parentUuid }.map { it.uuid }
+                    val lastSiblingIdx = siblingIds.map { currentOrder.lastIndexOf(it) }.filter { it >= 0 }.maxOrNull()
+                    val insertAt = when {
+                        lastSiblingIdx != null -> lastSiblingIdx + 1
+                        parentUuid != null && currentOrder.indexOf(parentUuid) >= 0 -> endOfFolderIndex(currentOrder, parentUuid)
+                        else -> currentOrder.size
+                    }
+                    currentOrder.add(insertAt.coerceIn(0, currentOrder.size), folder.uuid)
+                    _globalOrderState.value = currentOrder
+                }
             }
             parentUuid = folder.uuid
         }

@@ -1198,6 +1198,7 @@ fun App(
                                                     },
                                                     debugInfoEnabled = settingsViewModel?.debugInfoEnabled?.collectAsState()?.value == true
                                                 )
+                                                DriveSyncFloatingButton(manager = driveSyncManager)
                                             }
                                         }
                                     }

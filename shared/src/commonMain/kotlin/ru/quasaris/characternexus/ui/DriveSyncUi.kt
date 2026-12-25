@@ -169,7 +169,7 @@ fun DriveCharacterSyncContent(localUuid: String, onDeleted: (() -> Unit)? = null
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
-                            onClick = { scope.launch { manager.syncCharacterNow(localUuid) } },
+                            onClick = { manager.launchSyncCharacterNow(localUuid) },
                             enabled = !busyAction,
                             modifier = Modifier.weight(1f)
                         ) { Text("Синхронизировать") }

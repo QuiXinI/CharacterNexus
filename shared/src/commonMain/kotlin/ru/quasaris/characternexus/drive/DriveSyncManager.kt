@@ -18,6 +18,7 @@ import ru.quasaris.characternexus.ioDispatcher
 import ru.quasaris.characternexus.platformFileSystem
 import ru.quasaris.characternexus.util.generateUuid
 import ru.quasaris.characternexus.util.log
+import ru.quasaris.characternexus.util.Logger
 
 private class SyncItemStatus(
     val isSyncing: Boolean = false,
@@ -34,6 +35,7 @@ class DriveSyncManager(
     private val localStore = DriveLocalStore()
     private val initialStore = localStore.load()
     private val api = DriveApi(tokenProvider = { force -> auth.getAccessToken(force, interactive = false) })
+    private val backgroundSyncBridge = createDriveBackgroundSyncBridge()
 
     private val operationMutex = Mutex()
     private val storeMutex = Mutex()
@@ -69,6 +71,9 @@ class DriveSyncManager(
 
     private val _syncRunState = MutableStateFlow(DriveSyncRunState())
     val syncRunState: StateFlow<DriveSyncRunState> = _syncRunState.asStateFlow()
+
+    private val _autoDownloadMissing = MutableStateFlow(initialStore.autoDownloadMissing)
+    val autoDownloadMissing: StateFlow<Boolean> = _autoDownloadMissing.asStateFlow()
 
     private val _lastAutoSyncAt = MutableStateFlow(0L)
     val lastAutoSyncAt: StateFlow<Long> = _lastAutoSyncAt.asStateFlow()
@@ -148,6 +153,20 @@ class DriveSyncManager(
         }
         scope.launch {
             auth.state.collect { recomputeItems() }
+        }
+        scope.launch {
+            _syncRunState.collect { state ->
+                runCatching {
+                    backgroundSyncBridge.update(
+                        DriveSyncProgressSnapshot(
+                            isRunning = state.isRunning,
+                            label = state.label,
+                            progressCurrent = state.progressCurrent,
+                            progressTotal = state.progressTotal
+                        )
+                    )
+                }.onFailure { Logger.e("DriveSync", "Ошибка фоновой службы синхронизации: ${it.message}", it) }
+            }
         }
     }
 
@@ -498,9 +517,16 @@ class DriveSyncManager(
                     lastSummary = text
                 )
                 messages.tryEmit(text)
+            } catch (ce: CancellationException) {
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = "Синхронизация была прервана"
+                )
+                Logger.e("DriveSync", "Ручная синхронизация отменена", ce)
+                throw ce
             } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                t.log()
+                t.log("DriveSync", "Сбой ручной синхронизации")
                 val text = "Ошибка синхронизации: ${t.message ?: t::class.simpleName}"
                 _syncRunState.value = DriveSyncRunState(
                     isRunning = false,
@@ -515,26 +541,198 @@ class DriveSyncManager(
     }
 
     private fun buildSummaryText(summary: SyncBatchSummary): String {
+        Logger.i("DriveSync", "Итог синхронизации: total=${summary.total}, up=${summary.uploaded}, down=${summary.downloaded}, conflicts=${summary.conflicts}, errors=${summary.errors} ${summary.errorDetails}")
         if (summary.total == 0) {
-            return "Синхронизация выполнена: к этому аккаунту на этом устройстве пока не привязан ни один персонаж. Откройте меню аватара → \"Поделиться по ссылке\" или вкладку \"Диск\"."
+            return "Синхронизация выполнена: к этому аккаунту на этом устройстве пока не привязан ни один персонаж. Откройте меню аватара -> \"Поделиться по ссылке\" или вкладку \"Диск\"."
         }
-        return "Синхронизация завершена. Проверено: ${summary.total}; отправлено на Диск: ${summary.uploaded}; получено с Диска: ${summary.downloaded}; конфликтов: ${summary.conflicts}; ошибок: ${summary.errors}."
+        val base = "Синхронизация завершена. Проверено: ${summary.total}; отправлено на Диск: ${summary.uploaded}; получено с Диска: ${summary.downloaded}; конфликтов: ${summary.conflicts}; ошибок: ${summary.errors}."
+        if (summary.errorDetails.isEmpty()) return base
+        val shown = summary.errorDetails.take(3).joinToString("; ")
+        val more = if (summary.errorDetails.size > 3) " (и ещё ${summary.errorDetails.size - 3})" else ""
+        return "$base Причины: $shown$more. Подробности в логе отладки."
     }
 
     suspend fun syncCharacterNow(localUuid: String) {
         operationMutex.withLock {
             val name = repository.getFullCharacter(localUuid)?.name ?: "Персонаж"
-            val outcome = syncOneLocked(localUuid, force = true, interactive = true, ignoreConflictPrompt = true)
-            recomputeItems()
-            messages.tryEmit(
-                when (outcome.type) {
+            _syncRunState.value = DriveSyncRunState(isRunning = true, label = "Синхронизация персонажа: $name")
+            try {
+                val outcome = syncOneLocked(localUuid, force = true, interactive = true, ignoreConflictPrompt = true)
+                recomputeItems()
+                val text = when (outcome.type) {
                     SyncOneOutcomeType.UPLOADED -> "Персонаж \"$name\" загружен на Диск"
                     SyncOneOutcomeType.DOWNLOADED -> "Персонаж \"$name\" обновлён с Диска"
                     SyncOneOutcomeType.UNCHANGED, SyncOneOutcomeType.SKIPPED -> "Персонаж \"$name\" уже синхронизирован - изменений нет"
                     SyncOneOutcomeType.CONFLICT -> "\"$name\": обнаружен конфликт версий - выберите действие в окне конфликта"
                     SyncOneOutcomeType.ERROR -> "\"$name\": ошибка синхронизации (${outcome.error})"
                 }
-            )
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = text
+                )
+                messages.tryEmit(text)
+            } catch (ce: CancellationException) {
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = "Синхронизация \"$name\" была прервана"
+                )
+                Logger.e("DriveSync", "Синхронизация персонажа \"$name\" отменена", ce)
+                throw ce
+            } catch (t: Throwable) {
+                t.log("DriveSync", "Сбой синхронизации персонажа \"$name\"")
+                val text = "Ошибка синхронизации \"$name\": ${t.message ?: "неизвестная ошибка"}"
+                messages.tryEmit(text)
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = text
+                )
+            } finally {
+                if (_syncRunState.value.isRunning) _syncRunState.value = _syncRunState.value.copy(isRunning = false)
+            }
+        }
+    }
+
+    fun setAutoDownloadMissing(enabled: Boolean) {
+        _autoDownloadMissing.value = enabled
+        scope.launch {
+            storeMutex.withLock {
+                storeData = storeData.copy(autoDownloadMissing = enabled)
+                localStore.save(storeData)
+            }
+        }
+    }
+
+    suspend fun downloadMissingFromDrive(): Int {
+        return operationMutex.withLock {
+            var downloaded = 0
+            try {
+                _syncRunState.value = DriveSyncRunState(isRunning = true, label = "Поиск персонажей на Google Диске...")
+                if (!ensureInteractiveAccountLocked()) {
+                    val text = "Загрузка не выполнена: вход в Google Drive не подтверждён"
+                    _syncRunState.value = DriveSyncRunState(
+                        isRunning = false,
+                        lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                        lastSummary = text
+                    )
+                    messages.tryEmit(text)
+                    return@withLock 0
+                }
+                if (activeAccountKey == null) activeAccountKey = api.getAccountInfo().key
+                refreshCatalogLocked(forceRefresh = true)
+                val missing = _remoteCatalog.value.filterNot { it.alreadyOnDevice }
+                var errors = 0
+                val downloadErrors = mutableListOf<String>()
+                missing.forEachIndexed { index, entry ->
+                    _syncRunState.value = DriveSyncRunState(
+                        isRunning = true,
+                        label = "Загрузка недостающих ${index + 1} из ${missing.size}: ${entry.name}",
+                        progressCurrent = index + 1,
+                        progressTotal = missing.size
+                    )
+                    try {
+                        downloadOrLinkSafelyLocked(entry)
+                        downloaded++
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        t.log("DriveSync", "Ошибка загрузки с Диска персонажа ${entry.name}")
+                        errors++
+                        downloadErrors.add("${entry.name}: ${t.message ?: "ошибка"}")
+                    }
+                }
+                runCatching { refreshCatalogLocked(forceRefresh = true) }
+                recomputeItems()
+                val text = if (missing.isEmpty()) {
+                    "Все персонажи с Диска уже есть на этом устройстве"
+                } else buildString {
+                    append("Загрузка недостающих завершена. Обработано: ${missing.size}, ошибок: $errors")
+                    if (downloadErrors.isNotEmpty()) append(". Причины: ${downloadErrors.take(3).joinToString("; ")}")
+                }
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = text
+                )
+                Logger.i("DriveSync", text)
+                messages.tryEmit(text)
+                downloaded
+            } catch (ce: CancellationException) {
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = "Загрузка с Диска была прервана"
+                )
+                throw ce
+            } catch (t: Throwable) {
+                t.log("DriveSync", "Сбой загрузки с Диска")
+                val text = "Ошибка загрузки с Диска: ${t.message ?: "неизвестная ошибка"}"
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = text
+                )
+                messages.tryEmit(text)
+                downloaded
+            } finally {
+                if (_syncRunState.value.isRunning) _syncRunState.value = _syncRunState.value.copy(isRunning = false)
+            }
+        }
+    }
+
+    private fun launchUserSync(initialLabel: String, block: suspend () -> Unit) {
+        synchronized(this) {
+            if (_syncRunState.value.isRunning) return
+            _syncRunState.value = DriveSyncRunState(isRunning = true, label = initialLabel)
+        }
+        scope.launch {
+            try {
+                block()
+            } catch (ce: CancellationException) {
+                _syncRunState.value = _syncRunState.value.copy(isRunning = false, lastSummary = "Синхронизация была прервана")
+            } catch (t: Throwable) {
+                Logger.e("DriveSync", "Необработанная ошибка синхронизации: ${t.message}", t)
+                _syncRunState.value = DriveSyncRunState(
+                    isRunning = false,
+                    lastFinishedAt = Clock.System.now().toEpochMilliseconds(),
+                    lastSummary = "Ошибка синхронизации: ${t.message ?: t::class.simpleName}"
+                )
+            } finally {
+                if (_syncRunState.value.isRunning) {
+                    _syncRunState.value = _syncRunState.value.copy(isRunning = false)
+                }
+            }
+        }
+    }
+
+    fun launchSyncNow() = launchUserSync("Ожидание очереди синхронизации...") { syncNow() }
+
+    fun launchDownloadMissingFromDrive() =
+        launchUserSync("Ожидание очереди: загрузка недостающих с Диска...") { downloadMissingFromDrive() }
+
+    fun launchBindAllUnlinkedToDrive() =
+        launchUserSync("Ожидание очереди: привязка персонажей к Диску...") { bindAllUnlinkedToDrive() }
+
+    fun launchSyncCharacterNow(localUuid: String) {
+        scope.launch {
+            runCatching { syncCharacterNow(localUuid) }
+                .onFailure { t -> Logger.e("DriveSync", "Ошибка запуска синхронизации персонажа: ${t.message}", t) }
+        }
+    }
+
+    fun launchRefreshCatalog() {
+        scope.launch {
+            runCatching { refreshCatalog() }
+                .onFailure { t -> Logger.e("DriveSync", "Ошибка обновления каталога Диска: ${t.message}", t) }
+        }
+    }
+
+    fun launchSignIn() {
+        scope.launch {
+            runCatching { signIn() }
+                .onFailure { t -> Logger.e("DriveSync", "Ошибка входа в Google Drive: ${t.message}", t) }
         }
     }
 
@@ -765,7 +963,9 @@ class DriveSyncManager(
                 targets.forEachIndexed { index, summary ->
                     _syncRunState.value = DriveSyncRunState(
                         isRunning = true,
-                        label = "Привязка ${index + 1} из ${targets.size}: ${summary.name}"
+                        label = "Привязка ${index + 1} из ${targets.size}: ${summary.name}",
+                        progressCurrent = index + 1,
+                        progressTotal = targets.size
                     )
                     val created = runCatching {
                         createNewDriveFileLocked(
@@ -1242,9 +1442,32 @@ class DriveSyncManager(
             }.sortedByDescending { it.updatedAt }
 
             _remoteCatalog.value = catalog
+            var updatedCatalog = catalog
+            if (storeData.autoDownloadMissing) {
+                val dismissed = storeData.dismissedFileIdsByAccount[accountKey].orEmpty()
+                val autoMissing = catalog.filter { !it.alreadyOnDevice && it.fileId !in dismissed }
+                if (autoMissing.isNotEmpty()) {
+                    val loadedByFileId = mutableMapOf<String, String>()
+                    autoMissing.forEach { entry ->
+                        try {
+                            val localId = downloadOrLinkSafelyLocked(entry)
+                            if (localId != null) loadedByFileId[entry.fileId] = localId
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            t.log()
+                        }
+                    }
+                    updatedCatalog = catalog.map { e ->
+                        loadedByFileId[e.fileId]?.let { localId ->
+                            e.copy(alreadyOnDevice = true, localUuidOnDevice = localId)
+                        } ?: e
+                    }
+                    _remoteCatalog.value = updatedCatalog
+                }
+            }
             if (promptForMissing) {
                 val dismissed = storeData.dismissedFileIdsByAccount[accountKey].orEmpty()
-                val missing = catalog.filterNot { it.alreadyOnDevice || it.fileId in dismissed }
+                val missing = updatedCatalog.filterNot { it.alreadyOnDevice || it.fileId in dismissed }
                 if (missing.isNotEmpty()) {
                     val email = auth.state.value.email.orEmpty()
                     _remoteImportPrompt.value = DriveRemoteImportPrompt(email, missing)
@@ -1413,11 +1636,7 @@ class DriveSyncManager(
             id = localBefore.id,
             folderUuid = localBefore.folderUuid
         )
-        repository.applyExternalCharacter(
-            saved,
-            folderPath = decoded.placement?.folderPath,
-            orderInFolder = decoded.placement?.orderInFolder ?: -1
-        )
+        repository.applyExternalCharacter(saved)
         val link = importedLink(localUuid, meta, resourceKey, decoded.canonicalUuid, meta.contentHash ?: decoded.computedHash)
         writeLinkLocked(link)
         linkStatuses[localUuid] = SyncItemStatus(webViewLink = meta.webViewLink)
@@ -1450,16 +1669,17 @@ class DriveSyncManager(
         }
     }
 
-    private suspend fun downloadOrLinkSafelyLocked(entry: DriveCloudCharacterEntry) {
+    private suspend fun downloadOrLinkSafelyLocked(entry: DriveCloudCharacterEntry): String? {
         val alreadyLinkedLocal = currentLinks().entries.firstOrNull { it.value.fileId == entry.fileId }?.key
             ?.takeIf { repository.getFullCharacterSync(it) != null }
         if (alreadyLinkedLocal != null) {
             syncOneLocked(alreadyLinkedLocal, force = false, interactive = false, ignoreConflictPrompt = false)
-            return
+            return alreadyLinkedLocal
         }
         val matching = findMatchingLocalUuids(entry).firstOrNull()
-        if (matching != null) {
+        return if (matching != null) {
             linkExistingToCloudLocked(matching, entry)
+            matching
         } else {
             downloadFreshEntryLocked(entry)
         }
@@ -1794,13 +2014,16 @@ class DriveSyncManager(
         var downloaded = 0
         var conflicts = 0
         var errors = 0
+        val errorDetails = mutableListOf<String>()
         try {
             ids.forEachIndexed { index, id ->
+                val charName = repository.charactersSummaryState.value.find { it.uuid == id }?.name ?: "Персонаж"
                 if (trackProgress) {
-                    val charName = repository.charactersSummaryState.value.find { it.uuid == id }?.name ?: "Персонаж"
                     _syncRunState.value = DriveSyncRunState(
                         isRunning = true,
-                        label = "Проверка ${index + 1} из ${ids.size}: $charName"
+                        label = "Проверка ${index + 1} из ${ids.size}: $charName",
+                        progressCurrent = index + 1,
+                        progressTotal = ids.size
                     )
                 }
                 val outcome = try {
@@ -1808,7 +2031,7 @@ class DriveSyncManager(
                 } catch (t: CancellationException) {
                     throw t
                 } catch (t: Throwable) {
-                    t.log()
+                    t.log("DriveSync", "Сбой синхронизации персонажа \"$charName\"")
                     linkStatuses[id] = SyncItemStatus(lastError = t.message)
                     SyncOneOutcome(SyncOneOutcomeType.ERROR, t.message)
                 }
@@ -1816,7 +2039,10 @@ class DriveSyncManager(
                     SyncOneOutcomeType.UPLOADED -> uploaded++
                     SyncOneOutcomeType.DOWNLOADED -> downloaded++
                     SyncOneOutcomeType.CONFLICT -> conflicts++
-                    SyncOneOutcomeType.ERROR -> errors++
+                    SyncOneOutcomeType.ERROR -> {
+                        errors++
+                        errorDetails.add("$charName: ${outcome.error ?: "неизвестная ошибка"}")
+                    }
                     else -> Unit
                 }
             }
@@ -1824,7 +2050,7 @@ class DriveSyncManager(
             recomputeItems()
             val now = Clock.System.now().toEpochMilliseconds()
             _lastAutoSyncAt.value = now
-            return SyncBatchSummary(ids.size, uploaded, downloaded, conflicts, errors)
+            return SyncBatchSummary(ids.size, uploaded, downloaded, conflicts, errors, errorDetails)
         } finally {
             if (trackProgress && _syncRunState.value.isRunning) {
                 _syncRunState.value = _syncRunState.value.copy(isRunning = false)
@@ -1943,8 +2169,8 @@ class DriveSyncManager(
             }
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
-            t.log()
             val msg = t.message ?: "Ошибка синхронизации"
+            Logger.e("DriveSync", "Персонаж \"${localBefore.name}\" ($localUuid): $msg", t)
             linkStatuses[localUuid] = SyncItemStatus(
                 lastError = msg,
                 statusOverride = when (t) {
@@ -1971,11 +2197,7 @@ class DriveSyncManager(
             id = localBefore?.id ?: decoded.character.id,
             folderUuid = localBefore?.folderUuid
         )
-        repository.applyExternalCharacter(
-            saved,
-            folderPath = decoded.placement?.folderPath,
-            orderInFolder = decoded.placement?.orderInFolder ?: -1
-        )
+        repository.applyExternalCharacter(saved)
         val now = Clock.System.now().toEpochMilliseconds()
         updateLink(link.copy(
             lastSyncedContentHash = meta.contentHash ?: decoded.computedHash,

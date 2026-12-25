@@ -15,6 +15,7 @@ data class PersistedDriveStore(
     val dismissedFileIdsByAccount: Map<String, Set<String>> = emptyMap(),
     val keptEmbeddedLinkKeys: Set<String> = emptySet(),
     val pendingOwnSyncPromptUuids: Set<String> = emptySet(),
+    val autoDownloadMissing: Boolean = false,
     val deviceId: String = ""
 )
 

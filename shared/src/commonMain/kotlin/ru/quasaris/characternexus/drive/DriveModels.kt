@@ -196,7 +196,9 @@ data class DriveSyncRunState(
     val isRunning: Boolean = false,
     val label: String? = null,
     val lastFinishedAt: Long = 0L,
-    val lastSummary: String? = null
+    val lastSummary: String? = null,
+    val progressCurrent: Int = 0,
+    val progressTotal: Int = 0
 )
 
 data class RemoteImportProgressState(
@@ -286,5 +288,6 @@ internal data class SyncBatchSummary(
     val uploaded: Int = 0,
     val downloaded: Int = 0,
     val conflicts: Int = 0,
-    val errors: Int = 0
+    val errors: Int = 0,
+    val errorDetails: List<String> = emptyList()
 )

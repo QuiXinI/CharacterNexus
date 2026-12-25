@@ -182,6 +182,49 @@ class DriveSyncFixTest {
         }
     }
 
+    @Test
+    fun externalUpdateWithoutFolderPathKeepsLocalFoldersOrderAndFolderSettings() = runBlocking {
+        System.setProperty("characternexus.data.dir", tempDir.absolutePath)
+        val folderA = CharacterFolder(uuid = "folder-a", name = "Пати", colorArgb = 0xFF112233.toInt(), isExpanded = false)
+        val folderB = CharacterFolder(uuid = "folder-b", name = "Важное", colorArgb = 0xFF445566.toInt(), isExpanded = false)
+        val c1 = Character(uuid = "c1", name = "Первый")
+        val c2 = Character(uuid = "c2", name = "Второй")
+        val c3 = Character(uuid = "c3", name = "Третий")
+        val initialOrder = listOf(folderB.uuid, c3.uuid, folderA.uuid, c2.uuid, c1.uuid)
+        val initialState = CharacterListState(
+            characters = listOf(
+                c1.toSummary(folderA.uuid),
+                c2.toSummary(folderA.uuid),
+                c3.toSummary(folderB.uuid)
+            ),
+            folders = listOf(folderA, folderB),
+            globalOrder = initialOrder
+        )
+        val storage = InMemoryStorage(initialState, mutableMapOf(c1.uuid to c1, c2.uuid to c2, c3.uuid to c3))
+        val repository = CharacterRepository(storage, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
+        repository.isInitialized.first { it }
+
+        val remoteChar = c1.copy(uuid = "canonical-1", name = "Первый (обновлён)")
+        val (bytes, _) = DriveCharacterCodec.encodeBundle(remoteChar, "canonical-1", folderPath = listOf("Другая папка"), orderInFolder = 0)
+        val decoded = assertNotNull(DriveCharacterCodec.decodeBundle(bytes, "canonical-1"))
+        val saved = decoded.character.copy(uuid = "c1", folderUuid = folderA.uuid)
+        repository.applyExternalCharacter(saved, folderPath = null)
+
+        assertEquals(initialOrder, repository.globalOrderState.value)
+        assertEquals(listOf("Пати"), repository.localFolderPath("c1"))
+        assertEquals(0xFF112233.toInt(), repository.foldersState.value.first { it.uuid == "folder-a" }.colorArgb)
+        assertEquals(false, repository.foldersState.value.first { it.uuid == "folder-a" }.isExpanded)
+        assertEquals(1, repository.localOrderInFolder("c1"))
+
+        repository.applyExternalCharacter(saved.copy(name = "Новое имя"), folderPath = decoded.placement?.folderPath, orderInFolder = 0)
+        assertEquals(listOf("Другая папка"), repository.localFolderPath("c1"))
+        val orderAfterCreate = repository.globalOrderState.value
+        val folderAIdx = orderAfterCreate.indexOf(folderA.uuid)
+        val newFolderUuid = repository.foldersState.value.first { it.name == "Другая папка" }.uuid
+        val newFolderIdx = orderAfterCreate.indexOf(newFolderUuid)
+        assertTrue(newFolderIdx in (folderAIdx + 1) until orderAfterCreate.size, "New folder should be placed near existing root folders, not detached from sibling group")
+    }
+
     private class FailingDriveAuthProvider : DriveAuthProvider {
         private val _state = MutableStateFlow(DriveAuthUiState())
         override val state: StateFlow<DriveAuthUiState> = _state.asStateFlow()
