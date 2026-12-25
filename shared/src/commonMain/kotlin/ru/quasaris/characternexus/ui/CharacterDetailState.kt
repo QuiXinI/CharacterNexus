@@ -275,6 +275,7 @@ class CharacterDetailState(
             }
         }
     var customTabs by mutableStateOf(migratedInitial?.customTabs ?: emptyList())
+    var statblocks by mutableStateOf(migratedInitial?.statblocks ?: emptyList())
     var tabOrder by mutableStateOf(migratedInitial?.tabOrder ?: emptyList())
     var disabledTabs by mutableStateOf(migratedInitial?.disabledTabs ?: emptyList())
     var customTabTitles by mutableStateOf(migratedInitial?.customTabTitles ?: emptyMap())
@@ -783,6 +784,7 @@ class CharacterDetailState(
             infoBlocks = infoBlockManager.items,
             folders = folderManager.items,
             customTabs = customTabs,
+            statblocks = statblocks,
             tabOrder = tabOrder,
             disabledTabs = disabledTabs,
             customTabTitles = customTabTitles,
@@ -895,6 +897,33 @@ class CharacterDetailState(
 
     fun reorderTabs(newTabs: List<DisplayTab>) {
         tabOrder = newTabs.map { it.key }
+    }
+
+    fun upsertCharacterStatblock(updated: ru.quasaris.characternexus.backend.glossary.Statblock) {
+        if (statblocks.any { it.instanceId == updated.instanceId }) {
+            statblocks = statblocks.map { if (it.instanceId == updated.instanceId) updated else it }
+        } else {
+            statblocks = statblocks + updated
+        }
+    }
+
+    fun removeCharacterStatblock(instanceId: String) {
+        val target = statblocks.find { it.instanceId == instanceId } ?: return
+        statblocks = statblocks.filterNot { it.instanceId == instanceId }
+        val attackIds = target.attacks.map { it.id }
+        if (attackIds.isNotEmpty()) {
+            fun clean(list: List<DynamicNoteState>): List<DynamicNoteState> = list.map { note ->
+                var text = note.content
+                attackIds.forEach { atkId -> text = DynamicContentParser.removeAttackById(text, atkId) }
+                note.copy(content = text)
+            }
+            notes = clean(notes)
+            skillsAndTraits = clean(skillsAndTraits)
+            inventory = clean(inventory)
+            spells = clean(spells)
+            bioLongSections = clean(bioLongSections)
+            customTabs = customTabs.map { it.copy(content = clean(it.content)) }
+        }
     }
 
     fun updatePotion(updated: PotionState) {

@@ -2225,6 +2225,11 @@ fun TabContent(
                         isDesktop = isDesktop
                     )
                 }
+                CharacterTab.STATBLOCKS -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(CharacterTab.STATBLOCKS.title)
+                    }
+                }
                 CharacterTab.NOTES -> {
                     NotesTab(
                         notes = state.notes,
