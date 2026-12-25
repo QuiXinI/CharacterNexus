@@ -76,6 +76,7 @@ fun SingleSpellBlockCard(
                         initialTab = initialTab,
                         ownerInstanceId = externalSpellCtx.instanceId,
                         ownerSpellOverrides = spellSettings.spellOverrides,
+                        ownerSpellSettings = spellSettings,
                         statsMap = effectiveStatsMap,
                         characterLevel = characterLevelInt,
                         onResult = { newId -> onUpdateBlock(block.copy(spellId = newId)) }

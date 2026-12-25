@@ -56,6 +56,7 @@ class StatblockSpellPickRequest(
     val initialTab: Int,
     val ownerInstanceId: String?,
     val ownerSpellOverrides: Map<String, SpellCard>,
+    val ownerSpellSettings: SpellSettings = SpellSettings(),
     val statsMap: Map<String, String>,
     val characterLevel: Int,
     val onResult: (String?) -> Unit

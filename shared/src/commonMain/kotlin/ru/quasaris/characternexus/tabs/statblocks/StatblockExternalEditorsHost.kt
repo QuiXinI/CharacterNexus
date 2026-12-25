@@ -60,7 +60,7 @@ fun StatblockExternalEditorsHost(
             onRemoveFromTab = null,
             forceBlurEnabled = forceBlurEnabled,
             exhaustion = 0,
-            settingsViewModel = settingsViewModel ?: state.settingsViewModel,
+            settingsViewModel = settingsViewModel,
             stats = effectiveStats,
             spellSettings = ctx?.spellSettings ?: sb?.let { StatblockContextFactory.effectiveSpellSettingsOf(it) } ?: SpellSettings(),
             spellbookManager = spellbookManager,
@@ -90,7 +90,7 @@ fun StatblockExternalEditorsHost(
                     state.externalStatblockResourceEdit = null
                 },
                 forceBlurEnabled = forceBlurEnabled,
-                settingsViewModel = settingsViewModel ?: state.settingsViewModel,
+                settingsViewModel = settingsViewModel,
                 isDesktop = false,
                 hazeState = hazeState,
                 owner = null
@@ -100,9 +100,36 @@ fun StatblockExternalEditorsHost(
 
     state.statblockSpellPickRequest?.let { request ->
         key(request.block.id, request.initialTab, request.ownerInstanceId) {
-            var selectedTab by remember { mutableIntStateOf(request.initialTab.coerceIn(0, 1)) }
+            StatblockSpellPickDialog(
+                request = request,
+                onDismiss = { state.statblockSpellPickRequest = null },
+                onSaveSpellToOwner = { spell -> state.upsertSpellInOwnerStatblockOrCharacter(request.ownerInstanceId, spell) },
+                spellbookManager = spellbookManager,
+                onRoll = onRoll,
+                forceBlurEnabled = forceBlurEnabled,
+                hazeState = hazeState,
+                settingsViewModel = settingsViewModel
+            )
+        }
+    }
+}
 
-            val initialSpell = request.block.spellId?.let { id ->
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StatblockSpellPickDialog(
+    request: StatblockSpellPickRequest,
+    onDismiss: () -> Unit,
+    onSaveSpellToOwner: (SpellCard) -> Unit,
+    spellbookManager: SpellbookManager?,
+    onRoll: (RollResult) -> Unit,
+    forceBlurEnabled: Boolean = false,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
+    settingsViewModel: SettingsViewModel? = null
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var selectedTab by remember { mutableIntStateOf(request.initialTab.coerceIn(0, 1)) }
+
+    val initialSpell = request.block.spellId?.let { id ->
                 request.ownerSpellOverrides[id] ?: spellbookManager?.loadSpells()?.find { it.matchesId(id) }
             } ?: SpellCard(id = request.block.spellId ?: generateUuid(), level = "1")
             var currentSpellState by remember { mutableStateOf(initialSpell) }
@@ -110,7 +137,7 @@ fun StatblockExternalEditorsHost(
             val effectiveManager = spellbookManager ?: remember { SpellbookManager() }
 
             Dialog(
-                onDismissRequest = { state.statblockSpellPickRequest = null },
+                onDismissRequest = onDismiss,
                 properties = DialogProperties(usePlatformDefaultWidth = false)
             ) {
                 Scaffold(
@@ -124,7 +151,7 @@ fun StatblockExternalEditorsHost(
                                     )
                                 },
                                 navigationIcon = {
-                                    IconButton(onClick = { state.statblockSpellPickRequest = null }) {
+                                    IconButton(onClick = onDismiss) {
                                         Icon(Icons.Default.Close, contentDescription = "Закрыть")
                                     }
                                 },
@@ -169,7 +196,7 @@ fun StatblockExternalEditorsHost(
                                         currentSpellState = found ?: currentSpellState
                                         request.onResult(found?.id ?: clickedId)
                                     }
-                                    state.statblockSpellPickRequest = null
+                                    onDismiss()
                                 },
                                 currentPrepared = currentPrepared,
                                 onCurrentPreparedChange = { currentPrepared = it },
@@ -185,15 +212,15 @@ fun StatblockExternalEditorsHost(
                                 statsMap = request.statsMap,
                                 characterLevel = request.characterLevel,
                                 spellOverrides = request.ownerSpellOverrides,
-                                settingsViewModel = settingsViewModel ?: state.settingsViewModel,
+                                settingsViewModel = settingsViewModel,
                                 onRollDamage = { formula, title, advantage ->
                                     onRoll(DiceRoller.roll(title = title, baseModifier = 0, bonuses = listOf(SimpleBonus(formula = formula, name = "Урон")), isDamage = true, stats = request.statsMap, advantageType = advantage))
                                 },
                                 onRollAttack = { advantage ->
-                                    val (atk, _) = StatblockContextFactory.spellAttackAndDc(state.spellSettings, request.statsMap, request.statsMap["proficiencyBonus"]?.toIntOrNull() ?: getProficiencyBonusSafe(request.characterLevel))
+                                    val (atk, _) = StatblockContextFactory.spellAttackAndDc(request.ownerSpellSettings, request.statsMap, request.statsMap["proficiencyBonus"]?.toIntOrNull() ?: getProficiencyBonusSafe(request.characterLevel))
                                     onRoll(DiceRoller.roll(title = "Атака", baseModifier = atk, stats = request.statsMap, sourceType = RollSourceType.ATTACK, advantageType = advantage))
                                 },
-                                onDismiss = { state.statblockSpellPickRequest = null }
+                                onDismiss = { onDismiss() }
                             )
                         } else {
                             SpellConfigContent(
@@ -201,13 +228,13 @@ fun StatblockExternalEditorsHost(
                                 state = currentSpellState,
                                 onStateChange = { currentSpellState = it },
                                 onDismiss = {
-                                    state.upsertSpellInOwnerStatblockOrCharacter(request.ownerInstanceId, currentSpellState)
+                                    onSaveSpellToOwner(currentSpellState)
                                     request.onResult(currentSpellState.id)
-                                    state.statblockSpellPickRequest = null
+                                    onDismiss()
                                 },
                                 onDelete = {
                                     request.onResult(null)
-                                    state.statblockSpellPickRequest = null
+                                    onDismiss()
                                 },
                                 onExport = { _ -> },
                                 forceBlurEnabled = forceBlurEnabled,
@@ -215,7 +242,7 @@ fun StatblockExternalEditorsHost(
                                 englishNameError = null,
                                 onEnglishNameErrorChange = {},
                                 allowedCharsRegex = Regex("^[a-zA-Z0-9'\\-._,() ]*$"),
-                                settingsViewModel = settingsViewModel ?: state.settingsViewModel,
+                                settingsViewModel = settingsViewModel,
                                 showTopBar = false
                             )
                         }
@@ -223,8 +250,6 @@ fun StatblockExternalEditorsHost(
                 }
             }
         }
-    }
-}
 
 private fun getProficiencyBonusSafe(level: Int): Int =
     ru.quasaris.characternexus.backend.getProficiencyBonus(level.coerceAtLeast(1).toString())
