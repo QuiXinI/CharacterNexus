@@ -142,11 +142,11 @@ fun StatblockSpellPickDialog(
                 onDismissRequest = onDismiss,
                 properties = DialogProperties(usePlatformDefaultWidth = false)
             ) {
-                ru.quasaris.characternexus.ui.DialogDimStyle(if (glass.active) 0f else 0.32f)
+                ru.quasaris.characternexus.ui.DialogDimStyle(0f)
                 Scaffold(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statblockGlassBlur(glass, tintAlpha = 0.72f, fallbackTint = colorScheme.surfaceContainer),
+                        .statblockGlassBlur(glass),
                     topBar = {
                         Column(modifier = Modifier.background(glass.topBarColor)) {
                             CenterAlignedTopAppBar(

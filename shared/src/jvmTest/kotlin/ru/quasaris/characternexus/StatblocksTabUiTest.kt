@@ -78,7 +78,7 @@ class StatblocksTabUiTest {
             renderTab(state, mm)
             composeRule.waitForIdle()
             composeRule.onAllNodesWithText("Выбрать существующий")[0].performClick()
-            assertDialogTextAppears("Выбрать существующий статблок")
+            assertDialogTextAppears("Библиотека статблоков")
         } finally {
             runCatching { platformFileSystem.deleteRecursively(dir) }
         }
