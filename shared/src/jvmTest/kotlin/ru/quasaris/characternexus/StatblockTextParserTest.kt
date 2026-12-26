@@ -1,30 +1,30 @@
 package ru.quasaris.characternexus
 
 import ru.quasaris.characternexus.backend.StatblockContextFactory
-import ru.quasaris.characternexus.backend.glossary.StatblockSections
 import ru.quasaris.characternexus.backend.glossary.StatblockTextParser
-import ru.quasaris.characternexus.model.Attribute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StatblockTextParserTest {
+
+    private fun entryBlock(content: String, marker: String): String =
+        content.split(Regex("\\n\\n(?=\\*\\*)")).first { it.contains(marker) }
 
     @Test
     fun parsesFlareonPlainText() {
         val sb = StatblockTextParser.parsePlainText(StatblockParserFixtures.FLAREON_TEXT)
         assertEquals("Флареон, Древний Золотой Дракон", sb.name)
         assertEquals("", sb.englishName)
-        assertEquals(25, sb.armorClass)
-        assertEquals(2450, sb.maxHp)
+        assertEquals(25, sb.resolvedArmorClass(emptyMap()))
+        assertEquals(2450, sb.resolvedMaxHp(emptyMap()))
         assertEquals("70d20 + 1715", sb.hpFormula)
-        assertEquals(15, sb.initiativeBonus)
-        assertEquals(25, sb.initiativeStatic)
+        assertEquals(15, sb.resolvedInitiativeBonus(emptyMap()))
+        assertEquals(25, sb.resolvedInitiativeStatic(emptyMap()))
         assertEquals("40", sb.challengeRating)
         assertEquals(380000, sb.experience)
-        assertEquals(11, sb.proficiencyBonus)
+        assertEquals(11, sb.resolvedProficiencyBonus(emptyMap()))
         assertEquals(34, sb.strength.score)
         assertEquals(38, sb.constitution.score)
         assertTrue(sb.strength.saveProficient)
@@ -32,37 +32,31 @@ class StatblockTextParserTest {
 
         assertEquals(4, sb.skills.size)
         assertEquals("Внимательность", sb.skills.first().name)
-        assertEquals(22, sb.skills.first().bonus)
+        assertEquals(22, sb.skills.first().resolvedBonus(emptyMap()))
         assertEquals(31, sb.passivePerception)
         assertTrue(sb.damageResistances.isNotEmpty())
         assertTrue(sb.damageImmunities.size >= 4)
         assertTrue(sb.conditionImmunities.size >= 8)
 
-        assertTrue(sb.traits.size >= 7)
-        assertTrue(sb.actions.size >= 5, "actions=${sb.actions.map { it.title }}")
-        assertEquals("Мультиатака", sb.actions.first().title)
-        assertTrue(sb.traits.none { it.title.startsWith("КД увеличивается") })
+        assertTrue(sb.traits.content.contains("**Сверхновая.**"), sb.traits.content.take(400))
+        assertFalse(sb.traits.content.contains("**КД увеличивается"))
+        assertTrue(sb.actions.content.startsWith("**Мультиатака.**"), sb.actions.content.take(120))
 
-        // Сверхновая должна включить строки фазы 2, но не Мультиатаку
-        val supernova = sb.traits.first { it.title == "Сверхновая" }
-        assertTrue(supernova.content.contains("КД увеличивается до 35"), supernova.content)
-        assertTrue(supernova.content.contains("Магическое оружие"), supernova.content)
+        val supernova = entryBlock(sb.traits.content, "Сверхновая")
+        assertTrue(supernova.contains("КД увеличивается до 35"), supernova)
+        assertTrue(supernova.contains("Магическое оружие"), supernova)
 
-        // Дыхание: провал/успех/примечание не должны отрываться в отдельные поля
-        val breath = sb.actions.first { it.title.contains("Излучающе дыхание") }
-        assertTrue(breath.content.contains("Провал:"), breath.content)
-        assertTrue(breath.content.contains("Успех:"), breath.content)
-        assertTrue(breath.content.contains("Примечание:"), breath.content)
-        assertTrue(breath.content.contains("божественным"), breath.content)
+        val breath = entryBlock(sb.actions.content, "Излучающе дыхание")
+        assertTrue(breath.contains("Провал:"), breath)
+        assertTrue(breath.contains("Успех:"), breath)
+        assertTrue(breath.contains("Примечание:"), breath)
+        assertTrue(breath.contains("божественным"), breath)
 
         assertEquals(8, sb.legendaryUsesMax)
-        assertEquals(4, sb.legendaryActions.size)
-        assertEquals("Божественное Назидание", sb.legendaryActions.first().title)
-        assertEquals("legendary_cost=1", sb.legendaryActions.first().tag)
-        assertEquals("legendary_cost=4", sb.legendaryActions.last().tag)
-        // Все поля особенностей/действий по умолчанию свёрнуты
-        assertTrue(sb.traits.all { !it.isExpanded })
-        assertTrue(sb.actions.all { !it.isExpanded })
+        assertTrue(sb.legendaryActions.content.contains("Божественное Назидание"))
+        assertTrue(sb.legendaryActions.content.contains("(4 ЛД)"), sb.legendaryActions.content)
+        assertTrue(sb.traits.isExpanded)
+        assertTrue(sb.actions.isExpanded)
     }
 
     @Test
@@ -71,13 +65,13 @@ class StatblockTextParserTest {
         assertEquals("Солар", sb.name)
         assertEquals("Solar", sb.englishName)
         assertEquals("Большой Небожитель (Ангел), Законно-Добрый", sb.sizeTypeAlignment)
-        assertEquals(21, sb.armorClass)
-        assertEquals(297, sb.maxHp)
-        assertEquals(20, sb.initiativeBonus)
-        assertEquals(30, sb.initiativeStatic)
+        assertEquals(21, sb.resolvedArmorClass(emptyMap()))
+        assertEquals(297, sb.resolvedMaxHp(emptyMap()))
+        assertEquals(20, sb.resolvedInitiativeBonus(emptyMap()))
+        assertEquals(30, sb.resolvedInitiativeStatic(emptyMap()))
         assertEquals("21", sb.challengeRating)
         assertEquals(33000, sb.experience)
-        assertEquals(7, sb.proficiencyBonus)
+        assertEquals(7, sb.resolvedProficiencyBonus(emptyMap()))
         assertEquals(26, sb.strength.score)
         assertFalse(sb.strength.saveProficient)
 
@@ -88,15 +82,14 @@ class StatblockTextParserTest {
         assertEquals("Планы (Верхние Планы)", sb.habitat)
         assertEquals("Любое", sb.treasure)
         assertEquals("Ангельский Защитник Мультивселенной", sb.loreTitle)
-        assertTrue(sb.loreFields.isNotEmpty())
+        assertTrue(sb.loreFields.content.isNotBlank())
 
-        assertEquals(4, sb.traits.size)
-        assertEquals(4, sb.actions.size)
-        assertEquals(1, sb.bonusActions.size)
-        assertEquals(0, sb.reactions.size)
+        assertTrue(sb.traits.content.isNotBlank())
+        assertTrue(sb.actions.content.contains("1/День Каждое:"), sb.actions.content)
+        assertTrue(sb.bonusActions.content.isNotBlank())
+        assertTrue(sb.reactions.content.isBlank())
         assertEquals(3, sb.legendaryUsesMax)
-        assertEquals(2, sb.legendaryActions.size)
-        assertTrue(sb.actions.last().content.contains("1/День Каждое:"), sb.actions.last().content)
+        assertTrue(sb.legendaryActions.content.isNotBlank())
     }
 
     @Test
@@ -104,11 +97,11 @@ class StatblockTextParserTest {
         val sb = StatblockTextParser.parsePlainText(StatblockParserFixtures.BLACK_DRAGON_TEXT)
         assertEquals("Древний Чёрный Дракон", sb.name)
         assertEquals("Ancient Black Dragon", sb.englishName)
-        assertEquals(22, sb.armorClass)
-        assertEquals(367, sb.maxHp)
+        assertEquals(22, sb.resolvedArmorClass(emptyMap()))
+        assertEquals(367, sb.resolvedMaxHp(emptyMap()))
         assertEquals("21к20 + 147", sb.hpFormula)
-        assertEquals(16, sb.initiativeBonus)
-        assertEquals(26, sb.initiativeStatic)
+        assertEquals(16, sb.resolvedInitiativeBonus(emptyMap()))
+        assertEquals(26, sb.resolvedInitiativeStatic(emptyMap()))
         assertEquals(3, sb.speeds.size)
         assertEquals("40 фт.", sb.speeds[0].value)
         assertEquals("Летая", sb.speeds[1].name)
@@ -122,26 +115,23 @@ class StatblockTextParserTest {
         assertEquals(33000, sb.experience)
         assertEquals(41000, sb.experienceInLair)
 
-        assertEquals(2, sb.traits.size)
-        assertEquals(4, sb.actions.size)
-        assertEquals(0, sb.bonusActions.size)
-        assertEquals(0, sb.reactions.size)
+        assertTrue(sb.traits.content.isNotBlank())
+        assertTrue(sb.actions.content.isNotBlank())
+        assertTrue(sb.bonusActions.content.isBlank())
+        assertTrue(sb.reactions.content.isBlank())
         assertEquals(3, sb.legendaryUsesMax)
         assertEquals(4, sb.legendaryMaxInLair)
-        assertEquals(3, sb.legendaryActions.size)
+        assertTrue(sb.legendaryActions.content.isNotBlank())
 
         assertEquals("Драконы Тлена и Отчаяния", sb.loreTitle)
         assertEquals("Болота", sb.habitat)
         assertEquals("Реликварное", sb.treasure)
-        assertTrue(sb.loreFields.isNotEmpty())
-        assertTrue(sb.loreFields.first().content.contains("Чёрные драконы коллекционируют"), sb.loreFields.first().content)
+        assertTrue(sb.loreFields.content.contains("Чёрные драконы коллекционируют"), sb.loreFields.content)
 
-        // Логово: интро + Едкая Дымка + Грязная Вода
-        assertTrue(sb.lairFields.size >= 3, "lair=${sb.lairFields.map { it.title }}")
-        assertTrue(sb.lairFields.any { it.title == "Едкая Дымка" })
-        assertTrue(sb.lairFields.any { it.title == "Грязная Вода" })
-        val acidRain = sb.lairFields.first { it.title == "Едкая Дымка" }
-        assertFalse(acidRain.content.contains("Грязная Вода"))
+        val lair = sb.lairFields.content
+        assertTrue(lair.contains("Едкая Дымка") && lair.contains("Грязная Вода"), lair)
+        val acidRain = entryBlock(lair, "Едкая Дымка")
+        assertFalse(acidRain.contains("Грязная Вода"))
     }
 
     @Test
@@ -149,9 +139,9 @@ class StatblockTextParserTest {
         val sb = StatblockTextParser.parsePlainText(StatblockParserFixtures.STEEL_DEFENDER_TEXT)
         assertEquals("Стальной Защитник", sb.name)
         assertEquals("Steel Defender", sb.englishName)
-        assertEquals("12 + [ВЛАД.ИНТ]", sb.armorClassFormula)
-        assertEquals("5 + 5 * [ВЛАД.УР.ИЗОБРЕТАТЕЛЬ]", sb.maxHpFormula)
-        assertEquals("[ВЛАД.БМ]", sb.proficiencyBonusFormula)
+        assertEquals("12 + [ВЛАД.ИНТ]", sb.armorClass)
+        assertEquals("5 + 5 * [ВЛАД.УР.ИЗОБРЕТАТЕЛЬ]", sb.maxHp)
+        assertEquals("[ВЛАД.БМ]", sb.proficiencyBonus)
         assertEquals("—", sb.challengeRating)
         assertEquals(0, sb.experience)
 
@@ -160,18 +150,13 @@ class StatblockTextParserTest {
         assertEquals(1, sb.damageImmunities.size)
         assertEquals(3, sb.conditionImmunities.size)
 
-        assertEquals(1, sb.traits.size)
-        assertEquals("Стальная Связь", sb.traits.first().title)
-        assertEquals(2, sb.actions.size)
-        assertEquals("Силово-Усиленные Когти", sb.actions.first().title)
-        assertEquals("Ремонт", sb.actions[1].title.substringBefore(" (").trim())
-        assertTrue(sb.actions[1].content.contains("Триггер").not())
-        assertEquals(1, sb.reactions.size)
-        assertEquals("Отражение Атаки", sb.reactions.first().title)
-        assertTrue(sb.reactions.first().content.contains("Триггер:"), sb.reactions.first().content)
-        assertTrue(sb.reactions.first().content.contains("Эффект:"), sb.reactions.first().content)
+        assertTrue(entryBlock(sb.traits.content, "Стальная Связь").contains("Стальная Связь"))
+        assertTrue(sb.actions.content.contains("**Силово-Усиленные Когти.**"), sb.actions.content)
+        assertTrue(sb.actions.content.contains("Ремонт"), sb.actions.content)
+        val reactions = entryBlock(sb.reactions.content, "Отражение Атаки")
+        assertTrue(reactions.contains("Триггер:"), reactions)
+        assertTrue(reactions.contains("Эффект:"), reactions)
 
-        // Живая проверка скейлинга распарсенных формул
         val ownerStats = mapOf("intelligence" to "18", "proficiencyBonus" to "4", "level" to "9")
         val smap = StatblockContextFactory.buildStatblockStatsMap(
             sb, ownerStats,
@@ -181,5 +166,4 @@ class StatblockTextParserTest {
         assertEquals(50, sb.resolvedMaxHp(smap))
         assertEquals(4, sb.resolvedProficiencyBonus(smap))
     }
-
 }

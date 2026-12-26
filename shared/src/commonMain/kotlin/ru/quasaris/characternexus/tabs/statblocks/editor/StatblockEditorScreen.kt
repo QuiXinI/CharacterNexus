@@ -1,10 +1,13 @@
 package ru.quasaris.characternexus.tabs.statblocks.editor
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -12,24 +15,30 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.backend.SpellbookManager
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.backend.StatblockContextFactory
-import ru.quasaris.characternexus.backend.evaluateFormula
 import ru.quasaris.characternexus.backend.glossary.*
 import ru.quasaris.characternexus.model.*
-import ru.quasaris.characternexus.tabs.notion.NotionBlockEditor
 import ru.quasaris.characternexus.tabs.attacks.AttackConfigDialog
+import ru.quasaris.characternexus.tabs.notion.NotionBlockEditor
 import ru.quasaris.characternexus.tabs.resources.ResourceConfigDialog
+import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassAlertDialog
+import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassSpec
 import ru.quasaris.characternexus.tabs.statblocks.StatblockImportDialog
 import ru.quasaris.characternexus.tabs.statblocks.StatblockSpellPickDialog
+import ru.quasaris.characternexus.tabs.statblocks.rememberStatblockGlassSpec
+import ru.quasaris.characternexus.tabs.statblocks.statblockGlassBlur
 import ru.quasaris.characternexus.ui.BackHandler
-import ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius
+import ru.quasaris.characternexus.ui.DialogDimStyle
 import ru.quasaris.characternexus.util.generateUuid
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -46,13 +55,24 @@ fun StatblockEditorScreen(
     ownerSpellSaveDc: Int = 10,
     settingsViewModel: SettingsViewModel? = null,
     onRoll: (RollResult) -> Unit = {},
-    isDesktop: Boolean = false
+    isDesktop: Boolean = false,
+    hazeState: HazeState? = null,
+    popupHazeState: HazeState? = null,
+    forceBlurEnabled: Boolean = true,
+    blurPopups: Boolean = true
 ) {
     MaterialExpressiveTheme(
         colorScheme = MaterialTheme.colorScheme,
         typography = MaterialTheme.typography,
         motionScheme = MotionScheme.expressive()
     ) {
+        val colorScheme = MaterialTheme.colorScheme
+        val glass = rememberStatblockGlassSpec(
+            hazeState = popupHazeState ?: hazeState,
+            settingsViewModel = settingsViewModel,
+            forceEnabled = true
+        )
+
         var draft by remember { mutableStateOf(initial) }
         var isDirty by remember { mutableStateOf(false) }
         var confirmDiscard by remember { mutableStateOf(false) }
@@ -74,6 +94,7 @@ fun StatblockEditorScreen(
         val previewPb = draft.resolvedProficiencyBonus(previewStatsMap)
         val previewAttrMods = StatblockContextFactory.attributeModifiersOf(draft)
         val effectiveDraftSpellSettings = StatblockContextFactory.effectiveSpellSettingsOf(draft)
+        val localHaze = popupHazeState ?: hazeState
 
         var localEditAttack by remember { mutableStateOf<AttackEntry?>(null) }
         var localEditResource by remember { mutableStateOf<DynamicContentBlock.Resource?>(null) }
@@ -87,9 +108,8 @@ fun StatblockEditorScreen(
             onEditAttack = { atk -> localEditAttack = atk },
             onDeleteAttack = { atkId ->
                 updateDraft { d ->
-                    d.copy(
-                        attacks = d.attacks.filterNot { it.id == atkId }
-                    ).mapAllFields { n -> n.copy(content = removeTagId(n.content, "Атака", atkId)) }
+                    d.copy(attacks = d.attacks.filterNot { it.id == atkId })
+                        .mapAllFields { n -> n.copy(content = removeTagId(n.content, "Атака", atkId)) }
                 }
             },
             resources = draft.resources,
@@ -111,118 +131,131 @@ fun StatblockEditorScreen(
 
         BackHandler(onBack = { requestClose() })
 
-        val colorScheme = MaterialTheme.colorScheme
         Dialog(
             onDismissRequest = { requestClose() },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            val colorScheme = MaterialTheme.colorScheme
-            Surface(modifier = Modifier.fillMaxSize(), color = colorScheme.background) {
-                Scaffold(
-                    containerColor = colorScheme.background,
-                    topBar = {
-                        Column {
-                            TopAppBar(
-                                title = {
-                                    Column {
+            DialogDimStyle(if (glass.active) 0f else 0.32f)
+            Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statblockGlassBlur(
+                        spec = glass,
+                        tintAlpha = 0.72f,
+                        fallbackTint = colorScheme.surfaceContainer
+                    ),
+                containerColor = glass.containerColor,
+                topBar = {
+                    Column(modifier = Modifier.fillMaxWidth().background(glass.topBarColor)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(onClick = { requestClose() }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Закрыть")
+                            }
+                            Text(
+                                draft.name.ifBlank { "Новый статблок" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                            )
+                            IconButton(onClick = { showImportDialog = true }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.Default.ContentPaste, contentDescription = "Импорт из текста", tint = colorScheme.primary)
+                            }
+                            if (onSaveToLibrary != null) {
+                                IconButton(
+                                    onClick = { onSaveToLibrary(draft); isDirty = false },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.BookmarkAdd, contentDescription = "Сохранить шаблон в библиотеку", tint = colorScheme.primary)
+                                }
+                            }
+                            Button(
+                                onClick = { onSave(draft); isDirty = false; onDismiss() },
+                                modifier = Modifier.padding(start = 4.dp).height(40.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text("Сохранить", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                        val tabs = listOf("Основное", "Характеристики", "Профиль", "Разделы", "Магия")
+                        PrimaryScrollableTabRow(
+                            selectedTabIndex = selectedTab,
+                            containerColor = Color.Transparent,
+                            edgePadding = 12.dp,
+                            divider = { HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.3f)) }
+                        ) {
+                            tabs.forEachIndexed { index, label ->
+                                Tab(
+                                    selected = selectedTab == index,
+                                    onClick = { selectedTab = index },
+                                    text = {
                                         Text(
-                                            draft.name.ifBlank { "Новый статблок" },
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
+                                            label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text("Редактор статблока", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
                                     }
-                                },
-                                navigationIcon = {
-                                    IconButton(onClick = { requestClose() }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Закрыть")
-                                    }
-                                },
-                                actions = {
-                                    IconButton(onClick = { showImportDialog = true }) {
-                                        Icon(Icons.Default.UploadFile, contentDescription = "Импорт из текста", tint = colorScheme.primary)
-                                    }
-                                    if (onSaveToLibrary != null) {
-                                        OutlinedButton(
-                                            onClick = { onSaveToLibrary(draft); isDirty = false },
-                                            modifier = Modifier.padding(end = 4.dp).height(38.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp)
-                                        ) {
-                                            Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("В библиотеку", style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
-                                    Button(
-                                        onClick = { onSave(draft); isDirty = false; onDismiss() },
-                                        modifier = Modifier.padding(end = 12.dp).height(38.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp)
-                                    ) {
-                                        Text("Сохранить", fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(containerColor = colorScheme.surface)
-                            )
-                            val tabs = listOf("Основное", "Характеристики", "Профиль", "Разделы", "Магия и трекеры")
-                            PrimaryScrollableTabRow(
-                                selectedTabIndex = selectedTab,
-                                containerColor = colorScheme.surface,
-                                edgePadding = 12.dp
-                            ) {
-                                tabs.forEachIndexed { index, label ->
-                                    Tab(
-                                        selected = selectedTab == index,
-                                        onClick = { selectedTab = index },
-                                        text = { Text(label, fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium) }
-                                    )
-                                }
+                                )
                             }
                         }
                     }
-                ) { paddingValues ->
-                    Box(
+                }
+            ) { paddingValues ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues)
+                ) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(paddingValues)
+                            .fillMaxWidth()
+                            .widthIn(max = 960.dp)
+                            .align(Alignment.TopCenter)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 960.dp)
-                                .align(Alignment.TopCenter)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            when (selectedTab) {
-                                0 -> BasicsTab(
-                                    draft = draft,
-                                    onUpdate = ::updateDraft,
-                                    previewStatsMap = previewStatsMap,
-                                    ownerClasses = ownerClasses
-                                )
-                                1 -> AbilitiesTab(draft = draft, onUpdate = ::updateDraft, previewStatsMap = previewStatsMap, pb = previewPb)
-                                2 -> ProfileTab(draft = draft, onUpdate = ::updateDraft, previewStatsMap = previewStatsMap)
-                                3 -> SectionsTab(
-                                    draft = draft,
-                                    onUpdate = ::updateDraft,
-                                    previewStatsMap = previewStatsMap,
-                                    scope = draftScope,
-                                    settingsViewModel = settingsViewModel,
-                                    onRoll = onRoll,
-                                    isDesktop = isDesktop
-                                )
-                                4 -> MagicAndTrackersTab(
-                                    draft = draft,
-                                    onUpdate = ::updateDraft,
-                                    previewStatsMap = previewStatsMap,
-                                    onEditResource = { localEditResource = it }
-                                )
-                            }
-                            Spacer(Modifier.height(60.dp))
+                        when (selectedTab) {
+                            0 -> BasicsTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                previewStatsMap = previewStatsMap,
+                                glass = glass,
+                                onOpenImport = { showImportDialog = true }
+                            )
+                            1 -> AbilitiesTab(draft = draft, onUpdate = ::updateDraft, previewStatsMap = previewStatsMap, pb = previewPb, glass = glass)
+                            2 -> ProfileTab(draft = draft, onUpdate = ::updateDraft, glass = glass)
+                            3 -> SectionsTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                previewStatsMap = previewStatsMap,
+                                scope = draftScope,
+                                settingsViewModel = settingsViewModel,
+                                hazeState = localHaze,
+                                onRoll = onRoll,
+                                isDesktop = isDesktop,
+                                glass = glass
+                            )
+                            4 -> MagicAndTrackersTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                glass = glass,
+                                onEditResource = { localEditResource = it },
+                                onEditAttack = { localEditAttack = it }
+                            )
                         }
+                        Spacer(Modifier.height(32.dp))
                     }
                 }
             }
@@ -241,7 +274,9 @@ fun StatblockEditorScreen(
                             isInLair = current.isInLair
                         )
                     }
-                }
+                },
+                hazeState = localHaze,
+                settingsViewModel = settingsViewModel
             )
         }
 
@@ -267,12 +302,14 @@ fun StatblockEditorScreen(
                         localEditAttack = null
                     },
                     onRemoveFromTab = null,
+                    forceBlurEnabled = true,
                     settingsViewModel = settingsViewModel,
                     stats = previewStatsMap,
                     spellSettings = effectiveDraftSpellSettings,
                     spellbookManager = spellbookManager,
                     existingAttacks = draft.attacks,
                     isDesktop = false,
+                    hazeState = localHaze,
                     resources = draft.resources,
                     onUpdateResource = { res ->
                         updateDraft { d ->
@@ -308,8 +345,10 @@ fun StatblockEditorScreen(
                         }
                         localEditResource = null
                     },
+                    forceBlurEnabled = true,
                     settingsViewModel = settingsViewModel,
                     isDesktop = false,
+                    hazeState = localHaze,
                     owner = null
                 )
             }
@@ -341,24 +380,23 @@ fun StatblockEditorScreen(
                     },
                     spellbookManager = defaultSpellbookManager,
                     onRoll = onRoll,
+                    forceBlurEnabled = true,
+                    hazeState = localHaze,
                     settingsViewModel = settingsViewModel
                 )
             }
         }
 
         if (confirmDiscard) {
-            AlertDialog(
-                onDismissRequest = { confirmDiscard = false },
-                title = { Text("Закрыть без сохранения?") },
-                text = { Text("Несохранённые изменения статблока будут потеряны.") },
-                confirmButton = {
-                    Button(onClick = { confirmDiscard = false; onDismiss() }, colors = ButtonDefaults.buttonColors(containerColor = colorScheme.error, contentColor = colorScheme.onError)) {
-                        Text("Не сохранять")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { confirmDiscard = false }) { Text("Остаться") }
-                }
+            StatblockGlassAlertDialog(
+                title = "Закрыть без сохранения?",
+                text = "Несохранённые изменения статблока будут потеряны.",
+                confirmText = "Не сохранять",
+                onConfirm = { confirmDiscard = false; onDismiss() },
+                onDismiss = { confirmDiscard = false },
+                spec = glass,
+                dismissText = "Остаться",
+                isDestructive = true
             )
         }
     }
@@ -381,59 +419,16 @@ private val OWNER_TOKEN_SUGGESTIONS = listOf(
     "[ВЛАД.БМ]", "[ВЛАД.УР]", "[ВЛАД.МАТКБ]", "[ВЛАД.МСЛ]"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FormulaValueRow(
-    label: String,
-    numberText: String,
-    onNumberChange: (String) -> Unit,
-    formulaText: String,
-    onFormulaChange: (String) -> Unit,
-    formulaLabel: String = "Формула (необяз.)",
-    previewStatsMap: Map<String, String>,
-    ownerClasses: List<ClassEntry> = emptyList(),
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = numberText,
-                onValueChange = { v -> onNumberChange(v.filter { it.isDigit() || it == '-' }) },
-                label = { Text(label) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f)
-            )
-            Box(modifier = Modifier.weight(2f)) {
-                OutlinedTextField(
-                    value = formulaText,
-                    onValueChange = onFormulaChange,
-                    label = { Text(formulaLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = { TokenMenuButton(onInsert = { token -> onFormulaChange(if (formulaText.isBlank()) token else "$formulaText $token") }) }
-                )
-            }
-        }
-        if (formulaText.isNotBlank()) {
-            val evaluated = remember(formulaText, previewStatsMap) { runCatching { evaluateFormula(formulaText, previewStatsMap) }.getOrDefault(0) }
-            Text("Итог сейчас: $evaluated", style = MaterialTheme.typography.labelMedium, color = colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun TokenMenuButton(onInsert: (String) -> Unit, extraTokens: List<String> = emptyList()) {
+private fun TokenMenuButton(onInsert: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    IconButton(onClick = { expanded = true }) {
-        Icon(Icons.Default.Functions, contentDescription = "Вставить токен", tint = MaterialTheme.colorScheme.primary)
+    IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+        Icon(Icons.Default.Functions, contentDescription = "Вставить токен", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        (OWNER_TOKEN_SUGGESTIONS + extraTokens).distinct().forEach { token ->
+        OWNER_TOKEN_SUGGESTIONS.distinct().forEach { token ->
             DropdownMenuItem(
-                text = { Text(token, style = MaterialTheme.typography.bodySmall) },
+                text = { Text(token, style = MaterialTheme.typography.bodyMedium, maxLines = 1) },
                 onClick = {
                     onInsert(token)
                     expanded = false
@@ -443,21 +438,92 @@ private fun TokenMenuButton(onInsert: (String) -> Unit, extraTokens: List<String
     }
 }
 
+private fun appendToken(current: String, token: String): String {
+    val t = current.trimEnd()
+    if (t.isEmpty()) return token
+    return if (t.endsWith('+') || t.endsWith('*') || t.endsWith('-') || t.endsWith('(')) "$t$token" else "$t + $token"
+}
+
+@Composable
+private fun FormulaField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    statsMap: Map<String, String>,
+    fallback: Int,
+    placeholder: String = "",
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val resolved = remember(value, statsMap, fallback) {
+        if (value.isBlank()) fallback else evaluateStatblockValue(value, statsMap, fallback)
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { if (placeholder.isNotBlank()) Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true,
+            trailingIcon = { TokenMenuButton(onInsert = { t -> onValueChange(appendToken(value, t)) }) },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        )
+        Text(
+            "Итог: $resolved",
+            style = MaterialTheme.typography.labelSmall,
+            color = colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun ShortField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    keyboardType: KeyboardType? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { if (placeholder.isNotBlank()) Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        keyboardOptions = if (keyboardType != null) KeyboardOptions(keyboardType = keyboardType) else KeyboardOptions.Default,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
+    )
+}
+
 @Composable
 private fun EditorCard(
     title: String,
+    glass: StatblockGlassSpec,
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        color = glass.cardColor,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = colorScheme.primary)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
             }
@@ -472,164 +538,196 @@ private fun BasicsTab(
     draft: Statblock,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     previewStatsMap: Map<String, String>,
-    ownerClasses: List<ClassEntry>
+    glass: StatblockGlassSpec,
+    onOpenImport: () -> Unit
 ) {
-    EditorCard("Название и тип") {
+    val colorScheme = MaterialTheme.colorScheme
+    EditorCard("Название и тип", glass) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+            onClick = onOpenImport,
+            shape = RoundedCornerShape(16.dp),
+            color = colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.4f else 0.65f),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                "Быстрый способ: нажмите иконку «Загрузить» (стрелка вверх) в правом верхнем углу — можно вставить сырой текст статблока для автоматического разбора.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(10.dp)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp), tint = colorScheme.primary)
+                Text(
+                    "Заполнить из текста статблока",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp), tint = colorScheme.onSurfaceVariant)
+            }
         }
-        OutlinedTextField(
+        ShortField(
+            label = "Название",
             value = draft.name,
-            onValueChange = { v -> onUpdate { it.copy(name = v) } },
-            label = { Text("Название существа") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            onValueChange = { v -> onUpdate { it.copy(name = v) } }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = draft.englishName,
-                onValueChange = { v -> onUpdate { it.copy(englishName = v) } },
-                label = { Text("Английское имя (необяз.)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
-            )
-        }
-        OutlinedTextField(
+        ShortField(
+            label = "Англ. имя",
+            value = draft.englishName,
+            onValueChange = { v -> onUpdate { it.copy(englishName = v) } }
+        )
+        ShortField(
+            label = "Тип и мировоззрение",
             value = draft.sizeTypeAlignment,
             onValueChange = { v -> onUpdate { it.copy(sizeTypeAlignment = v) } },
-            label = { Text("Размер, тип, подтип и мировоззрение") },
-            singleLine = true,
-            placeholder = { Text("Большой Небожитель (Ангел), Законно-Добрый") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            placeholder = "Большой Небожитель (Ангел), Законно-Добрый"
         )
     }
 
     EditorCard(
-        "Основные боевые показатели",
-        "Укажите число или формулу (можно с токенами [ВЛАД.*] для существ, чьи параметры зависят от владельца)."
+        "Боевые показатели",
+        glass,
+        subtitle = "Число, формула или кубы в одном поле. Кнопка Σ добавляет токены владельца [ВЛАД.*]."
     ) {
-        FormulaValueRow(
-            label = "КД",
-            numberText = draft.armorClass.toString(),
-            onNumberChange = { onUpdate { d -> d.copy(armorClass = it.toIntOrNull() ?: 10) } },
-            formulaText = draft.armorClassFormula,
-            onFormulaChange = { f -> onUpdate { it.copy(armorClassFormula = f) } },
-            formulaLabel = "Формула КД (напр. 12 + [ВЛАД.ИНТ])",
-            previewStatsMap = previewStatsMap
-        )
-        FormulaValueRow(
-            label = "Макс. ХП",
-            numberText = draft.maxHp.toString(),
-            onNumberChange = { n -> onUpdate { d -> d.copy(maxHp = n.toIntOrNull() ?: 1, currentHp = if (d.currentHp > (n.toIntOrNull() ?: 1)) (n.toIntOrNull() ?: 1) else d.currentHp) } },
-            formulaText = draft.maxHpFormula,
-            onFormulaChange = { f -> onUpdate { it.copy(maxHpFormula = f) } },
-            formulaLabel = "Формула ХП (напр. 5 + 5 * [ВЛАД.УР.ИЗОБРЕТАТЕЛЬ])",
-            previewStatsMap = previewStatsMap
-        )
-        OutlinedTextField(
-            value = draft.hpFormula,
-            onValueChange = { v -> onUpdate { it.copy(hpFormula = v) } },
-            label = { Text("Формула костей ХП для отображения (напр. 70d20 + 1715)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
-        )
-        FormulaValueRow(
-            label = "БМ",
-            numberText = draft.proficiencyBonus.toString(),
-            onNumberChange = { onUpdate { d -> d.copy(proficiencyBonus = it.toIntOrNull() ?: 2) } },
-            formulaText = draft.proficiencyBonusFormula,
-            onFormulaChange = { f -> onUpdate { it.copy(proficiencyBonusFormula = f) } },
-            formulaLabel = "Формула БМ (напр. [ВЛАД.БМ])",
-            previewStatsMap = previewStatsMap
-        )
-        FormulaValueRow(
-            label = "Инициатива",
-            numberText = draft.initiativeBonus.toString(),
-            onNumberChange = { onUpdate { d -> d.copy(initiativeBonus = it.toIntOrNull() ?: 0) } },
-            formulaText = draft.initiativeFormula,
-            onFormulaChange = { f -> onUpdate { it.copy(initiativeFormula = f) } },
-            formulaLabel = "Формула инициативы (необяз.)",
-            previewStatsMap = previewStatsMap
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = draft.initiativeStatic?.toString() ?: "",
-                onValueChange = { onUpdate { d -> d.copy(initiativeStatic = it.filter { c -> c.isDigit() }.toIntOrNull()) } },
-                label = { Text("Стат. инициатива (число в скобках)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            FormulaField(
+                label = "КД",
+                value = draft.armorClass,
+                onValueChange = { v -> onUpdate { it.copy(armorClass = v) } },
+                statsMap = previewStatsMap,
+                fallback = 10,
+                placeholder = "10",
+                modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
-                value = draft.challengeRating,
-                onValueChange = { v -> onUpdate { it.copy(challengeRating = v) } },
-                label = { Text("ПО") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+            FormulaField(
+                label = "Макс. ХП",
+                value = draft.maxHp,
+                onValueChange = { v ->
+                    onUpdate { d ->
+                        val newMax = evaluateStatblockValue(v, previewStatsMap, d.resolvedMaxHp(previewStatsMap)).coerceAtLeast(1)
+                        d.copy(maxHp = v, currentHp = d.currentHp.coerceAtMost(newMax))
+                    }
+                },
+                statsMap = previewStatsMap,
+                fallback = 10,
+                placeholder = "10",
+                modifier = Modifier.weight(1f)
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            FormulaField(
+                label = "БМ",
+                value = draft.proficiencyBonus,
+                onValueChange = { v -> onUpdate { it.copy(proficiencyBonus = v) } },
+                statsMap = previewStatsMap,
+                fallback = 2,
+                modifier = Modifier.weight(1f)
+            )
+            FormulaField(
+                label = "Инициатива",
+                value = draft.initiativeBonus,
+                onValueChange = { v -> onUpdate { it.copy(initiativeBonus = v) } },
+                statsMap = previewStatsMap,
+                fallback = 0,
+                placeholder = "0",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            FormulaField(
+                label = "Стат. иниц.",
+                value = draft.initiativeStatic,
+                onValueChange = { v -> onUpdate { it.copy(initiativeStatic = v) } },
+                statsMap = previewStatsMap,
+                fallback = 0,
+                placeholder = "—",
+                modifier = Modifier.weight(1f)
+            )
+            ShortField(
+                label = "ПО",
+                value = draft.challengeRating,
+                onValueChange = { v -> onUpdate { it.copy(challengeRating = v) } },
+                placeholder = "1",
+                modifier = Modifier.weight(1f)
+            )
+        }
+        ShortField(
+            label = "Кубы ХП",
+            value = draft.hpFormula,
+            onValueChange = { v -> onUpdate { it.copy(hpFormula = v) } },
+            placeholder = "Напр. 10к8 + 20 — для броска кубов ХП"
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            ShortField(
+                label = "Опыт",
                 value = draft.experience.toString(),
                 onValueChange = { v -> onUpdate { d -> d.copy(experience = v.filter { it.isDigit() }.toIntOrNull() ?: 0) } },
-                label = { Text("Опыт") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            ShortField(
+                label = "Опыт (логово)",
                 value = draft.experienceInLair?.toString() ?: "",
                 onValueChange = { v -> onUpdate { d -> d.copy(experienceInLair = v.filter { it.isDigit() }.toIntOrNull()) } },
-                label = { Text("Опыт в логове (необяз.)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
             )
         }
     }
 
-    EditorCard("Скорости") {
+    EditorCard("Скорости", glass) {
         draft.speeds.forEachIndexed { index, sp ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                ShortField(
+                    label = "Вид",
                     value = sp.name,
                     onValueChange = { v -> onUpdate { d -> d.copy(speeds = d.speeds.mapIndexed { i, s -> if (i == index) s.copy(name = v) else s }) } },
-                    label = { Text("Название") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
+                ShortField(
+                    label = "Скорость",
                     value = sp.value,
                     onValueChange = { v -> onUpdate { d -> d.copy(speeds = d.speeds.mapIndexed { i, s -> if (i == index) s.copy(value = v) else s }) } },
-                    label = { Text("Значение") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { onUpdate { d -> d.copy(speeds = d.speeds.filterIndexed { i, _ -> i != index }) } }) {
-                    Icon(Icons.Default.Close, contentDescription = "Удалить скорость", tint = MaterialTheme.colorScheme.error)
+                IconButton(
+                    onClick = { onUpdate { d -> d.copy(speeds = d.speeds.filterIndexed { i, _ -> i != index }) } },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Удалить скорость", tint = colorScheme.error, modifier = Modifier.size(20.dp))
                 }
             }
         }
-        OutlinedButton(onClick = { onUpdate { d -> d.copy(speeds = d.speeds + StatblockSpeed(name = "Летая", value = "60 фт.")) } }) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("Добавить скорость")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { onUpdate { d -> d.copy(speeds = d.speeds + StatblockSpeed(name = "Летая", value = "60 фт.")) } },
+                shape = RoundedCornerShape(50)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Летая", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { onUpdate { d -> d.copy(speeds = d.speeds + StatblockSpeed(name = "Плавание", value = "30 фт.")) } },
+                shape = RoundedCornerShape(50)
+            ) {
+                Text("Плавание", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { onUpdate { d -> d.copy(speeds = d.speeds + StatblockSpeed(name = "Лазание", value = "30 фт.")) } },
+                shape = RoundedCornerShape(50)
+            ) {
+                Text("Лазание", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { onUpdate { d -> d.copy(speeds = d.speeds + StatblockSpeed(name = "Новый тип", value = "30 фт.")) } },
+                shape = RoundedCornerShape(50)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Своя скорость", maxLines = 1)
+            }
         }
     }
 }
@@ -640,77 +738,88 @@ private fun AbilitiesTab(
     draft: Statblock,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     previewStatsMap: Map<String, String>,
-    pb: Int
+    pb: Int,
+    glass: StatblockGlassSpec
 ) {
-    EditorCard("Бонусы к проверкам и спасам") {
-        OutlinedTextField(
+    val colorScheme = MaterialTheme.colorScheme
+    EditorCard("Общие бонусы", glass, subtitle = "Добавляются к проверкам и спасброскам существа (например [ВЛАД.БМ]).") {
+        FormulaField(
+            label = "Доп. проверки",
             value = draft.checkBonusFormula,
             onValueChange = { f -> onUpdate { it.copy(checkBonusFormula = f) } },
-            label = { Text("Доп. бонус к проверкам характеристик (напр. [ВЛАД.БМ])") },
-            singleLine = true,
-            trailingIcon = { TokenMenuButton(onInsert = { t -> onUpdate { it.copy(checkBonusFormula = it.checkBonusFormula + (if (it.checkBonusFormula.isBlank()) "" else " ") + t) } }) },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            statsMap = previewStatsMap,
+            fallback = 0,
+            placeholder = "0"
         )
-        OutlinedTextField(
+        FormulaField(
+            label = "Доп. спасы",
             value = draft.saveBonusFormula,
             onValueChange = { f -> onUpdate { it.copy(saveBonusFormula = f) } },
-            label = { Text("Доп. бонус ко всем спасброскам (необяз.)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            statsMap = previewStatsMap,
+            fallback = 0,
+            placeholder = "0"
         )
-        Text("Текущий БМ существа для расчётов: $pb", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        Text("БМ существа: +$pb", style = MaterialTheme.typography.bodySmall, color = colorScheme.primary, maxLines = 1)
     }
 
-    val globalSaveBonus = if (draft.saveBonusFormula.isBlank()) 0 else runCatching { evaluateFormula(draft.saveBonusFormula, previewStatsMap) }.getOrDefault(0)
+    val globalSaveBonus = if (draft.saveBonusFormula.isBlank()) 0 else evaluateStatblockValue(draft.saveBonusFormula, previewStatsMap, 0)
     val attrs = listOf(
-        Triple(Attribute.STRENGTH, "СИЛ — Сила", "Сила"),
-        Triple(Attribute.DEXTERITY, "ЛОВ — Ловкость", "Ловкость"),
-        Triple(Attribute.CONSTITUTION, "ТЕЛ — Телосложение", "Телосложение"),
-        Triple(Attribute.INTELLIGENCE, "ИНТ — Интеллект", "Интеллект"),
-        Triple(Attribute.WISDOM, "МУД — Мудрость", "Мудрость"),
-        Triple(Attribute.CHARISMA, "ХАР — Харизма", "Харизма")
+        Attribute.STRENGTH to "СИЛ — Сила",
+        Attribute.DEXTERITY to "ЛОВ — Ловкость",
+        Attribute.CONSTITUTION to "ТЕЛ — Телосложение",
+        Attribute.INTELLIGENCE to "ИНТ — Интеллект",
+        Attribute.WISDOM to "МУД — Мудрость",
+        Attribute.CHARISMA to "ХАР — Харизма"
     )
-    attrs.forEach { (attr, title, _) ->
+    attrs.forEach { (attr, title) ->
         val ab = draft.ability(attr)
         val saveB = ab.saveBonus(pb, globalSaveBonus, previewStatsMap)
-        EditorCard(title) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onUpdate { d -> d.withAbility(attr, ab.copy(score = (ab.score - 1).coerceIn(1, 60))) } }) {
-                    Icon(Icons.Default.RemoveCircleOutline, contentDescription = "Уменьшить")
-                }
+        EditorCard(title, glass) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalIconButton(
+                    onClick = { onUpdate { d -> d.withAbility(attr, ab.copy(score = (ab.score - 1).coerceIn(1, 60))) } },
+                    modifier = Modifier.size(40.dp)
+                ) { Icon(Icons.Default.Remove, contentDescription = "Уменьшить", modifier = Modifier.size(18.dp)) }
                 OutlinedTextField(
                     value = ab.score.toString(),
                     onValueChange = { v -> onUpdate { d -> d.withAbility(attr, ab.copy(score = v.filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 99) ?: ab.score)) } },
+                    label = { Text("Знач.", maxLines = 1) },
                     singleLine = true,
-                    modifier = Modifier.width(90.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(88.dp)
                 )
-                IconButton(onClick = { onUpdate { d -> d.withAbility(attr, ab.copy(score = (ab.score + 1).coerceIn(1, 60))) } }) {
-                    Icon(Icons.Default.AddCircleOutline, contentDescription = "Увеличить")
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text("Мод: ${if (ab.modifier() >= 0) "+${ab.modifier()}" else ab.modifier()}", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
-                }
+                FilledTonalIconButton(
+                    onClick = { onUpdate { d -> d.withAbility(attr, ab.copy(score = (ab.score + 1).coerceIn(1, 60))) } },
+                    modifier = Modifier.size(40.dp)
+                ) { Icon(Icons.Default.Add, contentDescription = "Увеличить", modifier = Modifier.size(18.dp)) }
                 Spacer(Modifier.weight(1f))
-                Text("Спас: ${if (saveB >= 0) "+$saveB" else saveB}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Мод ${if (ab.modifier() >= 0) "+${ab.modifier()}" else ab.modifier()}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Спас ${if (saveB >= 0) "+$saveB" else saveB}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = colorScheme.primary, maxLines = 1)
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Checkbox(checked = ab.saveProficient, onCheckedChange = { checked -> onUpdate { d -> d.withAbility(attr, ab.copy(saveProficient = checked, saveOverrideFormula = "")) } })
-                Text("Владение спасброском (+БМ)")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().clickable {
+                    onUpdate { d -> d.withAbility(attr, ab.copy(saveProficient = !ab.saveProficient, saveOverrideFormula = "")) }
+                }
+            ) {
+                Checkbox(
+                    checked = ab.saveProficient,
+                    onCheckedChange = { checked -> onUpdate { d -> d.withAbility(attr, ab.copy(saveProficient = checked, saveOverrideFormula = "")) } },
+                    modifier = Modifier.size(40.dp)
+                )
+                Text("Владение спасом (+БМ)", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-            OutlinedTextField(
+            FormulaField(
+                label = "Формула спаса",
                 value = ab.saveOverrideFormula,
                 onValueChange = { f -> onUpdate { d -> d.withAbility(attr, ab.copy(saveOverrideFormula = f)) } },
-                label = { Text("Переопределение бонуса спаса (формула, необяз.)") },
-                singleLine = true,
-                trailingIcon = { TokenMenuButton(onInsert = { t -> onUpdate { d -> d.withAbility(attr, ab.copy(saveOverrideFormula = (if (ab.saveOverrideFormula.isBlank()) "" else "${ab.saveOverrideFormula} ") + t)) } }) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
+                statsMap = previewStatsMap,
+                fallback = ab.saveBonus(pb, globalSaveBonus, previewStatsMap),
+                placeholder = "Необязательно"
             )
         }
     }
@@ -737,46 +846,43 @@ private val CONDITIONS_RU = listOf(
 private fun ProfileTab(
     draft: Statblock,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
-    previewStatsMap: Map<String, String>
+    glass: StatblockGlassSpec
 ) {
-    EditorCard("Навыки") {
-        if (draft.skills.isEmpty()) Text("Навыки не заданы", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val colorScheme = MaterialTheme.colorScheme
+    EditorCard("Навыки", glass, subtitle = "Бонус может быть числом или формулой, например [ЛОВ]+[БМ].") {
         draft.skills.forEachIndexed { index, sk ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                ShortField(
+                    label = "Навык",
                     value = sk.name,
                     onValueChange = { v -> onUpdate { d -> d.copy(skills = d.skills.mapIndexed { i, s -> if (i == index) s.copy(name = v) else s }) } },
-                    label = { Text("Навык") },
-                    singleLine = true,
-                    modifier = Modifier.weight(2f),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
-                    value = sk.bonus.toString(),
-                    onValueChange = { v -> onUpdate { d -> d.copy(skills = d.skills.mapIndexed { i, s -> if (i == index) s.copy(bonus = v.toIntOrNull() ?: 0, bonusFormula = "") else s }) } },
-                    label = { Text("Бонус") },
-                    singleLine = true,
-                    modifier = Modifier.width(90.dp),
-                    shape = RoundedCornerShape(12.dp)
+                ShortField(
+                    label = "Бонус",
+                    value = sk.bonus,
+                    onValueChange = { v -> onUpdate { d -> d.copy(skills = d.skills.mapIndexed { i, s -> if (i == index) s.copy(bonus = v) else s }) } },
+                    modifier = Modifier.width(104.dp)
                 )
-                IconButton(onClick = { onUpdate { d -> d.copy(skills = d.skills.filterIndexed { i, _ -> i != index }) } }) {
-                    Icon(Icons.Default.Close, contentDescription = "Удалить навык", tint = MaterialTheme.colorScheme.error)
-                }
+                IconButton(
+                    onClick = { onUpdate { d -> d.copy(skills = d.skills.filterIndexed { i, _ -> i != index }) } },
+                    modifier = Modifier.size(40.dp)
+                ) { Icon(Icons.Default.Close, contentDescription = "Удалить навык", tint = colorScheme.error, modifier = Modifier.size(20.dp)) }
             }
         }
         var skillMenuOpen by remember { mutableStateOf(false) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = "Внимательность", bonus = 0)) } }) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = "Внимательность", bonus = "0")) } }) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Свой навык")
+                Text("Свой навык", maxLines = 1)
             }
             Box {
-                OutlinedButton(onClick = { skillMenuOpen = true }) { Text("Из стандартных") }
+                OutlinedButton(onClick = { skillMenuOpen = true }) { Text("Из стандартных", maxLines = 1) }
                 DropdownMenu(expanded = skillMenuOpen, onDismissRequest = { skillMenuOpen = false }) {
                     STANDARD_SKILLS.filter { st -> draft.skills.none { it.name.equals(st, ignoreCase = true) } }.forEach { name ->
-                        DropdownMenuItem(text = { Text(name) }, onClick = {
-                            onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = name, bonus = 0)) }
+                        DropdownMenuItem(text = { Text(name, maxLines = 1) }, onClick = {
+                            onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = name, bonus = "0")) }
                             skillMenuOpen = false
                         })
                     }
@@ -786,50 +892,48 @@ private fun ProfileTab(
     }
 
     StringChipGroupEditor(
-        title = "Сопротивления урону",
+        title = "Сопротивления",
         items = draft.damageResistances,
         presets = DAMAGE_TYPES_RU,
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.65f else 1f),
+        glass = glass,
         onChange = { list -> onUpdate { it.copy(damageResistances = list) } }
     )
     StringChipGroupEditor(
         title = "Иммунитеты к урону",
         items = draft.damageImmunities,
         presets = DAMAGE_TYPES_RU,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
+        color = colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.65f else 1f),
+        glass = glass,
         onChange = { list -> onUpdate { it.copy(damageImmunities = list) } }
     )
     StringChipGroupEditor(
         title = "Иммунитеты к состояниям",
         items = draft.conditionImmunities,
         presets = CONDITIONS_RU,
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = colorScheme.primaryContainer.copy(alpha = if (glass.active) 0.65f else 1f),
+        glass = glass,
         onChange = { list -> onUpdate { it.copy(conditionImmunities = list) } }
     )
 
-    EditorCard("Чувства, языки и пассивная внимательность") {
-        OutlinedTextField(
+    EditorCard("Чувства и языки", glass) {
+        ShortField(
+            label = "Чувства",
             value = draft.senses,
             onValueChange = { v -> onUpdate { it.copy(senses = v) } },
-            label = { Text("Чувства (без ПВ)") },
-            placeholder = { Text("Тёмное зрение 120 фт., Истинное зрение 240 фт.") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            placeholder = "Тёмное зрение 120 фт."
         )
-        OutlinedTextField(
+        ShortField(
+            label = "ПВ",
             value = draft.passivePerception?.toString() ?: "",
             onValueChange = { v -> onUpdate { it.copy(passivePerception = v.filter { c -> c.isDigit() }.toIntOrNull()) } },
-            label = { Text("Пассивная Внимательность (ПВ)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            placeholder = "Пасс. Внимательность",
+            keyboardType = KeyboardType.Number
         )
-        OutlinedTextField(
+        ShortField(
+            label = "Языки",
             value = draft.languages,
-            onValueChange = { v -> onUpdate { it.copy(languages = v) } },
-            label = { Text("Языки") },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+            onValueChange = { v -> onUpdate { it.copy(languages = v) } }
         )
     }
 }
@@ -840,17 +944,21 @@ private fun StringChipGroupEditor(
     title: String,
     items: List<String>,
     presets: List<String>,
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
+    glass: StatblockGlassSpec,
     onChange: (List<String>) -> Unit
 ) {
-    EditorCard(title) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items.forEach { item ->
-                Surface(shape = RoundedCornerShape(50), color = color) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
-                        Text(item, style = MaterialTheme.typography.labelLarge)
-                        IconButton(onClick = { onChange(items - item) }, modifier = Modifier.size(22.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(14.dp))
+    EditorCard(title, glass) {
+        if (items.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items.forEach { item ->
+                    Surface(shape = RoundedCornerShape(50), color = color) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)) {
+                            Text(item, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(onClick = { onChange(items - item) }, modifier = Modifier.size(26.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(14.dp))
+                            }
                         }
                     }
                 }
@@ -858,25 +966,25 @@ private fun StringChipGroupEditor(
         }
         var customText by remember { mutableStateOf("") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            ShortField(
+                label = "Вариант",
                 value = customText,
                 onValueChange = { customText = it },
-                label = { Text("Свой вариант") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
+                modifier = Modifier.weight(1f)
             )
             Button(
                 onClick = {
                     if (customText.isNotBlank() && customText.trim() !in items) onChange(items + customText.trim())
                     customText = ""
                 },
-                enabled = customText.isNotBlank()
-            ) { Text("Добавить") }
+                enabled = customText.isNotBlank(),
+                modifier = Modifier.height(44.dp),
+                shape = RoundedCornerShape(50)
+            ) { Text("Добавить", maxLines = 1) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             presets.filter { p -> items.none { it.equals(p, ignoreCase = true) } }.take(14).forEach { preset ->
-                AssistChip(onClick = { onChange(items + preset) }, label = { Text(preset, style = MaterialTheme.typography.labelSmall) })
+                AssistChip(onClick = { onChange(items + preset) }, label = { Text(preset, style = MaterialTheme.typography.labelMedium, maxLines = 1) })
             }
         }
     }
@@ -890,48 +998,44 @@ private fun SectionsTab(
     previewStatsMap: Map<String, String>,
     scope: DynamicFieldScope,
     settingsViewModel: SettingsViewModel?,
+    hazeState: HazeState?,
     onRoll: (RollResult) -> Unit,
-    isDesktop: Boolean
+    isDesktop: Boolean,
+    glass: StatblockGlassSpec
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     var selectedKey by remember { mutableStateOf(StatblockSections.TRAITS) }
     var newSectionTitle by remember { mutableStateOf("") }
     var showNewSectionInput by remember { mutableStateOf(false) }
 
-    val allKeys = buildList {
-        add(StatblockSections.TRAITS)
-        add(StatblockSections.ACTIONS)
-        add(StatblockSections.BONUS_ACTIONS)
-        add(StatblockSections.REACTIONS)
-        add(StatblockSections.LEGENDARY_ACTIONS)
-        add(StatblockSections.LORE)
-        add(StatblockSections.LAIR)
-        draft.customSections.forEach { add(StatblockSections.customKey(it.id)) }
+    val allKeys = listOf(StatblockSections.TRAITS) + draft.allSectionKeys().filter { it != StatblockSections.TRAITS }
+    val safeKey = if (selectedKey in allKeys) selectedKey else StatblockSections.TRAITS
+
+    val isCustom = safeKey.startsWith("custom:")
+    val selectedCustomId = if (isCustom) safeKey.removePrefix("custom:") else null
+    val sectionTitle = draft.sectionTitle(safeKey)
+    val field = draft.fieldForSection(safeKey)
+
+    fun updateField(transform: (DynamicNoteState) -> DynamicNoteState) {
+        onUpdate { d -> d.withFieldForSection(safeKey, transform(d.fieldForSection(safeKey))) }
     }
-    if (selectedKey !in allKeys) selectedKey = StatblockSections.TRAITS
 
-    val isCustom = selectedKey.startsWith("custom:")
-    val selectedCustomId = if (isCustom) selectedKey.removePrefix("custom:") else null
-    val sectionTitle = draft.sectionTitle(selectedKey)
-    val fields = draft.fieldsForSection(selectedKey)
-
-    EditorCard(
-        "Разделы DynamicFields",
-        "У каждой секции свой список полей с полным Notion-редактором. Поля свёрнуты или раскрыты независимо."
-    ) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    EditorCard("Разделы", glass, subtitle = "Каждый раздел — единое поле с текстом, атаками, заклинаниями и ресурсами.") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             allKeys.forEach { key ->
                 FilterChip(
-                    selected = selectedKey == key,
+                    selected = safeKey == key,
                     onClick = { selectedKey = key },
-                    label = { Text("${draft.sectionTitle(key)} (${draft.fieldsForSection(key).size})", style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(draft.sectionTitle(key), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    shape = RoundedCornerShape(50)
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { showNewSectionInput = !showNewSectionInput }) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { showNewSectionInput = !showNewSectionInput }, shape = RoundedCornerShape(50)) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Своя секция")
+                Text("Свой раздел", maxLines = 1)
             }
             if (isCustom && selectedCustomId != null) {
                 TextButton(
@@ -940,198 +1044,141 @@ private fun SectionsTab(
                         selectedKey = StatblockSections.TRAITS
                     }
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = colorScheme.error, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Удалить «$sectionTitle»", color = MaterialTheme.colorScheme.error)
+                    Text("Удалить раздел", color = colorScheme.error, maxLines = 1)
                 }
             }
         }
         if (showNewSectionInput) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
+                ShortField(
+                    label = "Название раздела",
                     value = newSectionTitle,
                     onValueChange = { newSectionTitle = it },
-                    label = { Text("Название новой секции") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.weight(1f)
                 )
                 Button(
                     onClick = {
                         if (newSectionTitle.isNotBlank()) {
-                            val sec = StatblockFieldSection(title = newSectionTitle.trim())
+                            val trimmed = newSectionTitle.trim()
+                            val sec = StatblockFieldSection(title = trimmed, field = DynamicNoteState(title = trimmed))
                             onUpdate { d -> d.copy(customSections = d.customSections + sec) }
                             selectedKey = StatblockSections.customKey(sec.id)
                             newSectionTitle = ""
                             showNewSectionInput = false
                         }
                     },
-                    enabled = newSectionTitle.isNotBlank()
-                ) { Text("Создать") }
+                    enabled = newSectionTitle.isNotBlank(),
+                    modifier = Modifier.height(44.dp)
+                ) { Text("Создать", maxLines = 1) }
             }
         }
         if (isCustom && selectedCustomId != null) {
-            OutlinedTextField(
+            ShortField(
+                label = "Название этого раздела",
                 value = sectionTitle,
-                onValueChange = { t -> onUpdate { d -> d.copy(customSections = d.customSections.map { if (it.id == selectedCustomId) it.copy(title = t) else it }) } },
-                label = { Text("Название этой секции") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
+                onValueChange = { t ->
+                    onUpdate { d ->
+                        d.copy(customSections = d.customSections.map {
+                            if (it.id == selectedCustomId) it.copy(title = t, field = it.field.copy(title = t)) else it
+                        })
+                    }
+                }
             )
         }
     }
 
-    if (selectedKey == StatblockSections.LORE) {
-        EditorCard("Шапка нарративного описания") {
-            OutlinedTextField(value = draft.loreTitle, onValueChange = { t -> onUpdate { it.copy(loreTitle = t) } }, label = { Text("Лор-заголовок (напр. Драконы Тлена и Отчаяния)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
-            OutlinedTextField(value = draft.habitat, onValueChange = { t -> onUpdate { it.copy(habitat = t) } }, label = { Text("Среда обитания") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
-            OutlinedTextField(value = draft.treasure, onValueChange = { t -> onUpdate { it.copy(treasure = t) } }, label = { Text("Сокровище") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+    if (safeKey == StatblockSections.LORE) {
+        EditorCard("Шапка описания", glass) {
+            ShortField(label = "Заголовок", value = draft.loreTitle, onValueChange = { t -> onUpdate { it.copy(loreTitle = t) } })
+            ShortField(label = "Среда", value = draft.habitat, onValueChange = { t -> onUpdate { it.copy(habitat = t) } })
+            ShortField(label = "Сокровище", value = draft.treasure, onValueChange = { t -> onUpdate { it.copy(treasure = t) } })
         }
     }
 
-    EditorCard("$sectionTitle — поля (${fields.size})") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    val newField = DynamicNoteState(title = if (selectedKey == StatblockSections.LEGENDARY_ACTIONS) "Новое легендарное действие" else "Новое поле", isExpanded = true, tag = if (selectedKey == StatblockSections.LEGENDARY_ACTIONS) "legendary_cost=1" else null)
-                    onUpdate { d -> d.withFieldsForSection(selectedKey, fields + newField) }
-                }
+    EditorCard(sectionTitle, glass, subtitle = "Жирный текст (**Название.**) оформляет подзаголовки способностей внутри поля.") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (field.isLocked) colorScheme.errorContainer else colorScheme.secondaryContainer.copy(alpha = 0.7f)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Добавить поле")
+                Text(
+                    if (field.isLocked) "Только чтение" else "Редактирование",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    maxLines = 1
+                )
             }
-            if (fields.isNotEmpty()) {
-                val anyExpanded = fields.any { it.isExpanded }
-                OutlinedButton(
-                    onClick = {
-                        onUpdate { d -> d.withFieldsForSection(selectedKey, fields.map { it.copy(isExpanded = !anyExpanded) }) }
-                    }
-                ) { Text(if (anyExpanded) "Свернуть все" else "Развернуть все") }
+            Spacer(Modifier.weight(1f))
+            FilledTonalIconButton(
+                onClick = { updateField { it.copy(isLocked = !it.isLocked) } },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    if (field.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = if (field.isLocked) "Разблокировать раздел" else "Заблокировать от редактирования",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            FilledTonalIconButton(
+                onClick = { updateField { it.copy(content = "") } },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(Icons.Default.ClearAll, contentDescription = "Очистить раздел", modifier = Modifier.size(18.dp), tint = colorScheme.error)
             }
         }
 
-        if (fields.isEmpty()) {
-            Text("В этой секции пока нет полей.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        fields.forEachIndexed { index, field ->
-            key(field.id) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onUpdate { d -> d.withFieldsForSection(selectedKey, fields.map { if (it.id == field.id) it.copy(isExpanded = !it.isExpanded) else it }) } }, modifier = Modifier.size(34.dp)) {
-                                Icon(if (field.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = "Свернуть/развернуть", modifier = Modifier.size(20.dp))
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = glass.inputSurfaceColor,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                NotionBlockEditor(
+                    field = field,
+                    onFieldChange = { updated -> onUpdate { d -> d.withFieldForSection(safeKey, updated.copy(title = sectionTitle)) } },
+                    canEdit = !field.isLocked,
+                    isReorderMode = false,
+                    contentPlaceholder = "Текст раздела... Можно вставить атаку, заклинание или ресурс кнопками ниже.",
+                    statsMap = previewStatsMap,
+                    hazeState = hazeState,
+                    forceBlurEnabled = true,
+                    settingsViewModel = settingsViewModel,
+                    state = null,
+                    onRoll = onRoll,
+                    isDesktop = isDesktop,
+                    scope = scope,
+                    bottomActionRow = { insertLine, insertDiv, insertRes, insertInfo, insertAtk, insertSpell ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalIconButton(onClick = insertLine, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Default.PostAdd, contentDescription = "Добавить строку", modifier = Modifier.size(18.dp))
                             }
-                            Text(
-                                field.title.ifBlank { "Без названия" },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (index > 0) {
-                                        val mutable = fields.toMutableList()
-                                        val tmp = mutable[index - 1]; mutable[index - 1] = mutable[index]; mutable[index] = tmp
-                                        onUpdate { d -> d.withFieldsForSection(selectedKey, mutable) }
-                                    }
-                                },
-                                enabled = index > 0,
-                                modifier = Modifier.size(32.dp)
-                            ) { Icon(Icons.Default.ArrowUpward, contentDescription = "Выше", modifier = Modifier.size(16.dp)) }
-                            IconButton(
-                                onClick = {
-                                    if (index < fields.lastIndex) {
-                                        val mutable = fields.toMutableList()
-                                        val tmp = mutable[index + 1]; mutable[index + 1] = mutable[index]; mutable[index] = tmp
-                                        onUpdate { d -> d.withFieldsForSection(selectedKey, mutable) }
-                                    }
-                                },
-                                enabled = index < fields.lastIndex,
-                                modifier = Modifier.size(32.dp)
-                            ) { Icon(Icons.Default.ArrowDownward, contentDescription = "Ниже", modifier = Modifier.size(16.dp)) }
-                            IconButton(
-                                onClick = {
-                                    val copy = field.copy(id = generateUuid(), isExpanded = false)
-                                    val mutable = fields.toMutableList().apply { add(index + 1, copy) }
-                                    onUpdate { d -> d.withFieldsForSection(selectedKey, mutable) }
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) { Icon(Icons.Default.ContentCopy, contentDescription = "Дублировать", modifier = Modifier.size(16.dp)) }
-                            IconButton(
-                                onClick = { onUpdate { d -> d.withFieldsForSection(selectedKey, fields.filterNot { it.id == field.id }) } },
-                                modifier = Modifier.size(32.dp)
-                            ) { Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить поле", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
-                        }
-
-                        AnimatedVisibilityCustom(visible = field.isExpanded) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                OutlinedTextField(
-                                    value = field.title,
-                                    onValueChange = { t -> onUpdate { d -> d.withFieldsForSection(selectedKey, fields.map { if (it.id == field.id) it.copy(title = t) else it }) } },
-                                    label = { Text("Заголовок поля") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                if (selectedKey == StatblockSections.LEGENDARY_ACTIONS) {
-                                    val cost = field.tag?.removePrefix("legendary_cost=")?.toIntOrNull() ?: 1
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Стоимость в пуле ЛД:", style = MaterialTheme.typography.labelLarge)
-                                        IconButton(onClick = {
-                                            val nc = (cost - 1).coerceIn(1, 20)
-                                            onUpdate { d -> d.withFieldsForSection(selectedKey, fields.map { if (it.id == field.id) it.copy(tag = "legendary_cost=$nc") else it }) }
-                                        }) { Icon(Icons.Default.RemoveCircleOutline, contentDescription = "-", modifier = Modifier.size(20.dp)) }
-                                        Text("$cost", fontWeight = FontWeight.Bold)
-                                        IconButton(onClick = {
-                                            val nc = (cost + 1).coerceIn(1, 20)
-                                            onUpdate { d -> d.withFieldsForSection(selectedKey, fields.map { if (it.id == field.id) it.copy(tag = "legendary_cost=$nc") else it }) }
-                                        }) { Icon(Icons.Default.AddCircleOutline, contentDescription = "+", modifier = Modifier.size(20.dp)) }
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Box(modifier = Modifier.padding(10.dp)) {
-                                        NotionBlockEditor(
-                                            field = field,
-                                            onFieldChange = { updated -> onUpdate { d -> d.withFieldsForSection(selectedKey, fields.map { if (it.id == field.id) updated else it }) } },
-                                            canEdit = true,
-                                            isReorderMode = false,
-                                            contentPlaceholder = "Текст описания... Можно вставить атаку, заклинание, ресурс или кубы.",
-                                            statsMap = previewStatsMap,
-                                            settingsViewModel = settingsViewModel,
-                                            state = null,
-                                            onRoll = onRoll,
-                                            isDesktop = isDesktop,
-                                            scope = scope
-                                        )
-                                    }
-                                }
+                            FilledTonalIconButton(onClick = insertDiv, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Default.HorizontalRule, contentDescription = "Разделитель", modifier = Modifier.size(18.dp))
+                            }
+                            FilledTonalIconButton(onClick = insertAtk, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Default.Gavel, contentDescription = "Вставить атаку существа", modifier = Modifier.size(18.dp))
+                            }
+                            FilledTonalIconButton(onClick = insertSpell, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Default.AutoFixHigh, contentDescription = "Вставить заклинание", modifier = Modifier.size(18.dp))
+                            }
+                            FilledTonalIconButton(onClick = insertRes, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Default.BatteryChargingFull, contentDescription = "Вставить ресурс существа", modifier = Modifier.size(18.dp))
+                            }
+                            FilledTonalIconButton(onClick = insertInfo, modifier = Modifier.size(38.dp)) {
+                                Icon(Icons.Default.Info, contentDescription = "Вставить инфоблок", modifier = Modifier.size(18.dp))
                             }
                         }
                     }
-                }
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun AnimatedVisibilityCustom(visible: Boolean, content: @Composable () -> Unit) {
-    androidx.compose.animation.AnimatedVisibility(visible = visible) {
-        content()
     }
 }
 
@@ -1140,139 +1187,165 @@ private fun AnimatedVisibilityCustom(visible: Boolean, content: @Composable () -
 private fun MagicAndTrackersTab(
     draft: Statblock,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
-    previewStatsMap: Map<String, String>,
-    onEditResource: (DynamicContentBlock.Resource) -> Unit
+    glass: StatblockGlassSpec,
+    onEditResource: (DynamicContentBlock.Resource) -> Unit,
+    onEditAttack: (AttackEntry) -> Unit
 ) {
-    EditorCard("Заклинательство существа") {
-        Text("Заклинательная характеристика (если используется)", style = MaterialTheme.typography.labelLarge)
+    val colorScheme = MaterialTheme.colorScheme
+    EditorCard("Заклинательство", glass, subtitle = "Если СЛ и атака не заданы, они считаются от БМ и заклинательной характеристики существа.") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(Attribute.NONE to "Нет", Attribute.INTELLIGENCE to "ИНТ", Attribute.WISDOM to "МУД", Attribute.CHARISMA to "ХАР").forEach { (attr, label) ->
                 FilterChip(
                     selected = draft.spellSettings.spellcastingAbility == attr,
                     onClick = { onUpdate { d -> d.copy(spellSettings = d.spellSettings.copy(spellcastingAbility = attr)) } },
-                    label = { Text(label) }
+                    label = { Text(label, maxLines = 1) },
+                    shape = RoundedCornerShape(50)
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ShortField(
+                label = "СЛ заклинаний",
                 value = draft.spellSettings.fixedSpellSaveDc?.toString() ?: "",
                 onValueChange = { v -> onUpdate { d -> d.copy(spellSettings = d.spellSettings.copy(fixedSpellSaveDc = v.filter { it.isDigit() }.toIntOrNull())) } },
-                label = { Text("Фикс. СЛ заклинаний (напр. 25)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            ShortField(
+                label = "Атака закл.",
                 value = draft.spellSettings.fixedSpellAttackBonus?.toString() ?: "",
                 onValueChange = { v -> onUpdate { d -> d.copy(spellSettings = d.spellSettings.copy(fixedSpellAttackBonus = v.filter { it.isDigit() || it == '-' }.toIntOrNull())) } },
-                label = { Text("Фикс. атака закл. (напр. 17)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                modifier = Modifier.weight(1f)
             )
         }
-        Text("Если СЛ/атака не заданы, они считаются от БМ существа + его заклинательной характеристики.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    EditorCard("Легендарные действия — пул и логово") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
+    EditorCard("Пул легендарных действий", glass) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ShortField(
+                label = "Пул ЛД",
                 value = draft.legendaryUsesMax.toString(),
                 onValueChange = { v -> onUpdate { d -> d.copy(legendaryUsesMax = v.filter { it.isDigit() }.toIntOrNull() ?: 0, legendaryUsesCurrent = v.filter { it.isDigit() }.toIntOrNull() ?: 0) } },
-                label = { Text("Макс. ЛД") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            ShortField(
+                label = "ЛД в логове",
                 value = draft.legendaryMaxInLair?.toString() ?: "",
                 onValueChange = { v -> onUpdate { d -> d.copy(legendaryMaxInLair = v.filter { it.isDigit() }.toIntOrNull()) } },
-                label = { Text("Макс. ЛД в логове") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp)
+                keyboardType = KeyboardType.Number,
+                modifier = Modifier.weight(1f)
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().clickable { onUpdate { it.copy(isInLair = !it.isInLair) } }
+        ) {
             Switch(checked = draft.isInLair, onCheckedChange = { v -> onUpdate { it.copy(isInLair = v) } })
-            Spacer(Modifier.width(10.dp))
-            Text("Режим «В логове» по умолчанию")
+            Text("Режим «В логове» по умолчанию", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
     }
 
-    EditorCard(
-        "Ресурсы существа",
-        "Заряды на день/отдых (например Легендарное сопротивление 6/день, Ремонт 3/день). В поля их можно вставлять блоками {Ресурс}."
-    ) {
-        draft.resources.forEachIndexed { index, res ->
+    EditorCard("Ресурсы существа", glass, subtitle = "Заряды на день/отдых. Блок {Ресурс} вставляется в разделы кнопкой ниже поля.") {
+        draft.resources.forEach { res ->
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(18.dp),
+                color = glass.innerCardColor,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShortField(
+                            label = "Название",
                             value = res.name,
                             onValueChange = { v -> onUpdate { d -> d.copy(resources = d.resources.map { if (it.id == res.id) it.copy(name = v) else it }) } },
-                            label = { Text("Название ресурса") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { onEditResource(res) }) { Icon(Icons.Default.Tune, contentDescription = "Все настройки", tint = MaterialTheme.colorScheme.primary) }
-                        IconButton(onClick = { onUpdate { d -> d.copy(resources = d.resources.filterNot { it.id == res.id }) } }) { Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить ресурс", tint = MaterialTheme.colorScheme.error) }
+                        IconButton(onClick = { onEditResource(res) }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.Tune, contentDescription = "Настройки ресурса", tint = colorScheme.primary, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = { onUpdate { d -> d.copy(resources = d.resources.filterNot { it.id == res.id }) } },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить ресурс", tint = colorScheme.error, modifier = Modifier.size(20.dp))
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ShortField(
+                            label = "Сейчас",
                             value = res.current,
                             onValueChange = { v -> onUpdate { d -> d.copy(resources = d.resources.map { if (it.id == res.id) it.copy(current = v) else it }) } },
-                            label = { Text("Текущее") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
+                        ShortField(
+                            label = "Макс.",
                             value = res.max,
                             onValueChange = { v -> onUpdate { d -> d.copy(resources = d.resources.map { if (it.id == res.id) it.copy(max = v) else it }) } },
-                            label = { Text("Макс. (формула ок)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            placeholder = "Формула ок",
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
                     val r = DynamicContentBlock.Resource(name = "Новый ресурс", current = "3", max = "3", longRest = "3", id = generateUuid())
                     onUpdate { d -> d.copy(resources = d.resources + r) }
                 }
-            ) { Text("+ Ресурс") }
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Ресурс", maxLines = 1)
+            }
             OutlinedButton(
                 onClick = {
                     val r = DynamicContentBlock.Resource(name = "Легендарное сопротивление", current = "6", max = "6", dawnRest = "6", id = generateUuid())
                     onUpdate { d -> d.copy(resources = d.resources + r) }
                 }
-            ) { Text("+ Легендарное сопротивление") }
+            ) { Text("Легенд. сопротивление", maxLines = 1) }
         }
     }
 
-    EditorCard("Встроенные заклинания и атаки") {
-        Text("Атак (AttackEntry): ${draft.attacks.size} · Заклинаний (SpellCard): ${draft.spells.size}. Они добавляются и редактируются прямо внутри полей через полный редактор и диалоги карточек.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (draft.attacks.isNotEmpty()) {
-            Text("Атаки:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-            draft.attacks.forEach { atk ->
-                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(atk.name.ifBlank { "Атака" }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        IconButton(onClick = { onUpdate { d -> d.copy(attacks = d.attacks.filterNot { it.id == atk.id }) } }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Удалить атаку из списка", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                        }
+    EditorCard("Атаки существа", glass, subtitle = "Атаки добавляются в разделы через поле ({Атака}) или в редакторе блоков. Здесь — список сущностей существа.") {
+        Text("Всего атак: ${draft.attacks.size} · заклинаний: ${draft.spells.size + draft.spellSettings.spellOverrides.size}", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+        Button(
+            onClick = {
+                val atk = AttackEntry(name = "Новая атака")
+                onUpdate { d -> d.copy(attacks = d.attacks + atk) }
+                onEditAttack(atk)
+            },
+            shape = RoundedCornerShape(50)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Добавить атаку", maxLines = 1)
+        }
+        draft.attacks.forEach { atk ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = glass.innerCardColor,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(atk.name.ifBlank { "Атака" }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton(onClick = { onEditAttack(atk) }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Default.Tune, contentDescription = "Изменить атаку", tint = colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            onUpdate { d ->
+                                d.copy(attacks = d.attacks.filterNot { it.id == atk.id })
+                                    .mapAllFields { n -> n.copy(content = removeTagId(n.content, "Атака", atk.id)) }
+                            }
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Удалить атаку", modifier = Modifier.size(18.dp), tint = colorScheme.error)
                     }
                 }
             }

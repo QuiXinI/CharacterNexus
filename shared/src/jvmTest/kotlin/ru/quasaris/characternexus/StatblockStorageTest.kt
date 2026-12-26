@@ -130,12 +130,12 @@ class StatblockStorageTest {
     fun glossaryJsonDefaultsAndRoundtrip() {
         val minimal = GlossaryJson.decodeFromString(Statblock.serializer(), "{\"name\":\"Черновик\"}")
         assertEquals("Черновик", minimal.name)
-        assertEquals(10, minimal.armorClass)
-        assertTrue(minimal.actions.isEmpty())
+        assertEquals(10, minimal.resolvedArmorClass(emptyMap()))
+        assertTrue(minimal.actions.content.isEmpty())
 
         val rich = minimal.copy(
-            armorClassFormula = "12 + [ВЛАД.ИНТ]",
-            traits = listOf(DynamicNoteState(title = "Особенность", content = "Текст"))
+            armorClass = "12 + [ВЛАД.ИНТ]",
+            traits = DynamicNoteState(title = "Особенности", content = "**Особенность.** Текст")
         )
         val encoded = GlossaryJson.encodeToString(Statblock.serializer(), rich)
         val decoded = GlossaryJson.decodeFromString(Statblock.serializer(), encoded)
@@ -158,11 +158,9 @@ class StatblockStorageTest {
                 DynamicContentBlock.Resource(name = "Ремонт", current = "3", max = "3", id = "res1")
             ),
             spells = listOf(SpellCard(id = "sp1", name = "Свечение")),
-            actions = listOf(
-                DynamicNoteState(
-                    title = "Мультиатака",
-                    content = "{Атака: id=atk1}\n{Ресурс: id=res1}\n{Заклинание: id=pl1 | spellId=sp1}"
-                )
+            actions = DynamicNoteState(
+                title = "Действия",
+                content = "{Атака: id=atk1}\n{Ресурс: id=res1}\n{Заклинание: id=pl1 | spellId=sp1}"
             )
         )
 
@@ -178,7 +176,7 @@ class StatblockStorageTest {
         val newAtkId = a.attacks.first().id
         val newResId = a.resources.first().id
         assertEquals(listOf(newResId), a.attacks.first().linkedResourceIds)
-        val content = a.actions.first().content
+        val content = a.actions.content
         assertTrue(content.contains("{Атака: id=$newAtkId}"))
         assertTrue(content.contains("{Ресурс: id=$newResId}"))
         assertFalse(content.contains("id=atk1"))

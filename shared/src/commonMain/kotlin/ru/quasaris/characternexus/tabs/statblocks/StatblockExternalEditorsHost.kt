@@ -1,5 +1,6 @@
 package ru.quasaris.characternexus.tabs.statblocks
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -58,7 +59,7 @@ fun StatblockExternalEditorsHost(
                 state.externalStatblockAttackEdit = null
             },
             onRemoveFromTab = null,
-            forceBlurEnabled = forceBlurEnabled,
+            forceBlurEnabled = true,
             exhaustion = 0,
             settingsViewModel = settingsViewModel,
             stats = effectiveStats,
@@ -89,7 +90,7 @@ fun StatblockExternalEditorsHost(
                     state.removeStatblockResourceById(deleted.id)
                     state.externalStatblockResourceEdit = null
                 },
-                forceBlurEnabled = forceBlurEnabled,
+                forceBlurEnabled = true,
                 settingsViewModel = settingsViewModel,
                 isDesktop = false,
                 hazeState = hazeState,
@@ -136,18 +137,26 @@ fun StatblockSpellPickDialog(
 
             val effectiveManager = spellbookManager ?: remember { SpellbookManager() }
 
+            val glass = rememberStatblockGlassSpec(hazeState = hazeState, settingsViewModel = settingsViewModel)
             Dialog(
                 onDismissRequest = onDismiss,
                 properties = DialogProperties(usePlatformDefaultWidth = false)
             ) {
+                ru.quasaris.characternexus.ui.DialogDimStyle(if (glass.active) 0f else 0.32f)
                 Scaffold(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statblockGlassBlur(glass, tintAlpha = 0.72f, fallbackTint = colorScheme.surfaceContainer),
                     topBar = {
-                        Column {
+                        Column(modifier = Modifier.background(glass.topBarColor)) {
                             CenterAlignedTopAppBar(
                                 title = {
                                     Text(
-                                        text = currentSpellState.name.ifBlank { "Заклинание существа" },
-                                        fontWeight = FontWeight.Black
+                                        text = currentSpellState.name.ifBlank { "Заклинание" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 },
                                 navigationIcon = {
@@ -155,20 +164,20 @@ fun StatblockSpellPickDialog(
                                         Icon(Icons.Default.Close, contentDescription = "Закрыть")
                                     }
                                 },
-                                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = colorScheme.surface)
+                                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
                             )
                             SecondaryTabRow(
                                 selectedTabIndex = selectedTab,
-                                containerColor = colorScheme.surface,
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
                                 contentColor = colorScheme.primary,
                                 divider = {}
                             ) {
-                                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Список", fontWeight = FontWeight.Bold) })
-                                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Редактор", fontWeight = FontWeight.Bold) })
+                                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Список", fontWeight = FontWeight.Bold, maxLines = 1) })
+                                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Редактор", fontWeight = FontWeight.Bold, maxLines = 1) })
                             }
                         }
                     },
-                    containerColor = colorScheme.background
+                    containerColor = glass.containerColor
                 ) { paddingValues ->
                     Box(modifier = Modifier.padding(paddingValues).fillMaxSize()) {
                         if (selectedTab == 0) {

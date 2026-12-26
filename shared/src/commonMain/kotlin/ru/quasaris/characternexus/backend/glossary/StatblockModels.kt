@@ -5,6 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import ru.quasaris.characternexus.backend.calculateModifier
 import ru.quasaris.characternexus.backend.evaluateFormula
+import ru.quasaris.characternexus.backend.preprocessFormula
 import ru.quasaris.characternexus.model.AttackEntry
 import ru.quasaris.characternexus.model.Attribute
 import ru.quasaris.characternexus.model.DynamicContentBlock
@@ -15,7 +16,7 @@ import ru.quasaris.characternexus.util.generateUuid
 
 const val CUSTOM_STATBLOCKS_MODULE_ID = "custom_statblocks"
 const val CUSTOM_STATBLOCKS_MODULE_NAME = "Пользовательские статблоки"
-const val STATBLOCK_FORMAT_VERSION = 1
+const val STATBLOCK_FORMAT_VERSION = 2
 
 object StatblockSections {
     const val TRAITS = "traits"
@@ -37,6 +38,35 @@ object StatblockSections {
         LORE to "Описание",
         LAIR to "Логово"
     )
+
+    val combatKeys: List<String> = listOf(ACTIONS, BONUS_ACTIONS, REACTIONS, LEGENDARY_ACTIONS)
+}
+
+fun normalizeStatblockFormula(formula: String): String {
+    return formula
+        .replace('×', '*')
+        .replace('−', '-')
+        .replace(',', '.')
+}
+
+fun evaluateStatblockValue(raw: String, statsMap: Map<String, String>, fallback: Int): Int {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return fallback
+    val normalized = normalizeStatblockFormula(trimmed)
+    val withDiceAverage = Regex("(\\d*)\\s*[dк]\\s*(\\d+)", RegexOption.IGNORE_CASE).replace(normalized) { m ->
+        val count = m.groupValues[1].toIntOrNull() ?: 1
+        val sides = m.groupValues[2].toIntOrNull() ?: 0
+        ((count * (sides + 1)) / 2.0).toString()
+    }
+    return runCatching { evaluateFormula(withDiceAverage, statsMap) }.getOrDefault(fallback)
+}
+
+fun normalizeDiceRollFormula(formula: String, statsMap: Map<String, String>): String {
+    val pre = normalizeStatblockFormula(preprocessFormula(formula, statsMap))
+    val withOne = Regex("(^|[^\\d])[кd](\\d+)", RegexOption.IGNORE_CASE).replace(pre) { m ->
+        "${m.groupValues[1]}1d${m.groupValues[2]}"
+    }
+    return withOne.replace(Regex("к(\\d+)"), "d$1")
 }
 
 @Immutable
@@ -44,7 +74,7 @@ object StatblockSections {
 data class StatblockFieldSection(
     @SerialName("id") val id: String = generateUuid(),
     @SerialName("title") val title: String = "Новый раздел",
-    @SerialName("fields") val fields: List<DynamicNoteState> = emptyList()
+    @SerialName("field") val field: DynamicNoteState = DynamicNoteState(title = "Новый раздел")
 )
 
 @Immutable
@@ -57,7 +87,7 @@ data class StatblockAbility(
     fun modifier(): Int = calculateModifier(score.toString())
 
     fun saveBonus(pb: Int, globalSaveBonus: Int = 0, statsMap: Map<String, String> = emptyMap()): Int {
-        if (saveOverrideFormula.isNotBlank()) return evaluateFormula(saveOverrideFormula, statsMap)
+        if (saveOverrideFormula.isNotBlank()) return evaluateStatblockValue(saveOverrideFormula, statsMap, 0)
         return modifier() + (if (saveProficient) pb else 0) + globalSaveBonus
     }
 }
@@ -74,13 +104,9 @@ data class StatblockSpeed(
 data class StatblockSkill(
     @SerialName("id") val id: String = generateUuid(),
     @SerialName("name") val name: String = "",
-    @SerialName("bonus") val bonus: Int = 0,
-    @SerialName("bonus_formula") val bonusFormula: String = ""
+    @SerialName("bonus") val bonus: String = "0"
 ) {
-    fun resolvedBonus(statsMap: Map<String, String>): Int {
-        if (bonusFormula.isBlank()) return bonus
-        return evaluateFormula(bonusFormula, statsMap)
-    }
+    fun resolvedBonus(statsMap: Map<String, String>): Int = evaluateStatblockValue(bonus, statsMap, 0)
 }
 
 @Immutable
@@ -95,19 +121,15 @@ data class Statblock(
     @SerialName("size_type_alignment") val sizeTypeAlignment: String = "",
     @SerialName("image_data") val imageData: String? = null,
 
-    @SerialName("armor_class") val armorClass: Int = 10,
-    @SerialName("armor_class_formula") val armorClassFormula: String = "",
-    @SerialName("max_hp") val maxHp: Int = 10,
-    @SerialName("max_hp_formula") val maxHpFormula: String = "",
-    @SerialName("current_hp") val currentHp: Int = maxHp,
+    @SerialName("armor_class") val armorClass: String = "10",
+    @SerialName("max_hp") val maxHp: String = "10",
+    @SerialName("current_hp") val currentHp: Int = 10,
     @SerialName("temp_hp") val tempHp: Int = 0,
     @SerialName("hp_formula") val hpFormula: String = "",
     @SerialName("speeds") val speeds: List<StatblockSpeed> = listOf(StatblockSpeed()),
-    @SerialName("initiative_bonus") val initiativeBonus: Int = 0,
-    @SerialName("initiative_formula") val initiativeFormula: String = "",
-    @SerialName("initiative_static") val initiativeStatic: Int? = null,
-    @SerialName("proficiency_bonus") val proficiencyBonus: Int = 2,
-    @SerialName("proficiency_bonus_formula") val proficiencyBonusFormula: String = "",
+    @SerialName("initiative_bonus") val initiativeBonus: String = "0",
+    @SerialName("initiative_static") val initiativeStatic: String = "",
+    @SerialName("proficiency_bonus") val proficiencyBonus: String = "2",
     @SerialName("check_bonus_formula") val checkBonusFormula: String = "",
     @SerialName("save_bonus_formula") val saveBonusFormula: String = "",
     @SerialName("challenge_rating") val challengeRating: String = "",
@@ -140,13 +162,13 @@ data class Statblock(
     @SerialName("habitat") val habitat: String = "",
     @SerialName("treasure") val treasure: String = "",
 
-    @SerialName("traits") val traits: List<DynamicNoteState> = emptyList(),
-    @SerialName("actions") val actions: List<DynamicNoteState> = emptyList(),
-    @SerialName("bonus_actions") val bonusActions: List<DynamicNoteState> = emptyList(),
-    @SerialName("reactions") val reactions: List<DynamicNoteState> = emptyList(),
-    @SerialName("legendary_actions") val legendaryActions: List<DynamicNoteState> = emptyList(),
-    @SerialName("lore_fields") val loreFields: List<DynamicNoteState> = emptyList(),
-    @SerialName("lair_fields") val lairFields: List<DynamicNoteState> = emptyList(),
+    @SerialName("traits") val traits: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.TRAITS] ?: "Особенности"),
+    @SerialName("actions") val actions: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.ACTIONS] ?: "Действия"),
+    @SerialName("bonus_actions") val bonusActions: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.BONUS_ACTIONS] ?: "Бонусные действия"),
+    @SerialName("reactions") val reactions: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.REACTIONS] ?: "Реакции"),
+    @SerialName("legendary_actions") val legendaryActions: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.LEGENDARY_ACTIONS] ?: "Легендарные действия"),
+    @SerialName("lore_fields") val loreFields: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.LORE] ?: "Описание"),
+    @SerialName("lair_fields") val lairFields: DynamicNoteState = DynamicNoteState(title = StatblockSections.defaultTitles[StatblockSections.LAIR] ?: "Логово"),
     @SerialName("custom_sections") val customSections: List<StatblockFieldSection> = emptyList(),
 
     @SerialName("resources") val resources: List<DynamicContentBlock.Resource> = emptyList(),
@@ -177,22 +199,26 @@ data class Statblock(
     }
 
     fun resolvedArmorClass(statsMap: Map<String, String>): Int =
-        if (armorClassFormula.isBlank()) armorClass else evaluateFormula(armorClassFormula, statsMap)
+        evaluateStatblockValue(armorClass, statsMap, 10).coerceAtLeast(1)
 
     fun resolvedMaxHp(statsMap: Map<String, String>): Int =
-        maxOf(1, if (maxHpFormula.isBlank()) maxHp else evaluateFormula(maxHpFormula, statsMap))
+        maxOf(1, evaluateStatblockValue(maxHp, statsMap, 10))
 
     fun withAdjustedMaxHp(newMaxHp: Int): Statblock {
         val safeNewMax = newMaxHp.coerceAtLeast(1)
-        val delta = safeNewMax - maxHp
-        return copy(maxHp = safeNewMax, currentHp = (currentHp + delta).coerceAtLeast(1))
+        val oldMax = evaluateStatblockValue(maxHp, emptyMap(), safeNewMax).coerceAtLeast(1)
+        val delta = safeNewMax - oldMax
+        return copy(maxHp = safeNewMax.toString(), currentHp = (currentHp + delta).coerceAtLeast(1))
     }
 
     fun resolvedProficiencyBonus(statsMap: Map<String, String>): Int =
-        if (proficiencyBonusFormula.isBlank()) proficiencyBonus else evaluateFormula(proficiencyBonusFormula, statsMap)
+        evaluateStatblockValue(proficiencyBonus, statsMap, 2)
 
     fun resolvedInitiativeBonus(statsMap: Map<String, String>): Int =
-        if (initiativeFormula.isBlank()) initiativeBonus else evaluateFormula(initiativeFormula, statsMap)
+        evaluateStatblockValue(initiativeBonus, statsMap, 0)
+
+    fun resolvedInitiativeStatic(statsMap: Map<String, String>): Int? =
+        if (initiativeStatic.isBlank()) null else evaluateStatblockValue(initiativeStatic, statsMap, 0)
 
     fun effectiveLegendaryUsesMax(): Int =
         if (isInLair && legendaryMaxInLair != null) legendaryMaxInLair else legendaryUsesMax
@@ -200,7 +226,7 @@ data class Statblock(
     fun effectiveExperience(): Int =
         if (isInLair && experienceInLair != null) experienceInLair else experience
 
-    fun fieldsForSection(key: String): List<DynamicNoteState> = when (key) {
+    fun fieldForSection(key: String): DynamicNoteState = when (key) {
         StatblockSections.TRAITS -> traits
         StatblockSections.ACTIONS -> actions
         StatblockSections.BONUS_ACTIONS -> bonusActions
@@ -211,23 +237,23 @@ data class Statblock(
         else -> {
             if (key.startsWith("custom:")) {
                 val id = key.removePrefix("custom:")
-                customSections.find { it.id == id }?.fields ?: emptyList()
-            } else emptyList()
+                customSections.find { it.id == id }?.field ?: DynamicNoteState(title = sectionTitle(key))
+            } else DynamicNoteState(title = sectionTitle(key))
         }
     }
 
-    fun withFieldsForSection(key: String, fields: List<DynamicNoteState>): Statblock = when (key) {
-        StatblockSections.TRAITS -> copy(traits = fields)
-        StatblockSections.ACTIONS -> copy(actions = fields)
-        StatblockSections.BONUS_ACTIONS -> copy(bonusActions = fields)
-        StatblockSections.REACTIONS -> copy(reactions = fields)
-        StatblockSections.LEGENDARY_ACTIONS -> copy(legendaryActions = fields)
-        StatblockSections.LORE -> copy(loreFields = fields)
-        StatblockSections.LAIR -> copy(lairFields = fields)
+    fun withFieldForSection(key: String, field: DynamicNoteState): Statblock = when (key) {
+        StatblockSections.TRAITS -> copy(traits = field)
+        StatblockSections.ACTIONS -> copy(actions = field)
+        StatblockSections.BONUS_ACTIONS -> copy(bonusActions = field)
+        StatblockSections.REACTIONS -> copy(reactions = field)
+        StatblockSections.LEGENDARY_ACTIONS -> copy(legendaryActions = field)
+        StatblockSections.LORE -> copy(loreFields = field)
+        StatblockSections.LAIR -> copy(lairFields = field)
         else -> {
             if (key.startsWith("custom:")) {
                 val id = key.removePrefix("custom:")
-                copy(customSections = customSections.map { if (it.id == id) it.copy(fields = fields) else it })
+                copy(customSections = customSections.map { if (it.id == id) it.copy(field = field) else it })
             } else this
         }
     }
@@ -240,25 +266,25 @@ data class Statblock(
         } else key
     }
 
-    fun allDynamicFieldLists(): List<Pair<String, List<DynamicNoteState>>> = buildList {
-        add(StatblockSections.TRAITS to traits)
-        add(StatblockSections.ACTIONS to actions)
-        add(StatblockSections.BONUS_ACTIONS to bonusActions)
-        add(StatblockSections.REACTIONS to reactions)
-        add(StatblockSections.LEGENDARY_ACTIONS to legendaryActions)
-        add(StatblockSections.LORE to loreFields)
-        add(StatblockSections.LAIR to lairFields)
-        customSections.forEach { add(StatblockSections.customKey(it.id) to it.fields) }
+    fun allSectionKeys(): List<String> = buildList {
+        add(StatblockSections.ACTIONS)
+        add(StatblockSections.BONUS_ACTIONS)
+        add(StatblockSections.REACTIONS)
+        add(StatblockSections.LEGENDARY_ACTIONS)
+        add(StatblockSections.TRAITS)
+        customSections.forEach { add(StatblockSections.customKey(it.id)) }
+        add(StatblockSections.LORE)
+        add(StatblockSections.LAIR)
     }
 
     fun mapAllFields(transform: (DynamicNoteState) -> DynamicNoteState): Statblock = copy(
-        traits = traits.map(transform),
-        actions = actions.map(transform),
-        bonusActions = bonusActions.map(transform),
-        reactions = reactions.map(transform),
-        legendaryActions = legendaryActions.map(transform),
-        loreFields = loreFields.map(transform),
-        lairFields = lairFields.map(transform),
-        customSections = customSections.map { sec -> sec.copy(fields = sec.fields.map(transform)) }
+        traits = transform(traits),
+        actions = transform(actions),
+        bonusActions = transform(bonusActions),
+        reactions = transform(reactions),
+        legendaryActions = transform(legendaryActions),
+        loreFields = transform(loreFields),
+        lairFields = transform(lairFields),
+        customSections = customSections.map { sec -> sec.copy(field = transform(sec.field)) }
     )
 }

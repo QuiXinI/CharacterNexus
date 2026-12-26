@@ -79,16 +79,13 @@ object StatblockTextParser {
         val englishName = englishBracket?.groupValues?.get(1)?.trim() ?: ""
         val nameBase = firstLine.replace(Regex("\\s*\\[[^\\]]*\\]"), "").trim()
 
-        var armorClass = 10
-        var armorClassFormula = ""
-        var maxHp = 10
-        var maxHpFormula = ""
+        var armorClass = "10"
+        var maxHp = "10"
         var hpFormula = ""
         var speeds = mutableListOf<StatblockSpeed>()
-        var initiativeBonus = 0
-        var initiativeStatic: Int? = null
-        var proficiencyBonus = 2
-        var proficiencyBonusFormula = ""
+        var initiativeBonus = "0"
+        var initiativeStatic = ""
+        var proficiencyBonus = "2"
         var skills = mutableListOf<StatblockSkill>()
         var resistances = mutableListOf<String>()
         var damageImmunities = mutableListOf<String>()
@@ -120,18 +117,18 @@ object StatblockTextParser {
             when {
                 u.startsWith("КД") && Regex("^КД(?=$|[\\s:.])", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> {
                     val rest = Regex("^КД\\s*[:.]?\\s*", RegexOption.IGNORE_CASE).replace(raw, "").trim()
-                    armorClass = Regex("\\d+").find(rest)?.value?.toIntOrNull() ?: armorClass
+                    armorClass = Regex("\\d+").find(rest)?.value ?: armorClass
                     val acModM = Regex("^\\s*(\\d+)\\s*,\\s*плюс\\s+ваш\\s+модификатор\\s+(\\p{L}+)", RegexOption.IGNORE_CASE).find(rest)
                     if (acModM != null) {
                         val key = WORD_ATTR_TO_KEY[acModM.groupValues[2].uppercase()]
                         if (key != null) {
-                            armorClassFormula = "${acModM.groupValues[1]} + [ВЛАД.$key]"
+                            armorClass = "${acModM.groupValues[1]} + [ВЛАД.$key]"
                         }
                     }
                 }
                 u.startsWith("ХИТЫ") && Regex("^Хиты(?=$|[\\s:.])", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> {
                     val rest = Regex("^Хиты\\s*", RegexOption.IGNORE_CASE).replace(raw, "").trim()
-                    maxHp = Regex("^\\d+").find(rest)?.value?.toIntOrNull() ?: maxHp
+                    maxHp = Regex("^\\d+").find(rest)?.value ?: maxHp
                     val par = Regex("\\(([^)]*)\\)").find(rest)?.groupValues?.get(1)?.trim()
                     if (!par.isNullOrBlank()) hpFormula = par
 
@@ -140,10 +137,10 @@ object StatblockTextParser {
                         val base = hpScaleM.groupValues[1].toIntOrNull() ?: 5
                         val mult = multiplierWordToInt(hpScaleM.groupValues[2]) ?: 5
                         val clsNom = genitiveToNomClass(hpScaleM.groupValues[3])
-                        maxHpFormula = "$base + $mult * [ВЛАД.УР.$clsNom]"
+                        maxHp = "$base + $mult * [ВЛАД.УР.$clsNom]"
                         val hdM = Regex("\\[(к|d)(\\d+)\\]", RegexOption.IGNORE_CASE).find(raw)
                         val sides = hdM?.groupValues?.get(2) ?: "8"
-                        hpFormula = "к$sides × [ВЛАД.УР.$clsNom]"
+                        hpFormula = "к$sides * [ВЛАД.УР.$clsNom]"
                     }
                 }
                 u.startsWith("СКОРОСТЬ") && Regex("^Скорость(?=$|[\\s:.])", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> {
@@ -167,14 +164,14 @@ object StatblockTextParser {
                 }
                 u.startsWith("ИНИЦИАТИВА") && Regex("^Инициатива(?=$|[\\s:.])", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> {
                     val m = Regex("([+-]?\\d+)(?:\\s*\\((\\d+)\\))?").find(raw)
-                    initiativeBonus = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    initiativeStatic = m?.groupValues?.get(2)?.toIntOrNull()
+                    initiativeBonus = m?.groupValues?.get(1) ?: "0"
+                    initiativeStatic = m?.groupValues?.get(2) ?: ""
                 }
                 u.startsWith("НАВЫКИ") && Regex("^Навыки(?=$|[\\s:.])", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> {
                     val rest = Regex("^Навыки\\s*:?\\s*", RegexOption.IGNORE_CASE).replace(raw, "").trim()
                     skills = splitByCommaOrAnd(rest).mapNotNull { part ->
                         val m = Regex("^(.+?)\\s*([+-]?\\d+)$").find(part.trim())
-                        m?.let { StatblockSkill(name = it.groupValues[1].trim(), bonus = it.groupValues[2].toIntOrNull() ?: 0) }
+                        m?.let { StatblockSkill(name = it.groupValues[1].trim(), bonus = it.groupValues[2]) }
                     }.toMutableList()
                 }
                 u.startsWith("СОПРОТИВЛЕНИЯ") && Regex("^Сопротивления(?=$|[\\s:.])", RegexOption.IGNORE_CASE).containsMatchIn(raw) -> {
@@ -222,10 +219,9 @@ object StatblockTextParser {
                         }
                         val pbM = Regex("БМ\\s*\\+(\\d+)").find(afterPo)
                         if (pbM != null) {
-                            proficiencyBonus = pbM.groupValues[1].toIntOrNull() ?: proficiencyBonus
-                            proficiencyBonusFormula = ""
+                            proficiencyBonus = pbM.groupValues[1]
                         } else if (Regex("БМ\\s+равняется\\s+вашему\\s+Бонусу\\s+Мастерства", RegexOption.IGNORE_CASE).containsMatchIn(afterPo)) {
-                            proficiencyBonusFormula = "[ВЛАД.БМ]"
+                            proficiencyBonus = "[ВЛАД.БМ]"
                         }
                     }
                 }
@@ -262,8 +258,9 @@ object StatblockTextParser {
             val score = scores.getOrElse(i) { 10 }
             val save = saves.getOrElse(i) { Int.MIN_VALUE }
             val mod = finalMods[i]
-            val proficient = if (save != Int.MIN_VALUE && proficiencyBonusFormula.isBlank()) save == mod + proficiencyBonus else false
-            val overrideFormula = if (save != Int.MIN_VALUE && save != mod && (proficiencyBonusFormula.isNotBlank() || save != mod + proficiencyBonus)) {
+            val pbNum = proficiencyBonus.toIntOrNull()
+            val proficient = if (save != Int.MIN_VALUE && pbNum != null) save == mod + pbNum else false
+            val overrideFormula = if (save != Int.MIN_VALUE && save != mod && (pbNum == null || save != mod + pbNum)) {
                 save.toString()
             } else ""
             StatblockAbility(score = score, saveProficient = proficient, saveOverrideFormula = overrideFormula)
@@ -400,35 +397,43 @@ object StatblockTextParser {
             }
         }
 
-        fun buildFields(key: String, collapsedByDefault: Boolean): List<DynamicNoteState> {
-            val list = buckets[key].orEmpty()
-            return list.map { (rawTitle, bodyLines) ->
+        fun buildSectionContent(key: String): String {
+            val items = buckets[key].orEmpty()
+            return items.map { (rawTitle, bodyLines) ->
                 val body = bodyLines.joinToString("\n").trim()
+                var title = rawTitle.trim().removeSuffix(".").trim()
                 if (key == StatblockSections.LEGENDARY_ACTIONS) {
-                    val costM = Regex("\\((\\d+)\\s*действи[ея]\\)", RegexOption.IGNORE_CASE).find(rawTitle)
-                    val cost = costM?.groupValues?.get(1)?.toIntOrNull() ?: 1
-                    val cleanTitle = costM?.let { rawTitle.replace(it.value, "").replace(Regex("\\s{2,}"), " ").trim() } ?: rawTitle
-                    DynamicNoteState(
-                        title = cleanTitle,
-                        content = body,
-                        isExpanded = !collapsedByDefault,
-                        tag = "legendary_cost=$cost"
-                    )
-                } else {
-                    DynamicNoteState(title = rawTitle.trim(), content = body, isExpanded = !collapsedByDefault)
+                    title = Regex("\\((\\d+)\\s*действи[ея]\\)", RegexOption.IGNORE_CASE)
+                        .replace(title) { m -> "(${m.groupValues[1]} ЛД)" }
                 }
-            }
+                when {
+                    title.isBlank() -> body
+                    body.isBlank() -> "**$title.**"
+                    else -> "**$title.** $body"
+                }
+            }.filter { it.isNotBlank() }.joinToString("\n\n")
         }
 
-        val loreFieldList = if (loreParagraphs.isNotEmpty()) {
-            listOf(DynamicNoteState(title = loreTitle.ifBlank { "Описание" }, content = loreParagraphs.joinToString("\n\n"), isExpanded = true))
-        } else emptyList()
+        fun sectionField(key: String, title: String = StatblockSections.defaultTitles[key] ?: key): DynamicNoteState =
+            DynamicNoteState(title = title, content = buildSectionContent(key), isExpanded = true)
 
-        val lairFields = mutableListOf<DynamicNoteState>()
-        if (lairIntroLines.isNotEmpty()) {
-            lairFields.add(DynamicNoteState(title = lairHeaderTitle, content = lairIntroLines.joinToString("\n\n"), isExpanded = false))
+        val loreField = DynamicNoteState(
+            title = loreTitle.ifBlank { StatblockSections.defaultTitles[StatblockSections.LORE] ?: "Описание" },
+            content = loreParagraphs.joinToString("\n\n"),
+            isExpanded = true
+        )
+
+        val lairTextParts = buildList {
+            if (lairIntroLines.isNotEmpty()) add(lairIntroLines.joinToString("\n\n"))
+            val items = buildSectionContent(StatblockSections.LAIR)
+            if (items.isNotBlank()) add(items)
         }
-        lairFields.addAll(buildFields(StatblockSections.LAIR, collapsedByDefault = true))
+
+        val lairField = DynamicNoteState(
+            title = lairHeaderTitle.ifBlank { StatblockSections.defaultTitles[StatblockSections.LAIR] ?: "Логово" },
+            content = lairTextParts.joinToString("\n\n"),
+            isExpanded = true
+        )
 
         val abilityByAttr = listOf(
             Attribute.STRENGTH, Attribute.DEXTERITY, Attribute.CONSTITUTION,
@@ -440,16 +445,13 @@ object StatblockTextParser {
             englishName = englishName,
             sizeTypeAlignment = sizeTypeAlignment,
             armorClass = armorClass,
-            armorClassFormula = armorClassFormula,
             maxHp = maxHp,
-            maxHpFormula = maxHpFormula,
-            currentHp = maxHp,
+            currentHp = evaluateStatblockValue(maxHp, emptyMap(), 10),
             hpFormula = hpFormula,
             speeds = speeds.ifEmpty { listOf(StatblockSpeed()) },
             initiativeBonus = initiativeBonus,
             initiativeStatic = initiativeStatic,
             proficiencyBonus = proficiencyBonus,
-            proficiencyBonusFormula = proficiencyBonusFormula,
             challengeRating = challengeRating,
             experience = experience,
             experienceInLair = experienceInLair,
@@ -464,7 +466,7 @@ object StatblockTextParser {
             damageImmunities = damageImmunities,
             conditionImmunities = conditionImmunities,
             senses = senses,
-            passivePerception = passivePerception ?: (10 + (skills.firstOrNull { it.name.contains("Внимательность", ignoreCase = true) }?.bonus ?: 0)),
+            passivePerception = passivePerception ?: (10 + (skills.firstOrNull { it.name.contains("Внимательность", ignoreCase = true) }?.resolvedBonus(emptyMap()) ?: 0)),
             languages = languages,
             legendaryUsesMax = legendaryUsesMax,
             legendaryUsesCurrent = legendaryUsesMax,
@@ -473,13 +475,13 @@ object StatblockTextParser {
             loreTitle = loreTitle,
             habitat = habitat,
             treasure = treasure,
-            traits = buildFields(StatblockSections.TRAITS, collapsedByDefault = true),
-            actions = buildFields(StatblockSections.ACTIONS, collapsedByDefault = true),
-            bonusActions = buildFields(StatblockSections.BONUS_ACTIONS, collapsedByDefault = true),
-            reactions = buildFields(StatblockSections.REACTIONS, collapsedByDefault = true),
-            legendaryActions = buildFields(StatblockSections.LEGENDARY_ACTIONS, collapsedByDefault = true),
-            loreFields = loreFieldList,
-            lairFields = lairFields
+            traits = sectionField(StatblockSections.TRAITS),
+            actions = sectionField(StatblockSections.ACTIONS),
+            bonusActions = sectionField(StatblockSections.BONUS_ACTIONS),
+            reactions = sectionField(StatblockSections.REACTIONS),
+            legendaryActions = sectionField(StatblockSections.LEGENDARY_ACTIONS),
+            loreFields = loreField,
+            lairFields = lairField
         )
     }
 

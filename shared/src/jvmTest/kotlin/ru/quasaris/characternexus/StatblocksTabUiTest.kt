@@ -63,7 +63,8 @@ class StatblocksTabUiTest {
             renderTab(state, mm)
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Создать новый").performClick()
-            assertDialogTextAppears("Редактор статблока")
+            assertDialogTextAppears("Сохранить")
+            assertDialogTextAppears("Основное")
         } finally {
             runCatching { platformFileSystem.deleteRecursively(dir) }
         }
@@ -93,16 +94,17 @@ class StatblocksTabUiTest {
             )
             renderTab(state, mm)
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Статблок").performClick()
+            composeRule.onNodeWithContentDescription("Добавить или выбрать существо").performClick()
             composeRule.onNodeWithText("Создать новый").performClick()
-            assertDialogTextAppears("Редактор статблока")
+            assertDialogTextAppears("Сохранить")
+            assertDialogTextAppears("Основное")
         } finally {
             runCatching { platformFileSystem.deleteRecursively(dir) }
         }
     }
 
     @Test
-    fun nonEmptyModeButtonsSwitchSections() {
+    fun nonEmptySectionChipsSwitchSections() {
         val (mm, dir) = makeTempModuleManager()
         try {
             val state = CharacterDetailState(
@@ -113,7 +115,10 @@ class StatblocksTabUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Описание").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Логово (0)").assertExists()
+            composeRule.onNodeWithText("Логово").assertExists()
+            composeRule.onNodeWithText("Профиль").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Навыки и защита").assertExists()
         } finally {
             runCatching { platformFileSystem.deleteRecursively(dir) }
         }

@@ -1123,18 +1123,6 @@ class CharacterDetailState(
         skillsAndTraits = skillsAndTraits.filter { it.id != field.id }
         inventory = inventory.filter { it.id != field.id }
         spells = spells.filter { it.id != field.id }
-        statblocks = statblocks.map { sb ->
-            sb.copy(
-                traits = sb.traits.filterNot { it.id == field.id },
-                actions = sb.actions.filterNot { it.id == field.id },
-                bonusActions = sb.bonusActions.filterNot { it.id == field.id },
-                reactions = sb.reactions.filterNot { it.id == field.id },
-                legendaryActions = sb.legendaryActions.filterNot { it.id == field.id },
-                loreFields = sb.loreFields.filterNot { it.id == field.id },
-                lairFields = sb.lairFields.filterNot { it.id == field.id },
-                customSections = sb.customSections.map { sec -> sec.copy(fields = sec.fields.filterNot { it.id == field.id }) }
-            )
-        }
     }
 
     fun linkAttacks(secondaryId: String, primaryId: String) {

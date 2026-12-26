@@ -901,6 +901,9 @@ fun DynamicFieldItem(
                                                     if (showFromStatblock) {
                                                         ru.quasaris.characternexus.tabs.statblocks.StatblockLinkPickerDialog(
                                                             statblocks = state.statblocks,
+                                                            hazeState = hazeState,
+                                                            popupHazeState = popupHazeState,
+                                                            settingsViewModel = settingsViewModel,
                                                             onDismiss = { showFromStatblock = false },
                                                             onInsertAttack = { atk ->
                                                                 val b = BlockContentParser.toBlocks(field.content).toMutableList()
@@ -1394,6 +1397,9 @@ fun DynamicFieldFullscreenContent(
                                                     if (showFromStatblockFs) {
                                                         ru.quasaris.characternexus.tabs.statblocks.StatblockLinkPickerDialog(
                                                             statblocks = state.statblocks,
+                                                            hazeState = hazeState,
+                                                            popupHazeState = popupHazeState,
+                                                            settingsViewModel = settingsViewModel,
                                                             onDismiss = { showFromStatblockFs = false },
                                                             onInsertAttack = { atk ->
                                                                 val b = BlockContentParser.toBlocks(field.content).toMutableList()

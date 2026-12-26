@@ -14,9 +14,9 @@ import kotlin.test.assertEquals
 class StatblockScalingTest {
     private val steelDefender = Statblock(
         name = "Стальной Защитник",
-        armorClassFormula = "12 + [ВЛАД.ИНТ]",
-        maxHpFormula = "5 + 5 * [ВЛАД.УР.ИЗОБРЕТАТЕЛЬ]",
-        proficiencyBonusFormula = "[ВЛАД.БМ]",
+        armorClass = "12 + [ВЛАД.ИНТ]",
+        maxHp = "5 + 5 * [ВЛАД.УР.ИЗОБРЕТАТЕЛЬ]",
+        proficiencyBonus = "[ВЛАД.БМ]",
         checkBonusFormula = "[ВЛАД.БМ]",
         strength = StatblockAbility(score = 14),
         intelligence = StatblockAbility(score = 4)
@@ -79,15 +79,15 @@ class StatblockScalingTest {
     fun contextsAreBuiltPerStatblockWithIsolatedStats() {
         val a = Statblock(
             name = "Дракон",
-            armorClass = 25,
-            proficiencyBonus = 11,
+            armorClass = "25",
+            proficiencyBonus = "11",
             intelligence = StatblockAbility(score = 28),
             attacks = listOf(AttackEntry(id = "atk_dragon", name = "Укус", damageFormula = "6d10 + 12 + [ИНТ]")),
             resources = listOf(DynamicContentBlock.Resource(name = "ЛС", current = "6", max = "6", id = "res_a"))
         )
         val b = Statblock(
             name = "Защитник",
-            proficiencyBonusFormula = "[ВЛАД.БМ]",
+            proficiencyBonus = "[ВЛАД.БМ]",
             attacks = listOf(AttackEntry(id = "atk_def", name = "Когти", damageFormula = "1d8+2+[ВЛАД.ИНТ]"))
         )
         val attackCtx = StatblockContextFactory.buildAttackContexts(listOf(a, b), ownerStats, emptyList())
@@ -104,12 +104,12 @@ class StatblockScalingTest {
 
     @Test
     fun hpDeltaKeepsCurrentWithinNewMax() {
-        val damaged = steelDefender.copy(maxHp = 65, currentHp = 40)
+        val damaged = steelDefender.copy(maxHp = "65", currentHp = 40)
         val buffed = damaged.withAdjustedMaxHp(75)
-        assertEquals(75, buffed.maxHp)
+        assertEquals(75, buffed.resolvedMaxHp(emptyMap()))
         assertEquals(50, buffed.currentHp)
         val debuffed = buffed.withAdjustedMaxHp(30)
-        assertEquals(30, debuffed.maxHp)
+        assertEquals(30, debuffed.resolvedMaxHp(emptyMap()))
         assertEquals(5, debuffed.currentHp)
     }
 }
