@@ -655,8 +655,8 @@ private fun AbilitiesTab(
     val colorScheme = MaterialTheme.colorScheme
     SectionCard("Общие бонусы", glass, subtitle = "Добавляются к проверкам и спасброскам существа (например [ВЛАД.БМ]).") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            FormulaField("Доп. проверки", draft.checkBonusFormula, { f -> onUpdate { it.copy(checkBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f))
-            FormulaField("Доп. спасы", draft.saveBonusFormula, { f -> onUpdate { it.copy(saveBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f))
+            FormulaField("Проверки", draft.checkBonusFormula, { f -> onUpdate { it.copy(checkBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f))
+            FormulaField("Спасы", draft.saveBonusFormula, { f -> onUpdate { it.copy(saveBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f))
         }
         Text("БМ существа: +$pb", style = MaterialTheme.typography.bodyMedium, color = colorScheme.primary, maxLines = 1)
     }
@@ -685,8 +685,10 @@ private fun AbilitiesTab(
                         val saveB = ab.saveBonus(pb, globalSaveBonus, previewStatsMap)
                         Box(modifier = Modifier.weight(1f)) {
                             StatblockGlassCard(color = glass.cardColor, shape = RoundedCornerShape(16.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                val parts = title.split(" — ")
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text(parts[0], style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(parts.getOrElse(1) { "" }, style = MaterialTheme.typography.bodyMedium, color = colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Surface(shape = RoundedCornerShape(8.dp), color = colorScheme.primaryContainer.copy(alpha = if (glass.active) 0.75f else 1f)) {
                                         Text(
                                             "Мод ${if (ab.modifier() >= 0) "+${ab.modifier()}" else ab.modifier()}",
@@ -718,7 +720,7 @@ private fun AbilitiesTab(
                                         modifier = Modifier.size(40.dp),
                                         shape = RoundedCornerShape(12.dp)
                                     ) { Icon(Icons.Default.Add, contentDescription = "Увеличить", modifier = Modifier.size(18.dp)) }
-                                    Text("Спас ${if (saveB >= 0) "+$saveB" else saveB}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colorScheme.primary, maxLines = 1)
+                                    Text("Спас ${if (saveB >= 0) "+$saveB" else saveB}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp), fontWeight = FontWeight.ExtraBold, color = colorScheme.primary, maxLines = 1)
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -905,12 +907,13 @@ private fun StringChipGroupEditor(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             presets.filter { p -> items.none { it.equals(p, ignoreCase = true) } }.take(14).forEach { preset ->
-                AssistChip(
+                Surface(
                     onClick = { onChange(items + preset) },
-                    label = { Text(preset, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                     shape = RoundedCornerShape(8.dp),
-                    border = null
-                )
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                ) {
+                    Text(preset, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
             }
         }
     }
@@ -1039,7 +1042,9 @@ private fun SectionsTab(
             onRoll = onRoll,
             isDesktop = isDesktop,
             containerColor = glass.cardColor,
-            placeholder = "Текст раздела... Внизу кнопка порядка строк."
+            placeholder = "Текст раздела... Внизу кнопка порядка строк.",
+            fillHeight = true,
+            modifier = Modifier.height(440.dp)
         )
     }
 }
@@ -1057,13 +1062,21 @@ private fun MagicAndTrackersTab(
     SectionCard("Заклинательство", glass, subtitle = "Если СЛ и атака не заданы, они считаются от БМ и заклинательной характеристики существа.") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Attribute.NONE to "Нет", Attribute.INTELLIGENCE to "ИНТ", Attribute.WISDOM to "МУД", Attribute.CHARISMA to "ХАР").forEach { (attr, label) ->
-                FilterChip(
-                    selected = draft.spellSettings.spellcastingAbility == attr,
+                val selected = draft.spellSettings.spellcastingAbility == attr
+                Surface(
                     onClick = { onUpdate { d -> d.copy(spellSettings = d.spellSettings.copy(spellcastingAbility = attr)) } },
-                    label = { Text(label, maxLines = 1) },
-                    shape = RoundedCornerShape(10.dp),
-                    border = null
-                )
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

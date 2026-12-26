@@ -198,7 +198,7 @@ fun StatblockGlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
-        modifier = modifier.statblockCardShadow(shape),
+        modifier = modifier.fillMaxWidth().statblockCardShadow(shape),
         shape = shape,
         color = color ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
         tonalElevation = 0.dp,
