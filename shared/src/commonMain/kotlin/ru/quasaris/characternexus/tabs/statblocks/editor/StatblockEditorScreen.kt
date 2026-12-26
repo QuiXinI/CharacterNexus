@@ -420,20 +420,37 @@ private val OWNER_TOKEN_SUGGESTIONS = listOf(
 )
 
 @Composable
-private fun TokenMenuButton(onInsert: (String) -> Unit) {
+private fun TokenMenuButton(onInsert: (String) -> Unit, glass: StatblockGlassSpec) {
+    val colorScheme = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
-        Icon(Icons.Default.Functions, contentDescription = "Вставить токен", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Icon(Icons.Default.Functions, contentDescription = "Вставить токен", tint = colorScheme.primary, modifier = Modifier.size(20.dp))
     }
-    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-        OWNER_TOKEN_SUGGESTIONS.distinct().forEach { token ->
-            DropdownMenuItem(
-                text = { Text(token, style = MaterialTheme.typography.bodyMedium, maxLines = 1) },
-                onClick = {
-                    onInsert(token)
-                    expanded = false
+    if (expanded) {
+        ru.quasaris.characternexus.tabs.statblocks.StatblockGlassDialog(
+            onDismiss = { expanded = false },
+            spec = glass,
+            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 480.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Вставить токен", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { expanded = false }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Закрыть", modifier = Modifier.size(18.dp))
+                    }
                 }
-            )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OWNER_TOKEN_SUGGESTIONS.distinct().forEach { token ->
+                        AssistChip(
+                            onClick = {
+                                onInsert(token)
+                                expanded = false
+                            },
+                            label = { Text(token, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -451,6 +468,7 @@ private fun FormulaField(
     onValueChange: (String) -> Unit,
     statsMap: Map<String, String>,
     fallback: Int,
+    glass: StatblockGlassSpec,
     placeholder: String = "",
     modifier: Modifier = Modifier
 ) {
@@ -465,7 +483,7 @@ private fun FormulaField(
             label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             placeholder = { if (placeholder.isNotBlank()) Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
-            trailingIcon = { TokenMenuButton(onInsert = { t -> onValueChange(appendToken(value, t)) }) },
+            trailingIcon = { TokenMenuButton(onInsert = { t -> onValueChange(appendToken(value, t)) }, glass = glass) },
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         )
@@ -597,6 +615,7 @@ private fun BasicsTab(
                 onValueChange = { v -> onUpdate { it.copy(armorClass = v) } },
                 statsMap = previewStatsMap,
                 fallback = 10,
+                glass = glass,
                 placeholder = "10",
                 modifier = Modifier.weight(1f)
             )
@@ -611,6 +630,7 @@ private fun BasicsTab(
                 },
                 statsMap = previewStatsMap,
                 fallback = 10,
+                glass = glass,
                 placeholder = "10",
                 modifier = Modifier.weight(1f)
             )
@@ -622,6 +642,7 @@ private fun BasicsTab(
                 onValueChange = { v -> onUpdate { it.copy(proficiencyBonus = v) } },
                 statsMap = previewStatsMap,
                 fallback = 2,
+                glass = glass,
                 modifier = Modifier.weight(1f)
             )
             FormulaField(
@@ -630,17 +651,19 @@ private fun BasicsTab(
                 onValueChange = { v -> onUpdate { it.copy(initiativeBonus = v) } },
                 statsMap = previewStatsMap,
                 fallback = 0,
+                glass = glass,
                 placeholder = "0",
                 modifier = Modifier.weight(1f)
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             FormulaField(
-                label = "Стат. иниц.",
+                label = "Стат. ин.",
                 value = draft.initiativeStatic,
                 onValueChange = { v -> onUpdate { it.copy(initiativeStatic = v) } },
                 statsMap = previewStatsMap,
                 fallback = 0,
+                glass = glass,
                 placeholder = "—",
                 modifier = Modifier.weight(1f)
             )
@@ -749,6 +772,7 @@ private fun AbilitiesTab(
             onValueChange = { f -> onUpdate { it.copy(checkBonusFormula = f) } },
             statsMap = previewStatsMap,
             fallback = 0,
+            glass = glass,
             placeholder = "0"
         )
         FormulaField(
@@ -757,6 +781,7 @@ private fun AbilitiesTab(
             onValueChange = { f -> onUpdate { it.copy(saveBonusFormula = f) } },
             statsMap = previewStatsMap,
             fallback = 0,
+            glass = glass,
             placeholder = "0"
         )
         Text("БМ существа: +$pb", style = MaterialTheme.typography.bodySmall, color = colorScheme.primary, maxLines = 1)
@@ -819,6 +844,7 @@ private fun AbilitiesTab(
                 onValueChange = { f -> onUpdate { d -> d.withAbility(attr, ab.copy(saveOverrideFormula = f)) } },
                 statsMap = previewStatsMap,
                 fallback = ab.saveBonus(pb, globalSaveBonus, previewStatsMap),
+                glass = glass,
                 placeholder = "Необязательно"
             )
         }
@@ -870,21 +896,45 @@ private fun ProfileTab(
                 ) { Icon(Icons.Default.Close, contentDescription = "Удалить навык", tint = colorScheme.error, modifier = Modifier.size(20.dp)) }
             }
         }
-        var skillMenuOpen by remember { mutableStateOf(false) }
+        var showSkillPicker by remember { mutableStateOf(false) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = "Внимательность", bonus = "0")) } }) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Свой навык", maxLines = 1)
             }
-            Box {
-                OutlinedButton(onClick = { skillMenuOpen = true }) { Text("Из стандартных", maxLines = 1) }
-                DropdownMenu(expanded = skillMenuOpen, onDismissRequest = { skillMenuOpen = false }) {
-                    STANDARD_SKILLS.filter { st -> draft.skills.none { it.name.equals(st, ignoreCase = true) } }.forEach { name ->
-                        DropdownMenuItem(text = { Text(name, maxLines = 1) }, onClick = {
-                            onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = name, bonus = "0")) }
-                            skillMenuOpen = false
-                        })
+            OutlinedButton(onClick = { showSkillPicker = true }) { Text("Из стандартных", maxLines = 1) }
+        }
+        if (showSkillPicker) {
+            val remaining = STANDARD_SKILLS.filter { st -> draft.skills.none { it.name.equals(st, ignoreCase = true) } }
+            ru.quasaris.characternexus.tabs.statblocks.StatblockGlassDialog(
+                onDismiss = { showSkillPicker = false },
+                spec = glass,
+                modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 460.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Добавить навык", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(remaining.size, key = { remaining[it] }) { idx ->
+                            val name = remaining[idx]
+                            Surface(
+                                onClick = {
+                                    onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = name, bonus = "0")) }
+                                    showSkillPicker = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = glass.innerCardColor,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = colorScheme.primary)
+                                }
+                            }
+                        }
                     }
                 }
             }

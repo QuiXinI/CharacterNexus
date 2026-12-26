@@ -112,6 +112,7 @@ fun StatblocksTab(
         var statsExpanded by rememberSaveable { mutableStateOf(isDesktop || state.windowWidth >= 640.dp) }
 
         var showAddMenu by remember { mutableStateOf(false) }
+        var showCreatureMenu by remember { mutableStateOf(false) }
         var showLibraryPicker by remember { mutableStateOf(false) }
         var pickerReloadTick by remember { mutableIntStateOf(0) }
         var editorSession by remember { mutableStateOf<EditorSessionState?>(null) }
@@ -187,13 +188,16 @@ fun StatblocksTab(
         ) {
             if (currentSb == null) {
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    StatblockAddDropdownButton(
-                        expanded = showAddMenu,
-                        onExpandedChange = { showAddMenu = it },
-                        onCreateNew = { editorSession = EditorSessionState(Statblock(name = ""), EditorSessionState.SessionMode.CREATE_TO_LIBRARY_AND_SHEET) },
-                        onPickExisting = { pickerReloadTick++; showLibraryPicker = true },
-                        isEmptyState = true
-                    )
+                    OutlinedButton(
+                        onClick = { showAddMenu = true },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Статблок", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
@@ -281,7 +285,6 @@ fun StatblocksTab(
             )
 
             // Компактная строка выбора существа и действий — одна вместо старой шапки-простыни
-            var creatureMenuOpen by remember { mutableStateOf(false) }
             val creatureChevronRotation by animateFloatAsState(targetValue = if (statsExpanded) 180f else 0f, label = "statsChevron")
 
             Row(
@@ -291,92 +294,29 @@ fun StatblocksTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    Surface(
-                        onClick = { creatureMenuOpen = true },
-                        shape = RoundedCornerShape(50),
-                        color = colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                Surface(
+                    onClick = { showCreatureMenu = true },
+                    shape = RoundedCornerShape(50),
+                    color = colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.weight(1f).height(40.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(16.dp), tint = colorScheme.primary)
-                            Text(
-                                sb.name.ifBlank { "Существо" },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Сменить существо", modifier = Modifier.size(18.dp), tint = colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    DropdownMenu(expanded = creatureMenuOpen, onDismissRequest = { creatureMenuOpen = false }) {
-                        statblocks.forEach { item ->
-                            val selected = item.instanceId == sb.instanceId
-                            DropdownMenuItem(
-                                text = { Text(item.name.ifBlank { "Существо" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = {
-                                    Icon(
-                                        if (selected) Icons.Default.Check else Icons.Default.Pets,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                onClick = {
-                                    selectedInstanceId = item.instanceId
-                                    creatureMenuOpen = false
-                                }
-                            )
-                        }
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        DropdownMenuItem(
-                            text = { Text("Сохранить копию в библиотеку", maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                creatureMenuOpen = false
-                                val lib = libraryManager.addOrUpdateStatblock(
-                                    sb.copy(id = findOrNewLibraryId(libraryManager, sb), sourceStatblockId = null, sourceModuleId = CUSTOM_STATBLOCKS_MODULE_ID)
-                                )
-                                infoMessage = "Шаблон «${lib.name}» сохранён в «$CUSTOM_STATBLOCKS_MODULE_NAME»"
-                            }
+                        Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(16.dp), tint = colorScheme.primary)
+                        Text(
+                            sb.name.ifBlank { "Существо" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
                         )
-                        if (sb.sourceStatblockId != null) {
-                            DropdownMenuItem(
-                                text = { Text("Обновить из библиотеки", maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = {
-                                    creatureMenuOpen = false
-                                    val template = sb.sourceStatblockId?.let { libraryManager.statblockById(it) }
-                                    if (template != null) confirmSyncFromLibrary = true else infoMessage = "Шаблон не найден в библиотеке"
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("Дублировать на вкладку", maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                creatureMenuOpen = false
-                                val dup = sb.freshInstanceFromTemplate(templateId = sb.sourceStatblockId ?: sb.id).copy(name = "${sb.name} (копия)")
-                                state.statblocks = state.statblocks + dup
-                                selectedInstanceId = dup.instanceId
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Убрать с вкладки", color = colorScheme.error, maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = colorScheme.error, modifier = Modifier.size(18.dp)) },
-                            onClick = {
-                                creatureMenuOpen = false
-                                confirmRemoveInstance = sb
-                            }
-                        )
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Сменить существо или открыть меню существа", modifier = Modifier.size(18.dp), tint = colorScheme.onPrimaryContainer)
                     }
                 }
 
@@ -394,29 +334,8 @@ fun StatblocksTab(
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = "Редактировать статблок", tint = colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
-                Box {
-                    FilledTonalIconButton(onClick = { showAddMenu = true }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Add, contentDescription = "Добавить или выбрать существо", modifier = Modifier.size(20.dp))
-                    }
-                    DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Создать новый") },
-                            leadingIcon = { Icon(Icons.Default.AddCircleOutline, contentDescription = null) },
-                            onClick = {
-                                showAddMenu = false
-                                editorSession = EditorSessionState(Statblock(name = ""), EditorSessionState.SessionMode.CREATE_TO_LIBRARY_AND_SHEET)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Выбрать существующий") },
-                            leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
-                            onClick = {
-                                showAddMenu = false
-                                pickerReloadTick++
-                                showLibraryPicker = true
-                            }
-                        )
-                    }
+                FilledTonalIconButton(onClick = { showAddMenu = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = "Добавить или выбрать существо", modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -611,6 +530,154 @@ fun StatblocksTab(
                         ) {
                             Text(msg, style = MaterialTheme.typography.bodySmall, color = colorScheme.inverseOnSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Default.Close, contentDescription = "Скрыть", modifier = Modifier.size(14.dp), tint = colorScheme.inverseOnSurface)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showCreatureMenu && currentSb != null) {
+            val menuSb = currentSb
+            StatblockGlassDialog(
+                onDismiss = { showCreatureMenu = false },
+                spec = glass,
+                modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 520.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 6.dp)) {
+                        Text("Существа на листе", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { showCreatureMenu = false }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Закрыть", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(statblocks, key = { it.instanceId }) { item ->
+                            val selected = item.instanceId == menuSb.instanceId
+                            Surface(
+                                onClick = {
+                                    selectedInstanceId = item.instanceId
+                                    showCreatureMenu = false
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) colorScheme.primaryContainer.copy(alpha = if (glass.active) 0.7f else 1f) else glass.innerCardColor,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.Pets, contentDescription = null, modifier = Modifier.size(20.dp), tint = colorScheme.primary)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.name.ifBlank { "Существо" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "КД ${item.resolvedArmorClass(emptyMap())} · ХП ${item.currentHp}/${item.resolvedMaxHp(emptyMap())}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (selected) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp), tint = colorScheme.primary)
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        GlassActionRow(
+                            title = "Сохранить копию в библиотеку",
+                            icon = Icons.Default.BookmarkAdd,
+                            glass = glass,
+                            onClick = {
+                                showCreatureMenu = false
+                                val lib = libraryManager.addOrUpdateStatblock(
+                                    menuSb.copy(id = findOrNewLibraryId(libraryManager, menuSb), sourceStatblockId = null, sourceModuleId = CUSTOM_STATBLOCKS_MODULE_ID)
+                                )
+                                infoMessage = "Шаблон «${lib.name}» сохранён в «$CUSTOM_STATBLOCKS_MODULE_NAME»"
+                            }
+                        )
+                        if (menuSb.sourceStatblockId != null) {
+                            GlassActionRow(
+                                title = "Обновить из библиотеки",
+                                icon = Icons.Default.Sync,
+                                glass = glass,
+                                onClick = {
+                                    showCreatureMenu = false
+                                    val template = menuSb.sourceStatblockId?.let { libraryManager.statblockById(it) }
+                                    if (template != null) confirmSyncFromLibrary = true else infoMessage = "Шаблон не найден в библиотеке"
+                                }
+                            )
+                        }
+                        GlassActionRow(
+                            title = "Дублировать на вкладку",
+                            icon = Icons.Default.ContentCopy,
+                            glass = glass,
+                            onClick = {
+                                showCreatureMenu = false
+                                val dup = menuSb.freshInstanceFromTemplate(templateId = menuSb.sourceStatblockId ?: menuSb.id).copy(name = "${menuSb.name} (копия)")
+                                state.statblocks = state.statblocks + dup
+                                selectedInstanceId = dup.instanceId
+                            }
+                        )
+                        GlassActionRow(
+                            title = "Убрать с вкладки",
+                            icon = Icons.Default.DeleteOutline,
+                            tint = colorScheme.error,
+                            glass = glass,
+                            onClick = {
+                                showCreatureMenu = false
+                                confirmRemoveInstance = menuSb
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showAddMenu) {
+            StatblockGlassDialog(
+                onDismiss = { showAddMenu = false },
+                spec = glass,
+                modifier = Modifier.fillMaxWidth(0.9f).widthIn(max = 440.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Добавить статблок", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                    Surface(
+                        onClick = {
+                            showAddMenu = false
+                            editorSession = EditorSessionState(Statblock(name = ""), EditorSessionState.SessionMode.CREATE_TO_LIBRARY_AND_SHEET)
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = glass.innerCardColor,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.AddCircleOutline, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(22.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Создать новый", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Новый шаблон в редакторе", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            showAddMenu = false
+                            pickerReloadTick++
+                            showLibraryPicker = true
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = glass.innerCardColor,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.MenuBook, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(22.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Выбрать существующий", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Из библиотеки статблоков", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -910,41 +977,6 @@ private fun shortSectionChipTitle(sb: Statblock, key: String): String = when (ke
     else -> sb.sectionTitle(key)
 }
 
-@Composable
-private fun StatblockAddDropdownButton(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onCreateNew: () -> Unit,
-    onPickExisting: () -> Unit,
-    isEmptyState: Boolean
-) {
-    Box {
-        OutlinedButton(
-            onClick = { onExpandedChange(true) },
-            shape = RoundedCornerShape(50),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            modifier = Modifier.height(40.dp)
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Статблок", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
-            DropdownMenuItem(
-                text = { Text("Создать новый", maxLines = 1) },
-                leadingIcon = { Icon(Icons.Default.AddCircleOutline, contentDescription = null) },
-                onClick = { onExpandedChange(false); onCreateNew() }
-            )
-            DropdownMenuItem(
-                text = { Text("Выбрать существующий", maxLines = 1) },
-                leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null) },
-                onClick = { onExpandedChange(false); onPickExisting() }
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreatureVitalsStrip(
@@ -1176,7 +1208,6 @@ private fun SectionDynamicFieldCard(
     onLinkFromStatblock: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    var customMenuOpen by remember { mutableStateOf(false) }
     val arrowRotation by animateFloatAsState(targetValue = if (field.isExpanded) 0f else 180f, label = "sectionArrow")
 
     Surface(
@@ -1205,22 +1236,11 @@ private fun SectionDynamicFieldCard(
                     Spacer(Modifier.width(4.dp))
                 }
                 if (isCustom) {
-                    Box {
-                        IconButton(onClick = { customMenuOpen = true }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Настройки раздела", modifier = Modifier.size(18.dp), tint = colorScheme.onSurfaceVariant)
-                        }
-                        DropdownMenu(expanded = customMenuOpen, onDismissRequest = { customMenuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Переименовать", maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                onClick = { customMenuOpen = false; onRenameCustom() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Удалить раздел", color = colorScheme.error, maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = colorScheme.error, modifier = Modifier.size(18.dp)) },
-                                onClick = { customMenuOpen = false; onDeleteCustom() }
-                            )
-                        }
+                    IconButton(onClick = onRenameCustom, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Переименовать раздел", modifier = Modifier.size(16.dp), tint = colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = onDeleteCustom, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить раздел", modifier = Modifier.size(16.dp), tint = colorScheme.error)
                     }
                 }
                 IconButton(onClick = onOpenFullscreen, modifier = Modifier.size(34.dp)) {
@@ -1822,6 +1842,33 @@ private fun LibraryStatblockPickerDialog(
                 }
                 TextButton(onClick = onDismiss) { Text("Закрыть", maxLines = 1) }
             }
+        }
+    }
+}
+
+@Composable
+private fun GlassActionRow(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    glass: StatblockGlassSpec,
+    onClick: () -> Unit,
+    tint: Color = Color.Unspecified
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val contentColor = if (tint != Color.Unspecified) tint else colorScheme.onSurface
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = if (tint != Color.Unspecified) tint else colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
     }
 }
