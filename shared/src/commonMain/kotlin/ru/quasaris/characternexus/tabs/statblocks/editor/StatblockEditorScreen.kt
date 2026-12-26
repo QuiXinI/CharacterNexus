@@ -125,7 +125,7 @@ fun StatblockEditorScreen(
 
         StatblockGlassWindow(
             onDismiss = { requestClose() },
-            title = "Редактор статблока",
+            title = "Редактор",
             hazeState = windowHaze,
             settingsViewModel = settingsViewModel,
             wrapInDialog = wrapInDialog,
@@ -548,8 +548,10 @@ private fun BasicsTab(
                     ShortField(label = "Англ. имя", value = draft.englishName, onValueChange = { v -> onUpdate { it.copy(englishName = v) } }, modifier = Modifier.weight(1f))
                 }
             } else {
-                ShortField(label = "Название", value = draft.name, onValueChange = { v -> onUpdate { it.copy(name = v) } })
-                ShortField(label = "Англ. имя", value = draft.englishName, onValueChange = { v -> onUpdate { it.copy(englishName = v) } })
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ShortField(label = "Название", value = draft.name, onValueChange = { v -> onUpdate { it.copy(name = v) } })
+                    ShortField(label = "Англ. имя", value = draft.englishName, onValueChange = { v -> onUpdate { it.copy(englishName = v) } })
+                }
             }
         }
         ShortField(
@@ -852,8 +854,10 @@ private fun ProfileTab(
                     ShortField(label = "ПВ", value = draft.passivePerception?.toString() ?: "", onValueChange = { v -> onUpdate { it.copy(passivePerception = v.filter { c -> c.isDigit() }.toIntOrNull()) } }, placeholder = "Пасс. Внимательность", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
                 }
             } else {
-                ShortField(label = "Чувства", value = draft.senses, onValueChange = { v -> onUpdate { it.copy(senses = v) } }, placeholder = "Тёмное зрение 120 фт.")
-                ShortField(label = "ПВ", value = draft.passivePerception?.toString() ?: "", onValueChange = { v -> onUpdate { it.copy(passivePerception = v.filter { c -> c.isDigit() }.toIntOrNull()) } }, placeholder = "Пасс. Внимательность", keyboardType = KeyboardType.Number)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ShortField(label = "Чувства", value = draft.senses, onValueChange = { v -> onUpdate { it.copy(senses = v) } }, placeholder = "Тёмное зрение 120 фт.")
+                    ShortField(label = "ПВ", value = draft.passivePerception?.toString() ?: "", onValueChange = { v -> onUpdate { it.copy(passivePerception = v.filter { c -> c.isDigit() }.toIntOrNull()) } }, placeholder = "Пасс. Внимательность", keyboardType = KeyboardType.Number)
+                }
             }
         }
         ShortField(label = "Языки", value = draft.languages, onValueChange = { v -> onUpdate { it.copy(languages = v) } })
