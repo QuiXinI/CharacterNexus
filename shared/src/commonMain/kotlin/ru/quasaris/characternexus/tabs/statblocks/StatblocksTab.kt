@@ -260,6 +260,8 @@ fun StatblocksTab(
 
                 Row(
                     modifier = Modifier
+                        .widthIn(max = 1200.dp)
+                        .align(Alignment.CenterHorizontally)
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -309,16 +311,19 @@ fun StatblocksTab(
                     }
                 }
 
-                CreatureVitalsStrip(
-                    sb = sb,
-                    smap = accurateSmap,
-                    onOpenHpDialog = { showHpDialog = true },
-                    onRoll = onRoll,
-                    onUpdate = { transform -> updateInstance(sb.instanceId, transform) }
-                )
+                Box(modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
+                    CreatureVitalsStrip(
+                        sb = sb,
+                        smap = accurateSmap,
+                        onOpenHpDialog = { showHpDialog = true },
+                        onRoll = onRoll,
+                        onUpdate = { transform -> updateInstance(sb.instanceId, transform) }
+                    )
+                }
 
                 AnimatedVisibility(
                     visible = statsExpanded,
+                    modifier = Modifier.widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -337,7 +342,7 @@ fun StatblocksTab(
 
                 LazyRow(
                     state = chipListState,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.widthIn(max = 1200.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -400,7 +405,8 @@ fun StatblocksTab(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Box(modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().fillMaxHeight()) {
                     if (safeSelectedKey == PROFILE_SECTION_KEY) {
                         StatblockProfileMode(
                             sb = sb,
@@ -485,6 +491,7 @@ fun StatblocksTab(
                         }
                     }
 
+                    }
                     infoMessage?.let { msg ->
                         LaunchedEffect(msg) {
                             delay(3500)
@@ -1081,7 +1088,7 @@ private fun StatblockProfileMode(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Навыки и защита", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            Text("Навыки и защита", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colorScheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
             FilledTonalButton(onClick = onOpenEditor, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(10.dp)) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
@@ -1094,13 +1101,16 @@ private fun StatblockProfileMode(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     sb.skills.forEach { sk ->
                         val b = sk.resolvedBonus(smap)
-                        AssistChip(
+                        Surface(
                             onClick = { onRoll(DiceRoller.roll(title = "${sb.name}: ${sk.name}", baseModifier = b, stats = smap, sourceType = RollSourceType.SKILL)) },
-                            label = { Text("${sk.name} ${if (b >= 0) "+$b" else "$b"}", fontWeight = FontWeight.SemiBold, maxLines = 1) },
-                            border = null,
-                            shape = RoundedCornerShape(10.dp),
-                            trailingIcon = { Icon(Icons.Default.Casino, contentDescription = "Бросок навыка", modifier = Modifier.size(14.dp)) }
-                        )
+                            shape = RoundedCornerShape(8.dp),
+                            color = colorScheme.secondaryContainer
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("${sk.name} ${if (b >= 0) "+$b" else "$b"}", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSecondaryContainer, maxLines = 1)
+                                Icon(Icons.Default.Casino, contentDescription = "Бросок навыка", modifier = Modifier.size(14.dp), tint = colorScheme.onSecondaryContainer)
+                            }
+                        }
                     }
                 }
             }
