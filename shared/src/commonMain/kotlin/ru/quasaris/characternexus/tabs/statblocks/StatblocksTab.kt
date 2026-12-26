@@ -416,7 +416,6 @@ fun StatblocksTab(
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -478,9 +477,10 @@ fun StatblocksTab(
                                     onRoll = onRoll,
                                     isDesktop = isDesktop,
                                     containerColor = colorScheme.surfaceContainerLow,
-                                    placeholder = "Текст раздела..."
+                                    placeholder = "Текст раздела...",
+                                    fillHeight = true,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Spacer(Modifier.height(12.dp))
                             }
                         }
                     }

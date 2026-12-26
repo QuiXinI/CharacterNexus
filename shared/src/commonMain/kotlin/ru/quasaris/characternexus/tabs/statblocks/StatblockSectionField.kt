@@ -1,6 +1,8 @@
 package ru.quasaris.characternexus.tabs.statblocks
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
@@ -34,7 +36,8 @@ fun StatblockSectionField(
     isDesktop: Boolean,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    placeholder: String = "Текст раздела..."
+    placeholder: String = "Текст раздела...",
+    fillHeight: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var isReorderMode by remember(field.id) { mutableStateOf(false) }
@@ -52,31 +55,42 @@ fun StatblockSectionField(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
             .outerShadow(shape = shape, blur = 4.dp, offsetY = 2.dp),
         shape = shape,
         color = containerColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            NotionBlockEditor(
-                field = field,
-                onFieldChange = onFieldChange,
-                canEdit = true,
-                isReorderMode = isReorderMode,
-                contentPlaceholder = placeholder,
-                statsMap = statsMap,
-                hazeState = hazeState,
-                forceBlurEnabled = forceBlurEnabled,
-                settingsViewModel = settingsViewModel,
-                state = state,
-                onRoll = onRoll,
-                isDesktop = isDesktop,
-                scope = scope,
-                isPlainTextMode = !isReorderMode,
-                onIsPlainTextModeChange = { plain -> isReorderMode = !plain },
-                bottomActionRow = null
-            )
+        Column(
+            modifier = Modifier
+                .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fillHeight) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier)
+            ) {
+                NotionBlockEditor(
+                    field = field,
+                    onFieldChange = onFieldChange,
+                    canEdit = true,
+                    isReorderMode = isReorderMode,
+                    contentPlaceholder = placeholder,
+                    statsMap = statsMap,
+                    hazeState = hazeState,
+                    forceBlurEnabled = forceBlurEnabled,
+                    settingsViewModel = settingsViewModel,
+                    state = state,
+                    onRoll = onRoll,
+                    isDesktop = isDesktop,
+                    scope = scope,
+                    isPlainTextMode = !isReorderMode,
+                    onIsPlainTextModeChange = { plain -> isReorderMode = !plain },
+                    bottomActionRow = null
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 horizontalArrangement = Arrangement.End,
