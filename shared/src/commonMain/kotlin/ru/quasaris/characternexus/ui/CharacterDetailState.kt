@@ -427,6 +427,7 @@ class CharacterDetailState(
     var activeDynamicFieldExtraContent by mutableStateOf<(@Composable (DynamicNoteState) -> Unit)?>(null)
     var activeDynamicFieldExtraHeaderActions by mutableStateOf<(@Composable (DynamicNoteState) -> Unit)?>(null)
     var activeDynamicFieldReorderMode by mutableStateOf(false)
+    var statblockPagerScrollLocked by mutableStateOf(false)
     var activeDynamicFieldContentVisible by mutableStateOf(true)
     var selectedCurrency by mutableStateOf<Currency?>(null)
     var isResourceConfigOpen by mutableStateOf(false)

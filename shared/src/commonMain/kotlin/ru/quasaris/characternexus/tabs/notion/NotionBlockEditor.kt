@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,6 +69,7 @@ fun NotionBlockEditor(
     isBasicMode: Boolean = false,
     isPlainTextMode: Boolean = false,
     onIsPlainTextModeChange: ((Boolean) -> Unit)? = null,
+    clickBelowAddsLine: Boolean = false,
     modifier: Modifier = Modifier,
     onRoll: (RollResult) -> Unit = {},
     scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
@@ -870,6 +873,35 @@ fun NotionBlockEditor(
 
                     Column(modifier = Modifier.fillMaxWidth()) {
                         RenderSubtree(parentKey = null, depth = 0)
+                    }
+
+                    if (clickBelowAddsLine && !isReorderMode) {
+                        val latestField by rememberUpdatedState(field)
+                        val latestOnFieldChange by rememberUpdatedState(onFieldChange)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 360.dp)
+                                .pointerInput(Unit) {
+                                    detectTapGestures {
+                                        val lastIdx = blocks.lastIndex
+                                        val target: NoteBlockState
+                                        if (lastIdx >= 0 && blocks[lastIdx].isTextLike && blocks[lastIdx].textContent.isNullOrEmpty()) {
+                                            target = blocks[lastIdx]
+                                        } else {
+                                            target = NoteBlockState(block = DynamicContentBlock.Text(""))
+                                            blocks.add(target)
+                                        }
+                                        activeKey = target.key
+                                        pendingFocusKey = target.key
+                                        pendingFocusOffset = 0
+                                        liveSelections[target.key] = TextRange(0)
+                                        val text = BlockContentParser.toText(blocks.map { it.block })
+                                        lastEmittedText = text
+                                        latestOnFieldChange(latestField.copy(content = text))
+                                    }
+                                }
+                        )
                     }
                 }
             }

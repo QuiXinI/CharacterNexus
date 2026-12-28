@@ -1974,7 +1974,8 @@ fun CharacterDetailMainContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = if (isDesktop) desktopPagerAlpha else mobilePagerAlpha },
-                        beyondViewportPageCount = 1
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = !state.statblockPagerScrollLocked
                     ) { page ->
                         val displayTab = currentTabs[page % currentTabs.size.coerceAtLeast(1)]
                         TabContent(

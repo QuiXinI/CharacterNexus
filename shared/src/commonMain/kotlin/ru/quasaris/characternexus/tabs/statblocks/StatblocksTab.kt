@@ -6,9 +6,19 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -27,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,10 +57,34 @@ import ru.quasaris.characternexus.backend.glossary.*
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.tabs.statblocks.editor.StatblockEditorScreen
 import ru.quasaris.characternexus.ui.CharacterDetailState
+import ru.quasaris.characternexus.ui.DiceRollAdvantagePopup
 import ru.quasaris.characternexus.ui.outerShadow
 import ru.quasaris.characternexus.util.generateUuid
 
 private const val PROFILE_SECTION_KEY = "__profile__"
+
+@Composable
+private fun Modifier.shieldStatblockSwipe(state: CharacterDetailState): Modifier {
+    val scrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                Offset(available.x, 0f)
+        }
+    }
+    DisposableEffect(state) {
+        onDispose { state.statblockPagerScrollLocked = false }
+    }
+    return this
+        .nestedScroll(scrollConnection)
+        .pointerInput(state) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                state.statblockPagerScrollLocked = true
+                waitForUpOrCancellation()
+                state.statblockPagerScrollLocked = false
+            }
+        }
+}
 
 private data class EditorSessionState(
     val initial: Statblock,
@@ -146,6 +183,7 @@ fun StatblocksTab(
             onDispose {
                 state.statblockOnAddItem = null
                 state.statblockOnToggleExpansion = null
+                state.statblockPagerScrollLocked = false
             }
         }
 
@@ -260,7 +298,7 @@ fun StatblocksTab(
 
                 Row(
                     modifier = Modifier
-                        .widthIn(max = 1200.dp)
+                        .fillMaxWidth()
                         .align(Alignment.CenterHorizontally)
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -311,28 +349,41 @@ fun StatblocksTab(
                     }
                 }
 
-                Box(modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
+                Box(modifier = Modifier.fillMaxWidth().align(Alignment.CenterHorizontally)) {
                     CreatureVitalsStrip(
                         sb = sb,
                         smap = accurateSmap,
                         onOpenHpDialog = { showHpDialog = true },
                         onRoll = onRoll,
-                        onUpdate = { transform -> updateInstance(sb.instanceId, transform) }
+                        onUpdate = { transform -> updateInstance(sb.instanceId, transform) },
+                        advantageLogic = state.advantageLogic,
+                        popupHazeState = popupHazeState ?: hazeState,
+                        settingsViewModel = settingsViewModel,
+                        modifier = Modifier.shieldStatblockSwipe(state)
                     )
                 }
 
                 AnimatedVisibility(
                     visible = statsExpanded,
-                    modifier = Modifier.widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth().align(Alignment.CenterHorizontally),
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    CreatureAbilitiesStrip(sb = sb, smap = accurateSmap, pb = pbCreature, onRoll = onRoll)
+                    CreatureAbilitiesStrip(
+                        sb = sb,
+                        smap = accurateSmap,
+                        pb = pbCreature,
+                        onRoll = onRoll,
+                        advantageLogic = state.advantageLogic,
+                        popupHazeState = popupHazeState ?: hazeState,
+                        settingsViewModel = settingsViewModel
+                    )
                 }
 
                 val customKeys = sb.customSections.map { StatblockSections.customKey(it.id) }
-                val chipKeys = StatblockSections.combatKeys + StatblockSections.TRAITS + customKeys + listOf(PROFILE_SECTION_KEY, StatblockSections.LORE, StatblockSections.LAIR)
-                val safeSelectedKey = if (selectedSectionKey in chipKeys) selectedSectionKey else StatblockSections.ACTIONS
+                val allChipKeys = StatblockSections.combatKeys + StatblockSections.TRAITS + customKeys + listOf(PROFILE_SECTION_KEY, StatblockSections.LORE, StatblockSections.LAIR)
+                val chipKeys = allChipKeys.filter { it == PROFILE_SECTION_KEY || sb.isSectionTabVisible(it) }
+                val safeSelectedKey = selectedSectionKey.takeIf { it in chipKeys } ?: chipKeys.first()
 
                 val chipListState = rememberLazyListState()
                 LaunchedEffect(safeSelectedKey, sb.instanceId) {
@@ -342,7 +393,7 @@ fun StatblocksTab(
 
                 LazyRow(
                     state = chipListState,
-                    modifier = Modifier.widthIn(max = 1200.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 10.dp, vertical = 4.dp).shieldStatblockSwipe(state),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -406,7 +457,7 @@ fun StatblocksTab(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Box(modifier = Modifier.widthIn(max = 1200.dp).fillMaxWidth().fillMaxHeight()) {
+                    Box(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
                     if (safeSelectedKey == PROFILE_SECTION_KEY) {
                         StatblockProfileMode(
                             sb = sb,
@@ -414,7 +465,10 @@ fun StatblocksTab(
                             isEditMode = isEditMode,
                             onRoll = onRoll,
                             onOpenEditor = { editorSession = EditorSessionState(sb.copy(), EditorSessionState.SessionMode.EDIT_INSTANCE_ON_SHEET) },
-                            onUpdate = { transform -> updateCurrent(transform) }
+                            onUpdate = { transform -> updateCurrent(transform) },
+                            advantageLogic = state.advantageLogic,
+                            popupHazeState = popupHazeState ?: hazeState,
+                            settingsViewModel = settingsViewModel
                         )
                     } else {
                         key(sb.instanceId, safeSelectedKey) {
@@ -893,12 +947,45 @@ private fun CreatureActionRow(
 }
 
 @Composable
+private fun StatblockAdvantagePopup(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onRollAdv: (AdvantageType) -> Unit,
+    hazeState: HazeState?,
+    settingsViewModel: SettingsViewModel?,
+    anchorSize: IntSize
+) {
+    if (show) {
+        val density = LocalDensity.current
+        val sizeModifier = if (anchorSize.width > 0 && anchorSize.height > 0) {
+            with(density) { Modifier.size(width = anchorSize.width.toDp(), height = anchorSize.height.toDp()) }
+        } else {
+            Modifier
+        }
+        DiceRollAdvantagePopup(
+            onAdvantage = { onRollAdv(AdvantageType.ADVANTAGE) },
+            onDisadvantage = { onRollAdv(AdvantageType.DISADVANTAGE) },
+            onDismiss = onDismiss,
+            hazeState = hazeState,
+            isOled = MaterialTheme.colorScheme.background == Color.Black,
+            settingsViewModel = settingsViewModel,
+            modifier = sizeModifier
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun CreatureVitalsStrip(
     sb: Statblock,
     smap: Map<String, String>,
     onOpenHpDialog: () -> Unit,
     onRoll: (RollResult) -> Unit,
-    onUpdate: ((Statblock) -> Statblock) -> Unit
+    onUpdate: ((Statblock) -> Statblock) -> Unit,
+    advantageLogic: AdvantageLogic,
+    popupHazeState: HazeState?,
+    settingsViewModel: SettingsViewModel?,
+    modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val maxHp = sb.resolvedMaxHp(smap)
@@ -908,7 +995,7 @@ private fun CreatureVitalsStrip(
     val initStatic = sb.resolvedInitiativeStatic(smap)
 
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 2.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -934,21 +1021,37 @@ private fun CreatureVitalsStrip(
             }
         }
 
-        Surface(
-            onClick = { onRoll(DiceRoller.roll(title = "${sb.name} — Инициатива", baseModifier = initB, stats = smap, sourceType = RollSourceType.OTHER)) },
-            shape = RoundedCornerShape(12.dp),
-            color = colorScheme.surfaceContainerHigh,
-            modifier = Modifier.height(34.dp)
-        ) {
-            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Иниц.", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, maxLines = 1)
-                Text(
-                    (if (initB >= 0) "+$initB" else "$initB") + (initStatic?.let { " ($it)" } ?: ""),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.tertiary,
-                    maxLines = 1
-                )
+        if (sb.showInitiative) {
+            var initAdvOpen by remember(sb.instanceId) { mutableStateOf(false) }
+            var initBtnSize by remember(sb.instanceId) { mutableStateOf(IntSize.Zero) }
+            fun rollInitiative(adv: AdvantageType) {
+                onRoll(DiceRoller.roll(title = "${sb.name} - Инициатива", baseModifier = initB, stats = smap, sourceType = RollSourceType.OTHER, advantageType = adv, advantageLogic = advantageLogic))
+            }
+            Box(modifier = Modifier.onSizeChanged { initBtnSize = it }) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(onClick = { rollInitiative(AdvantageType.NONE) }, onLongClick = { initAdvOpen = true })
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Иниц.", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(
+                            (if (initB >= 0) "+$initB" else "$initB") + (initStatic?.let { " ($it)" } ?: ""),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.tertiary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                StatblockAdvantagePopup(initAdvOpen, { initAdvOpen = false }, ::rollInitiative, popupHazeState, settingsViewModel, initBtnSize)
             }
         }
 
@@ -958,7 +1061,7 @@ private fun CreatureVitalsStrip(
             }
         }
 
-        if (sb.speeds.isNotEmpty()) {
+        if (sb.showSpeed && sb.speeds.isNotEmpty()) {
             Surface(shape = RoundedCornerShape(12.dp), color = colorScheme.surfaceContainerHigh, modifier = Modifier.height(34.dp)) {
                 Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
                     Text(
@@ -995,12 +1098,16 @@ private fun CreatureVitalsStrip(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CreatureAbilitiesStrip(
     sb: Statblock,
     smap: Map<String, String>,
     pb: Int,
-    onRoll: (RollResult) -> Unit
+    onRoll: (RollResult) -> Unit,
+    advantageLogic: AdvantageLogic,
+    popupHazeState: HazeState?,
+    settingsViewModel: SettingsViewModel?
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val checkBonusExtra = if (sb.checkBonusFormula.isBlank()) 0 else evaluateStatblockValue(sb.checkBonusFormula, smap, 0)
@@ -1022,27 +1129,45 @@ private fun CreatureAbilitiesStrip(
             stats.forEach { (ab, label) ->
                 val mod = ab.modifier() + checkBonusExtra
                 val saveB = ab.saveBonus(pb, saveBonusExtra, smap)
+                var checkAdvOpen by remember(sb.instanceId, label) { mutableStateOf(false) }
+                var saveAdvOpen by remember(sb.instanceId, label) { mutableStateOf(false) }
+                var checkBtnSize by remember(sb.instanceId, label) { mutableStateOf(IntSize.Zero) }
+                var saveBtnSize by remember(sb.instanceId, label) { mutableStateOf(IntSize.Zero) }
+                fun rollCheck(adv: AdvantageType) {
+                    onRoll(DiceRoller.roll(title = "${sb.name}: $label", baseModifier = mod, stats = smap, sourceType = RollSourceType.ABILITY, advantageType = adv, advantageLogic = advantageLogic))
+                }
+                fun rollSave(adv: AdvantageType) {
+                    onRoll(DiceRoller.roll(title = "${sb.name}: спас $label", baseModifier = saveB, stats = smap, sourceType = RollSourceType.SAVING_THROW, advantageType = adv, advantageLogic = advantageLogic))
+                }
                 Surface(shape = RoundedCornerShape(12.dp), color = colorScheme.surfaceContainerLow, modifier = Modifier.weight(1f)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                                .clickable {
-                                    onRoll(DiceRoller.roll(title = "${sb.name}: $label", baseModifier = mod, stats = smap, sourceType = RollSourceType.ABILITY))
-                                }
-                                .padding(vertical = 3.dp)
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colorScheme.onSurfaceVariant, maxLines = 1)
-                            Text(if (mod >= 0) "+$mod" else "$mod", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = colorScheme.onSurface, maxLines = 1)
+                        Box(modifier = Modifier.fillMaxWidth().onSizeChanged { checkBtnSize = it }) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                                    .combinedClickable(onClick = { rollCheck(AdvantageType.NONE) }, onLongClick = { checkAdvOpen = true })
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelMedium, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(if (mod >= 0) "+$mod" else "$mod", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = colorScheme.onSurface, maxLines = 1)
+                                Text("Знач. ${ab.score}", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            StatblockAdvantagePopup(checkAdvOpen, { checkAdvOpen = false }, ::rollCheck, popupHazeState, settingsViewModel, checkBtnSize)
                         }
                         Box(
-                            modifier = Modifier.fillMaxWidth().background(colorScheme.primaryContainer).clickable {
-                                onRoll(DiceRoller.roll(title = "${sb.name}: спас $label", baseModifier = saveB, stats = smap, sourceType = RollSourceType.SAVING_THROW))
-                            }.padding(vertical = 2.dp),
+                            modifier = Modifier.fillMaxWidth().onSizeChanged { saveBtnSize = it },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(if (saveB >= 0) "+$saveB" else "$saveB", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = colorScheme.onPrimaryContainer, maxLines = 1)
+                            Box(
+                                modifier = Modifier.fillMaxWidth().background(colorScheme.primaryContainer)
+                                    .combinedClickable(onClick = { rollSave(AdvantageType.NONE) }, onLongClick = { saveAdvOpen = true })
+                                    .padding(vertical = 7.dp).heightIn(min = 28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Спас ${if (saveB >= 0) "+$saveB" else "$saveB"}", style = MaterialTheme.typography.labelMedium, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colorScheme.onPrimaryContainer, maxLines = 1)
+                            }
+                            StatblockAdvantagePopup(saveAdvOpen, { saveAdvOpen = false }, ::rollSave, popupHazeState, settingsViewModel, saveBtnSize)
                         }
                     }
                 }
@@ -1101,7 +1226,7 @@ private fun CompactResourceTracker(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun StatblockProfileMode(
     sb: Statblock,
@@ -1109,7 +1234,10 @@ private fun StatblockProfileMode(
     isEditMode: Boolean,
     onRoll: (RollResult) -> Unit,
     onOpenEditor: () -> Unit,
-    onUpdate: ((Statblock) -> Statblock) -> Unit
+    onUpdate: ((Statblock) -> Statblock) -> Unit,
+    advantageLogic: AdvantageLogic,
+    popupHazeState: HazeState?,
+    settingsViewModel: SettingsViewModel?
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Column(
@@ -1129,15 +1257,31 @@ private fun StatblockProfileMode(
             ProfileGroup(title = "Навыки") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     sb.skills.forEach { sk ->
-                        val b = sk.resolvedBonus(smap)
-                        Surface(
-                            onClick = { onRoll(DiceRoller.roll(title = "${sb.name}: ${sk.name}", baseModifier = b, stats = smap, sourceType = RollSourceType.SKILL)) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = colorScheme.secondaryContainer
-                        ) {
-                            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("${sk.name} ${if (b >= 0) "+$b" else "$b"}", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSecondaryContainer, maxLines = 1)
-                                Icon(Icons.Default.Casino, contentDescription = "Бросок навыка", modifier = Modifier.size(14.dp), tint = colorScheme.onSecondaryContainer)
+                        key(sk.id) {
+                            val b = sk.resolvedBonus(smap)
+                            var skillAdvOpen by remember(sb.instanceId, sk.id) { mutableStateOf(false) }
+                            var skillBtnSize by remember(sb.instanceId, sk.id) { mutableStateOf(IntSize.Zero) }
+                            fun rollSkill(adv: AdvantageType) {
+                                onRoll(DiceRoller.roll(title = "${sb.name}: ${sk.name}", baseModifier = b, stats = smap, sourceType = RollSourceType.SKILL, advantageType = adv, advantageLogic = advantageLogic))
+                            }
+                            Box(modifier = Modifier.onSizeChanged { skillBtnSize = it }) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colorScheme.secondaryContainer
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .combinedClickable(onClick = { rollSkill(AdvantageType.NONE) }, onLongClick = { skillAdvOpen = true })
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("${sk.name} ${if (b >= 0) "+$b" else "$b"}", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSecondaryContainer, maxLines = 1)
+                                        Icon(Icons.Default.Casino, contentDescription = "Бросок навыка", modifier = Modifier.size(14.dp), tint = colorScheme.onSecondaryContainer)
+                                    }
+                                }
+                                StatblockAdvantagePopup(skillAdvOpen, { skillAdvOpen = false }, ::rollSkill, popupHazeState, settingsViewModel, skillBtnSize)
                             }
                         }
                     }
@@ -1163,6 +1307,26 @@ private fun StatblockProfileMode(
             ProfileGroup("Иммунитеты к состояниям") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     sb.conditionImmunities.forEach { tagPill(it, colorScheme.primaryContainer, colorScheme.onPrimaryContainer) }
+                }
+            }
+        }
+
+        if (sb.equipment.isNotBlank() || isEditMode) {
+            ProfileGroup("Снаряжение") {
+                if (isEditMode) {
+                    OutlinedTextField(
+                        value = sb.equipment,
+                        onValueChange = { v -> onUpdate { it.copy(equipment = v) } },
+                        label = { Text("Снаряжение", maxLines = 1) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    ru.quasaris.characternexus.tabs.RenderMarkdownContent(
+                        text = sb.equipment,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

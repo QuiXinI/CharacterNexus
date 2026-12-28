@@ -41,6 +41,7 @@ fun StatblockSectionField(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var isReorderMode by remember(field.id) { mutableStateOf(false) }
+    var isPlainTextMode by remember(field.id) { mutableStateOf(false) }
 
     LaunchedEffect(isReorderMode) {
         state?.activeDynamicFieldReorderMode = isReorderMode
@@ -86,8 +87,9 @@ fun StatblockSectionField(
                     onRoll = onRoll,
                     isDesktop = isDesktop,
                     scope = scope,
-                    isPlainTextMode = !isReorderMode,
-                    onIsPlainTextModeChange = { plain -> isReorderMode = !plain },
+                    isPlainTextMode = isPlainTextMode,
+                    onIsPlainTextModeChange = { plain -> isPlainTextMode = plain },
+                    clickBelowAddsLine = true,
                     bottomActionRow = null
                 )
             }

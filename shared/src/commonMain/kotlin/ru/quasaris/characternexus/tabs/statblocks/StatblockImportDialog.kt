@@ -9,6 +9,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
+import ru.quasaris.characternexus.tabs.HtmlToMarkdownParser
+import ru.quasaris.characternexus.tabs.notion.RichTextClipboardManager
+import ru.quasaris.characternexus.util.PlatformUtils
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +38,27 @@ fun StatblockImportDialog(
     var rawText by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<Statblock?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val clipboardManager = LocalClipboardManager.current
+    val richClipboard = remember(clipboardManager) { RichTextClipboardManager(clipboardManager) }
+
+    fun applyRawAndParse(text: String) {
+        rawText = text
+        runCatching { StatblockTextParser.parsePlainText(text) }
+            .onSuccess { parsed ->
+                if (parsed.name.isBlank()) {
+                    preview = null
+                    errorMessage = "Не удалось найти название существа в тексте."
+                } else {
+                    preview = parsed
+                    errorMessage = null
+                }
+            }
+            .onFailure { e ->
+                preview = null
+                errorMessage = e.message ?: "Ошибка разбора текста"
+            }
+    }
 
     StatblockGlassWindow(
         onDismiss = onDismiss,
@@ -65,6 +90,7 @@ fun StatblockImportDialog(
             }
         }
     ) {
+        CompositionLocalProvider(LocalClipboardManager provides richClipboard) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
@@ -78,10 +104,34 @@ fun StatblockImportDialog(
                 StatblockGlassCard(color = spec.cardColor) {
                     Text("Текст статблока", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "Вставьте текст статблока — шапка, характеристики и разделы способностей заполнятся автоматически.",
+                        "Вставьте текст статблока - шапка, характеристики и разделы способностей заполнятся автоматически.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant
                     )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorScheme.tertiaryContainer.copy(alpha = if (spec.active) 0.65f else 1f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                "Парсер текста не идеален и может что-то неправильно прочитать. После импорта обязательно проверьте заполненные поля и исправьте ошибки вручную.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = rawText,
                         onValueChange = { rawText = it },
@@ -89,30 +139,31 @@ fun StatblockImportDialog(
                         placeholder = { Text("Название существа\nТип и мировоззрение\nКД ...\nХиты ...", style = MaterialTheme.typography.bodyMedium) },
                         shape = RoundedCornerShape(12.dp)
                     )
-                    Button(
-                        onClick = {
-                            runCatching { StatblockTextParser.parsePlainText(rawText) }
-                                .onSuccess { parsed ->
-                                    if (parsed.name.isBlank()) {
-                                        preview = null
-                                        errorMessage = "Не удалось найти название существа в тексте."
-                                    } else {
-                                        preview = parsed
-                                        errorMessage = null
-                                    }
-                                }
-                                .onFailure { e ->
-                                    preview = null
-                                    errorMessage = e.message ?: "Ошибка разбора текста"
-                                }
-                        },
-                        enabled = rawText.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Разобрать текст", maxLines = 1)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                val clip = PlatformUtils.getClipboardContent()
+                                val html = clip?.htmlText
+                                val text = if (!html.isNullOrBlank()) HtmlToMarkdownParser.toMarkdown(html) else clip?.plainText.orEmpty()
+                                if (text.isNotBlank()) applyRawAndParse(text)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Вставить из буфера", maxLines = 1)
+                        }
+                        Button(
+                            onClick = { applyRawAndParse(rawText) },
+                            enabled = rawText.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Разобрать текст", maxLines = 1)
+                        }
                     }
                 }
 
@@ -163,6 +214,7 @@ fun StatblockImportDialog(
                     }
                 }
             }
+        }
         }
     }
 }

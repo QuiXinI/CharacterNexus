@@ -106,6 +106,15 @@ object StatblockContextFactory {
                 }
             }
         }
+
+        val baseKeys = keys.toList()
+        baseKeys.forEach { k ->
+            val value = get(k) ?: return@forEach
+            when {
+                k.startsWith("ВЛАД.") -> put("OWNR." + k.removePrefix("ВЛАД."), value)
+                k.startsWith("OWNER.") -> put("OWNR." + k.removePrefix("OWNER."), value)
+            }
+        }
     }
 
     fun buildStatblockStatsMap(

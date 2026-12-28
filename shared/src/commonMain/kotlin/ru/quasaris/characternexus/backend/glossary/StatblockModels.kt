@@ -150,6 +150,11 @@ data class Statblock(
     @SerialName("senses") val senses: String = "",
     @SerialName("passive_perception") val passivePerception: Int? = null,
     @SerialName("languages") val languages: String = "",
+    @SerialName("equipment") val equipment: String = "",
+
+    @SerialName("show_speed") val showSpeed: Boolean = true,
+    @SerialName("show_initiative") val showInitiative: Boolean = true,
+    @SerialName("hidden_sections") val hiddenSections: List<String> = emptyList(),
 
     @SerialName("legendary_uses_max") val legendaryUsesMax: Int = 0,
     @SerialName("legendary_uses_current") val legendaryUsesCurrent: Int = 0,
@@ -257,6 +262,8 @@ data class Statblock(
             } else this
         }
     }
+
+    fun isSectionTabVisible(key: String): Boolean = key !in hiddenSections
 
     fun sectionTitle(key: String): String = when (key) {
         in StatblockSections.defaultTitles -> StatblockSections.defaultTitles[key] ?: key

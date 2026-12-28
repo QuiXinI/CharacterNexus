@@ -13,7 +13,7 @@ internal class RichTextClipboardManager(
         val clip = PlatformUtils.getClipboardContent()
         if (!clip?.htmlText.isNullOrBlank()) {
             val md = HtmlToMarkdownParser.toMarkdown(clip.htmlText)
-            return MarkdownHelper.parseMarkdown(md)
+            return AnnotatedString(md)
         }
         return delegate.getText()
     }

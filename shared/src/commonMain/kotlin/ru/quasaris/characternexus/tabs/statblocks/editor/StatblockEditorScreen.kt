@@ -371,7 +371,8 @@ private fun removeTagId(text: String, tagName: String, id: String): String {
 private val OWNER_TOKEN_SUGGESTIONS = listOf(
     "[СИЛ]", "[ЛОВ]", "[ТЕЛ]", "[ИНТ]", "[МУД]", "[ХАР]", "[БМ]",
     "[ВЛАД.СИЛ]", "[ВЛАД.ЛОВ]", "[ВЛАД.ТЕЛ]", "[ВЛАД.ИНТ]", "[ВЛАД.МУД]", "[ВЛАД.ХАР]",
-    "[ВЛАД.БМ]", "[ВЛАД.УР]", "[ВЛАД.МАТКБ]", "[ВЛАД.МСЛ]", "[ВЛАД.КД]", "[ВЛАД.ХП]"
+    "[ВЛАД.БМ]", "[ВЛАД.УР]", "[ВЛАД.МАТКБ]", "[ВЛАД.МСЛ]", "[ВЛАД.КД]", "[ВЛАД.ХП]",
+    "[OWNR.СИЛ]", "[OWNR.БМ]", "[OWNR.УР]"
 )
 
 private fun appendToken(current: String, token: String): String {
@@ -566,7 +567,7 @@ private fun BasicsTab(
     SectionCard(
         "Боевые показатели",
         glass,
-        subtitle = "Число, формула или кубы — в одном поле. Кнопка Σ добавляет токены владельца [ВЛАД.*]."
+        subtitle = "Число, формула или кубы - в одном поле. Кнопка Σ добавляет токены владельца [ВЛАД.*] или [OWNR.*]."
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val cols = if (maxWidth >= 760.dp) 4 else 2
@@ -590,6 +591,17 @@ private fun BasicsTab(
             onValueChange = { v -> onUpdate { it.copy(hpFormula = v) } },
             placeholder = "Например: 10к8 + 20"
         )
+    }
+
+    SectionCard("Видимость показателей на листе", glass) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Показывать скорость", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(checked = draft.showSpeed, onCheckedChange = { v -> onUpdate { it.copy(showSpeed = v) } })
+        }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Показывать инициативу", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(checked = draft.showInitiative, onCheckedChange = { v -> onUpdate { it.copy(showInitiative = v) } })
+        }
     }
 
     SectionCard("Скорости", glass) {
@@ -845,6 +857,18 @@ private fun ProfileTab(
         }
     }
 
+    SectionCard("Снаряжение", glass) {
+        OutlinedTextField(
+            value = draft.equipment,
+            onValueChange = { v -> onUpdate { it.copy(equipment = v) } },
+            label = { Text("Снаряжение существа", maxLines = 1) },
+            placeholder = { Text("Кольчуга, длинный меч, 25 стрел...") },
+            minLines = 2,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
     StringChipGroupEditor("Сопротивления", draft.damageResistances, DAMAGE_TYPES_RU, colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageResistances = list) } }
     StringChipGroupEditor("Иммунитеты к урону", draft.damageImmunities, DAMAGE_TYPES_RU, colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageImmunities = list) } }
     StringChipGroupEditor("Иммунитеты к состояниям", draft.conditionImmunities, CONDITIONS_RU, colorScheme.primaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(conditionImmunities = list) } }
@@ -944,6 +968,23 @@ private fun SectionsTab(
     val sectionTitle = draft.sectionTitle(safeKey)
     val field = draft.fieldForSection(safeKey)
     val innerHaze = LocalStatblockInnerHaze.current
+
+    SectionCard("Вкладки на листе персонажа", glass, subtitle = "Скрытые разделы не занимают место на вкладке, но их текст сохраняется.") {
+        allKeys.forEach { key ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(draft.sectionTitle(key), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Switch(
+                    checked = draft.isSectionTabVisible(key),
+                    onCheckedChange = { visible ->
+                        onUpdate { d ->
+                            val updated = if (visible) d.hiddenSections - key else (d.hiddenSections + key).distinct()
+                            d.copy(hiddenSections = updated)
+                        }
+                    }
+                )
+            }
+        }
+    }
 
     SectionCard("Разделы", glass) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
