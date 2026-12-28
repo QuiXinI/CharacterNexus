@@ -1675,6 +1675,8 @@ fun CharacterDetailMainContent(
         }
     }
 
+    val statblockOverlayHost = remember { ru.quasaris.characternexus.tabs.statblocks.StatblockDesktopOverlayHost() }
+    CompositionLocalProvider(ru.quasaris.characternexus.tabs.statblocks.LocalStatblockDesktopOverlayHost provides statblockOverlayHost) {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -2033,7 +2035,16 @@ fun CharacterDetailMainContent(
                     )
                 }
             }
+
+            if (isDesktop) {
+                statblockOverlayHost.content?.let { overlayContent ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        overlayContent()
+                    }
+                }
+            }
         }
+    }
     }
 }
 

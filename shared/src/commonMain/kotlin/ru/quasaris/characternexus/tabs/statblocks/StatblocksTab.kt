@@ -90,7 +90,7 @@ fun StatblocksTab(
         val libraryManager = remember(effectiveModuleManager) { StatblockManager(moduleManager = effectiveModuleManager) }
         val repository = remember(spellbookManager) { GlossaryRepository(spellbookManager ?: SpellbookManager()) }
 
-        val windowHaze = popupHazeState ?: hazeState
+        val windowHaze = if (isDesktop) hazeState else (popupHazeState ?: hazeState)
         val glass = rememberStatblockGlassSpec(hazeState = windowHaze, settingsViewModel = settingsViewModel)
 
         val statblocks = state.statblocks
@@ -510,6 +510,7 @@ fun StatblocksTab(
             }
 
             // Все окна ниже Column, чтобы ранний return@Column в пустом состоянии их не пропускал
+            val windowsContent: @Composable BoxScope.() -> Unit = {
             editorSession?.let { session ->
                 key(session.mode, session.initial.id, session.initial.instanceId) {
                     StatblockEditorScreen(
@@ -554,8 +555,8 @@ fun StatblocksTab(
                         settingsViewModel = settingsViewModel,
                         onRoll = onRoll,
                         isDesktop = isDesktop,
-                        hazeState = hazeState,
-                        popupHazeState = popupHazeState
+                        hazeState = windowHaze,
+                        popupHazeState = if (isDesktop) null else popupHazeState
                     )
                 }
             }
@@ -566,7 +567,8 @@ fun StatblocksTab(
                     onDismiss = { showCreatureWindow = false },
                     title = "Существа на листе",
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 ) {
                     Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
                         Column(
@@ -644,7 +646,8 @@ fun StatblocksTab(
                     onDismiss = { showAddWindow = false },
                     title = "Добавить статблок",
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 ) {
                     Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
                         StatblockGlassCard(color = glass.cardColor, modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
@@ -682,7 +685,8 @@ fun StatblocksTab(
                         editorSession = EditorSessionState(Statblock(name = ""), EditorSessionState.SessionMode.CREATE_TO_LIBRARY_AND_SHEET)
                     },
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 )
             }
 
@@ -699,7 +703,8 @@ fun StatblocksTab(
                     spec = glass,
                     isDestructive = true,
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 )
             }
 
@@ -728,7 +733,8 @@ fun StatblocksTab(
                     onDismiss = { confirmSyncFromLibrary = false },
                     spec = glass,
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 )
             }
 
@@ -761,6 +767,7 @@ fun StatblocksTab(
                     spec = glass,
                     hazeState = windowHaze,
                     settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop,
                     customContent = {
                         OutlinedTextField(
                             value = nameInput,
@@ -789,7 +796,8 @@ fun StatblocksTab(
                     spec = glass,
                     isDestructive = true,
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 )
             }
 
@@ -811,8 +819,29 @@ fun StatblocksTab(
                     },
                     onDismiss = { showHpDialog = false },
                     hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = !isDesktop
                 )
+            }
+            }
+
+            val desktopOverlayHost = LocalStatblockDesktopOverlayHost.current
+            if (isDesktop && desktopOverlayHost != null) {
+                val overlayOwner = remember { Any() }
+                SideEffect {
+                    desktopOverlayHost.owner = overlayOwner
+                    desktopOverlayHost.content = windowsContent
+                }
+                DisposableEffect(desktopOverlayHost, overlayOwner) {
+                    onDispose {
+                        if (desktopOverlayHost.owner === overlayOwner) {
+                            desktopOverlayHost.content = null
+                            desktopOverlayHost.owner = null
+                        }
+                    }
+                }
+            } else {
+                windowsContent()
             }
         }
     }
@@ -1203,7 +1232,8 @@ private fun HpAdjustWindow(
     onApply: (Int, Int) -> Unit,
     onDismiss: () -> Unit,
     hazeState: HazeState?,
-    settingsViewModel: SettingsViewModel?
+    settingsViewModel: SettingsViewModel?,
+    wrapInDialog: Boolean = true
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val spec = rememberStatblockGlassSpec(hazeState = hazeState, settingsViewModel = settingsViewModel)
@@ -1218,6 +1248,7 @@ private fun HpAdjustWindow(
         title = "Хиты существа",
         hazeState = hazeState,
         settingsViewModel = settingsViewModel,
+        wrapInDialog = wrapInDialog,
         bottomBar = {
             StatblockGlassBottomButton(
                 text = "Применить",
@@ -1319,7 +1350,8 @@ private fun LibraryStatblockPickerDialog(
     onEditTemplate: (Statblock) -> Unit,
     onCreateNew: () -> Unit,
     hazeState: HazeState?,
-    settingsViewModel: SettingsViewModel?
+    settingsViewModel: SettingsViewModel?,
+    wrapInDialog: Boolean = true
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val glass = rememberStatblockGlassSpec(hazeState = hazeState, settingsViewModel = settingsViewModel)
@@ -1339,6 +1371,7 @@ private fun LibraryStatblockPickerDialog(
         title = "Библиотека статблоков",
         hazeState = hazeState,
         settingsViewModel = settingsViewModel,
+        wrapInDialog = wrapInDialog,
         bottomBar = {
             Button(
                 onClick = onCreateNew,

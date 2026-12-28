@@ -228,7 +228,8 @@ fun StatblockEditorScreen(
                     }
                 },
                 hazeState = nestedDialogHaze,
-                settingsViewModel = settingsViewModel
+                settingsViewModel = settingsViewModel,
+                wrapInDialog = wrapInDialog
             )
         }
 

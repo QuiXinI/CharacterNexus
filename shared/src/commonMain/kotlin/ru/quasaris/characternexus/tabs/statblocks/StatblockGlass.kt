@@ -1,6 +1,8 @@
 package ru.quasaris.characternexus.tabs.statblocks
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,13 @@ import ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius
 import ru.quasaris.characternexus.ui.theme.rememberEffectiveHazeStyle
 
 val LocalStatblockInnerHaze = staticCompositionLocalOf<HazeState?> { null }
+
+class StatblockDesktopOverlayHost {
+    var content by mutableStateOf<(@Composable BoxScope.() -> Unit)?>(null)
+    var owner: Any? = null
+}
+
+val LocalStatblockDesktopOverlayHost = staticCompositionLocalOf<StatblockDesktopOverlayHost?> { null }
 
 @Immutable
 data class StatblockGlassSpec(
@@ -158,7 +167,15 @@ fun StatblockGlassWindow(
             contentBlock()
         }
     } else {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
             contentBlock()
         }
     }
@@ -221,6 +238,7 @@ fun StatblockGlassAlertDialog(
     confirmEnabled: Boolean = true,
     hazeState: HazeState? = spec.hazeState,
     settingsViewModel: SettingsViewModel? = null,
+    wrapInDialog: Boolean = true,
     customContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -228,7 +246,8 @@ fun StatblockGlassAlertDialog(
         onDismiss = onDismiss,
         title = title,
         hazeState = hazeState,
-        settingsViewModel = settingsViewModel
+        settingsViewModel = settingsViewModel,
+        wrapInDialog = wrapInDialog
     ) {
         Box(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
             Surface(

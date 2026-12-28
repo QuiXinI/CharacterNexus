@@ -25,7 +25,8 @@ fun StatblockImportDialog(
     onDismiss: () -> Unit,
     onApply: (Statblock) -> Unit,
     hazeState: HazeState? = null,
-    settingsViewModel: SettingsViewModel? = null
+    settingsViewModel: SettingsViewModel? = null,
+    wrapInDialog: Boolean = true
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val spec = rememberStatblockGlassSpec(hazeState = hazeState, settingsViewModel = settingsViewModel)
@@ -39,6 +40,7 @@ fun StatblockImportDialog(
         title = "Импорт из текста",
         hazeState = hazeState,
         settingsViewModel = settingsViewModel,
+        wrapInDialog = wrapInDialog,
         bottomBar = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
