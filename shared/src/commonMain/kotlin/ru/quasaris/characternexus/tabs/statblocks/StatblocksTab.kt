@@ -607,11 +607,13 @@ fun StatblocksTab(
 
             // Все окна ниже Column, чтобы ранний return@Column в пустом состоянии их не пропускал
             val windowsContent: @Composable BoxScope.() -> Unit = {
+            StatblockModalStackHost {
             editorSession?.let { session ->
                 key(session.mode, session.initial.id, session.initial.instanceId) {
                     StatblockEditorScreen(
                         initial = session.initial,
                         onDismiss = { editorSession = null },
+                        state = state,
                         onSave = { saved ->
                             when (session.mode) {
                                 EditorSessionState.SessionMode.CREATE_TO_LIBRARY_AND_SHEET -> {
@@ -932,6 +934,7 @@ fun StatblocksTab(
                         isDesktop = isDesktop
                     )
                 }
+            }
             }
             }
 

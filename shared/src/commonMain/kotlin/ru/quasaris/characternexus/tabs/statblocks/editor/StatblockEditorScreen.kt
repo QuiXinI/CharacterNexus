@@ -33,11 +33,13 @@ import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassSpec
 import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassWindow
 import ru.quasaris.characternexus.tabs.statblocks.StatblockImportDialog
 import ru.quasaris.characternexus.tabs.statblocks.StatblockInfoBlockEditorOverlay
+import ru.quasaris.characternexus.tabs.statblocks.StatblockModalStackHost
 import ru.quasaris.characternexus.tabs.statblocks.StatblockSectionField
 import ru.quasaris.characternexus.tabs.statblocks.StatblockSpellPickDialog
 import ru.quasaris.characternexus.tabs.statblocks.rememberStatblockGlassSpec
 import ru.quasaris.characternexus.tabs.statblocks.statblockCardShadow
 import ru.quasaris.characternexus.ui.CharacterDetailState
+import ru.quasaris.characternexus.ui.components.SectionOverlay
 import ru.quasaris.characternexus.util.generateUuid
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -128,252 +130,283 @@ fun StatblockEditorScreen(
             characterLevel = StatblockContextFactory.characterLevelOf(draft)
         )
 
-        StatblockGlassWindow(
-            onDismiss = { requestClose() },
-            title = "Редактор",
-            hazeState = windowHaze,
-            settingsViewModel = settingsViewModel,
-            wrapInDialog = wrapInDialog,
-            tabs = {
-                val tabs = listOf("Основное", "Характеристики", "Профиль", "Разделы", "Магия")
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    PrimaryScrollableTabRow(
-                        selectedTabIndex = selectedTab,
-                        modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth(),
-                        containerColor = Color.Transparent,
-                        edgePadding = 16.dp,
-                        divider = {}
-                    ) {
-                        tabs.forEachIndexed { index, label ->
-                            Tab(
-                                selected = selectedTab == index,
-                                onClick = { selectedTab = index },
-                                text = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-            },
-            actions = {
-                IconButton(onClick = { showImportDialog = true }, modifier = Modifier.size(44.dp)) {
-                    Icon(Icons.Default.ContentPaste, contentDescription = "Импорт из текста", tint = colorScheme.primary)
-                }
-                if (onSaveToLibrary != null) {
-                    IconButton(
-                        onClick = { onSaveToLibrary(draft); isDirty = false },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(Icons.Default.BookmarkAdd, contentDescription = "Сохранить шаблон в библиотеку", tint = colorScheme.primary)
-                    }
-                }
-                Button(
-                    onClick = { onSave(draft); isDirty = false; onDismiss() },
-                    modifier = Modifier.padding(start = 4.dp, end = 12.dp).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Сохранить", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 1040.dp)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    when (selectedTab) {
-                        0 -> BasicsTab(
-                            draft = draft,
-                            onUpdate = ::updateDraft,
-                            previewStatsMap = previewStatsMap,
-                            glass = glass,
-                            onOpenImport = { showImportDialog = true }
-                        )
-                        1 -> AbilitiesTab(draft = draft, onUpdate = ::updateDraft, previewStatsMap = previewStatsMap, pb = previewPb, glass = glass)
-                        2 -> ProfileTab(draft = draft, onUpdate = ::updateDraft, glass = glass)
-                        3 -> SectionsTab(
-                            draft = draft,
-                            onUpdate = ::updateDraft,
-                            previewStatsMap = previewStatsMap,
-                            scope = draftScope,
-                            state = state,
-                            settingsViewModel = settingsViewModel,
-                            onRoll = onRoll,
-                            isDesktop = isDesktop,
-                            glass = glass,
-                            onEditInfoBlock = { localInfoEdit = it }
-                        )
-                        4 -> MagicAndTrackersTab(
-                            draft = draft,
-                            onUpdate = ::updateDraft,
-                            glass = glass,
-                            onEditResource = { localEditResource = it },
-                            onEditAttack = { localEditAttack = it }
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-            }
-        }
+        val dialogBackdropHaze = if (wrapInDialog) nestedDialogHaze else windowHaze
 
-        if (showImportDialog) {
-            StatblockImportDialog(
-                onDismiss = { showImportDialog = false },
-                onApply = { parsed ->
-                    updateDraft { current ->
-                        parsed.copy(
-                            id = current.id,
-                            instanceId = current.instanceId,
-                            sourceStatblockId = current.sourceStatblockId,
-                            sourceModuleId = current.sourceModuleId,
-                            isInLair = current.isInLair
-                        )
+        StatblockModalStackHost {
+            StatblockGlassWindow(
+                onDismiss = { requestClose() },
+                title = "Редактор",
+                hazeState = windowHaze,
+                settingsViewModel = settingsViewModel,
+                wrapInDialog = wrapInDialog,
+                tabs = {
+                    val tabs = listOf("Основное", "Характеристики", "Профиль", "Разделы", "Магия")
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        PrimaryScrollableTabRow(
+                            selectedTabIndex = selectedTab,
+                            modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth(),
+                            containerColor = Color.Transparent,
+                            edgePadding = 16.dp,
+                            divider = {}
+                        ) {
+                            tabs.forEachIndexed { index, label ->
+                                Tab(
+                                    selected = selectedTab == index,
+                                    onClick = { selectedTab = index },
+                                    text = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) }
+                                )
+                            }
+                        }
                     }
                 },
-                hazeState = nestedDialogHaze,
-                settingsViewModel = settingsViewModel,
-                wrapInDialog = wrapInDialog
-            )
-        }
-
-        localEditAttack?.let { editAtk ->
-            key(editAtk.id) {
-                AttackConfigDialog(
-                    attack = editAtk,
-                    proficiencyBonus = previewPb,
-                    attributeModifiers = previewAttrMods,
-                    onDismiss = { localEditAttack = null },
-                    onSave = { updated ->
-                        localEditAttack = updated
-                        updateDraft { d ->
-                            val list = if (d.attacks.any { it.id == updated.id }) d.attacks.map { if (it.id == updated.id) updated else it } else d.attacks + updated
-                            d.copy(attacks = list)
+                actions = {
+                    IconButton(onClick = { showImportDialog = true }, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.ContentPaste, contentDescription = "Импорт из текста", tint = colorScheme.primary)
+                    }
+                    if (onSaveToLibrary != null) {
+                        IconButton(
+                            onClick = { onSaveToLibrary(draft); isDirty = false },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Default.BookmarkAdd, contentDescription = "Сохранить шаблон в библиотеку", tint = colorScheme.primary)
                         }
-                    },
-                    onDelete = { deleted ->
-                        updateDraft { d ->
-                            d.copy(attacks = d.attacks.filterNot { it.id == deleted.id })
-                                .mapAllFields { n -> n.copy(content = removeTagId(n.content, "Атака", deleted.id)) }
+                    }
+                    Button(
+                        onClick = { onSave(draft); isDirty = false; onDismiss() },
+                        modifier = Modifier.padding(start = 4.dp, end = 12.dp).height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Сохранить", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 1040.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        when (selectedTab) {
+                            0 -> BasicsTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                previewStatsMap = previewStatsMap,
+                                glass = glass,
+                                wrapInDialog = wrapInDialog,
+                                onOpenImport = { showImportDialog = true }
+                            )
+                            1 -> AbilitiesTab(draft = draft, onUpdate = ::updateDraft, previewStatsMap = previewStatsMap, pb = previewPb, glass = glass, wrapInDialog = wrapInDialog)
+                            2 -> ProfileTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                glass = glass,
+                                wrapInDialog = wrapInDialog
+                            )
+                            3 -> SectionsTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                previewStatsMap = previewStatsMap,
+                                scope = draftScope,
+                                state = state,
+                                settingsViewModel = settingsViewModel,
+                                onRoll = onRoll,
+                                isDesktop = isDesktop,
+                                glass = glass,
+                                onEditInfoBlock = { localInfoEdit = it }
+                            )
+                            4 -> MagicAndTrackersTab(
+                                draft = draft,
+                                onUpdate = ::updateDraft,
+                                glass = glass,
+                                onEditResource = { localEditResource = it },
+                                onEditAttack = { localEditAttack = it }
+                            )
                         }
-                        localEditAttack = null
-                    },
-                    onRemoveFromTab = null,
-                    forceBlurEnabled = true,
-                    settingsViewModel = settingsViewModel,
-                    stats = previewStatsMap,
-                    spellSettings = effectiveDraftSpellSettings,
-                    spellbookManager = spellbookManager,
-                    existingAttacks = draft.attacks,
-                    isDesktop = false,
-                    hazeState = nestedDialogHaze,
-                    resources = draft.resources,
-                    onUpdateResource = { res ->
-                        updateDraft { d ->
-                            val list = if (d.resources.any { it.id == res.id }) d.resources.map { if (it.id == res.id) res else it } else d.resources + res
-                            d.copy(resources = list)
-                        }
-                    },
-                    onCreateResource = { name ->
-                        val res = DynamicContentBlock.Resource(name = name, current = "1", max = "1", id = generateUuid())
-                        updateDraft { d -> d.copy(resources = d.resources + res) }
-                        res
-                    },
-                    isStatblock = true
-                )
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
             }
-        }
 
-        localEditResource?.let { editRes ->
-            key(editRes.id) {
-                ResourceConfigDialog(
-                    resource = editRes,
-                    onDismiss = { localEditResource = null },
-                    onSave = { updated ->
-                        localEditResource = updated
-                        updateDraft { d ->
-                            val list = if (d.resources.any { it.id == updated.id }) d.resources.map { if (it.id == updated.id) updated else it } else d.resources + updated
-                            d.copy(resources = list)
-                        }
-                    },
-                    onDelete = { deleted ->
-                        updateDraft { d ->
-                            d.copy(resources = d.resources.filterNot { it.id == deleted.id })
-                                .mapAllFields { n -> n.copy(content = removeTagId(n.content, "Ресурс", deleted.id)) }
-                        }
-                        localEditResource = null
-                    },
-                    forceBlurEnabled = true,
-                    settingsViewModel = settingsViewModel,
-                    isDesktop = false,
-                    hazeState = nestedDialogHaze,
-                    owner = null
-                )
-            }
-        }
-
-        localSpellPick?.let { pick ->
-            key(pick.block.id, pick.initialTab) {
-                val sset = StatblockContextFactory.effectiveSpellSettingsOf(draft)
-                StatblockSpellPickDialog(
-                    request = StatblockSpellPickRequest(
-                        block = pick.block,
-                        initialTab = pick.initialTab,
-                        ownerInstanceId = null,
-                        ownerSpellOverrides = sset.spellOverrides,
-                        ownerSpellSettings = draft.spellSettings,
-                        statsMap = previewStatsMap,
-                        characterLevel = StatblockContextFactory.characterLevelOf(draft),
-                        onResult = { newId -> pick.onResult(newId) }
-                    ),
-                    onDismiss = { localSpellPick = null },
-                    onSaveSpellToOwner = { sp ->
-                        updateDraft { d ->
-                            val list = if (d.spells.any { it.id == sp.id }) d.spells.map { if (it.id == sp.id) sp else it } else d.spells + sp
-                            d.copy(
-                                spells = list,
-                                spellSettings = d.spellSettings.copy(spellOverrides = d.spellSettings.spellOverrides + (sp.id to sp))
+            if (showImportDialog) {
+                StatblockImportDialog(
+                    onDismiss = { showImportDialog = false },
+                    onApply = { parsed ->
+                        updateDraft { current ->
+                            parsed.copy(
+                                id = current.id,
+                                instanceId = current.instanceId,
+                                sourceStatblockId = current.sourceStatblockId,
+                                sourceModuleId = current.sourceModuleId,
+                                isInLair = current.isInLair
                             )
                         }
                     },
-                    spellbookManager = defaultSpellbookManager,
-                    onRoll = onRoll,
-                    forceBlurEnabled = true,
-                    hazeState = nestedDialogHaze,
-                    settingsViewModel = settingsViewModel
-                )
-            }
-        }
-
-        localInfoEdit?.let { req ->
-            key(req.infoBlock.id) {
-                StatblockInfoBlockEditorOverlay(
-                    request = req,
-                    onDismiss = { localInfoEdit = null },
-                    hazeState = if (wrapInDialog) nestedDialogHaze else windowHaze,
+                    hazeState = dialogBackdropHaze,
                     settingsViewModel = settingsViewModel,
-                    forceBlurEnabled = forceBlurEnabled,
-                    isDesktop = isDesktop
+                    wrapInDialog = wrapInDialog
                 )
             }
-        }
 
-        if (confirmDiscard) {
-            StatblockGlassAlertDialog(
-                title = "Закрыть без сохранения?",
-                text = "Несохранённые изменения статблока будут потеряны.",
-                confirmText = "Не сохранять",
-                onConfirm = { confirmDiscard = false; onDismiss() },
-                onDismiss = { confirmDiscard = false },
-                spec = glass,
-                dismissText = "Остаться",
-                isDestructive = true,
-                hazeState = nestedDialogHaze,
-                settingsViewModel = settingsViewModel
-            )
+            localEditAttack?.let { editAtk ->
+                key(editAtk.id) {
+                    val editor: @Composable () -> Unit = {
+                        AttackConfigDialog(
+                            attack = editAtk,
+                            proficiencyBonus = previewPb,
+                            attributeModifiers = previewAttrMods,
+                            onDismiss = { localEditAttack = null },
+                            onSave = { updated ->
+                                localEditAttack = updated
+                                updateDraft { d ->
+                                    val list = if (d.attacks.any { it.id == updated.id }) d.attacks.map { if (it.id == updated.id) updated else it } else d.attacks + updated
+                                    d.copy(attacks = list)
+                                }
+                            },
+                            onDelete = { deleted ->
+                                updateDraft { d ->
+                                    d.copy(attacks = d.attacks.filterNot { it.id == deleted.id })
+                                        .mapAllFields { n -> n.copy(content = removeTagId(n.content, "Атака", deleted.id)) }
+                                }
+                                localEditAttack = null
+                            },
+                            onRemoveFromTab = null,
+                            forceBlurEnabled = forceBlurEnabled,
+                            settingsViewModel = settingsViewModel,
+                            stats = previewStatsMap,
+                            spellSettings = effectiveDraftSpellSettings,
+                            spellbookManager = spellbookManager,
+                            existingAttacks = draft.attacks,
+                            isDesktop = isDesktop,
+                            hazeState = dialogBackdropHaze,
+                            resources = draft.resources,
+                            onUpdateResource = { res ->
+                                updateDraft { d ->
+                                    val list = if (d.resources.any { it.id == res.id }) d.resources.map { if (it.id == res.id) res else it } else d.resources + res
+                                    d.copy(resources = list)
+                                }
+                            },
+                            onCreateResource = { name ->
+                                val res = DynamicContentBlock.Resource(name = name, current = "1", max = "1", id = generateUuid())
+                                updateDraft { d -> d.copy(resources = d.resources + res) }
+                                res
+                            },
+                            isStatblock = true,
+                            blurTintAlpha = 0.45f
+                        )
+                    }
+                    if (isDesktop) {
+                        SectionOverlay(visible = true, onDismiss = { localEditAttack = null }, hazeState = windowHaze, fullSize = true) {
+                            editor()
+                        }
+                    } else {
+                        editor()
+                    }
+                }
+            }
+
+            localEditResource?.let { editRes ->
+                key(editRes.id) {
+                    val editor: @Composable () -> Unit = {
+                        ResourceConfigDialog(
+                            resource = editRes,
+                            onDismiss = { localEditResource = null },
+                            onSave = { updated ->
+                                localEditResource = updated
+                                updateDraft { d ->
+                                    val list = if (d.resources.any { it.id == updated.id }) d.resources.map { if (it.id == updated.id) updated else it } else d.resources + updated
+                                    d.copy(resources = list)
+                                }
+                            },
+                            onDelete = { deleted ->
+                                updateDraft { d ->
+                                    d.copy(resources = d.resources.filterNot { it.id == deleted.id })
+                                        .mapAllFields { n -> n.copy(content = removeTagId(n.content, "Ресурс", deleted.id)) }
+                                }
+                                localEditResource = null
+                            },
+                            forceBlurEnabled = forceBlurEnabled,
+                            settingsViewModel = settingsViewModel,
+                            isDesktop = isDesktop,
+                            hazeState = dialogBackdropHaze,
+                            owner = state
+                        )
+                    }
+                    if (isDesktop) {
+                        SectionOverlay(visible = true, onDismiss = { localEditResource = null }, hazeState = windowHaze, fullSize = true) {
+                            editor()
+                        }
+                    } else {
+                        editor()
+                    }
+                }
+            }
+
+            localSpellPick?.let { pick ->
+                key(pick.block.id, pick.initialTab) {
+                    val sset = StatblockContextFactory.effectiveSpellSettingsOf(draft)
+                    StatblockSpellPickDialog(
+                        request = StatblockSpellPickRequest(
+                            block = pick.block,
+                            initialTab = pick.initialTab,
+                            ownerInstanceId = null,
+                            ownerSpellOverrides = sset.spellOverrides,
+                            ownerSpellSettings = draft.spellSettings,
+                            statsMap = previewStatsMap,
+                            characterLevel = StatblockContextFactory.characterLevelOf(draft),
+                            onResult = { newId -> pick.onResult(newId) }
+                        ),
+                        onDismiss = { localSpellPick = null },
+                        onSaveSpellToOwner = { sp ->
+                            updateDraft { d ->
+                                val list = if (d.spells.any { it.id == sp.id }) d.spells.map { if (it.id == sp.id) sp else it } else d.spells + sp
+                                d.copy(
+                                    spells = list,
+                                    spellSettings = d.spellSettings.copy(spellOverrides = d.spellSettings.spellOverrides + (sp.id to sp))
+                                )
+                            }
+                        },
+                        spellbookManager = defaultSpellbookManager,
+                        onRoll = onRoll,
+                        forceBlurEnabled = forceBlurEnabled,
+                        hazeState = dialogBackdropHaze,
+                        settingsViewModel = settingsViewModel,
+                        wrapInDialog = wrapInDialog
+                    )
+                }
+            }
+
+            localInfoEdit?.let { req ->
+                key(req.infoBlock.id) {
+                    StatblockInfoBlockEditorOverlay(
+                        request = req,
+                        onDismiss = { localInfoEdit = null },
+                        hazeState = dialogBackdropHaze,
+                        settingsViewModel = settingsViewModel,
+                        forceBlurEnabled = forceBlurEnabled,
+                        isDesktop = isDesktop
+                    )
+                }
+            }
+
+            if (confirmDiscard) {
+                StatblockGlassAlertDialog(
+                    title = "Закрыть без сохранения?",
+                    text = "Несохранённые изменения статблока будут потеряны.",
+                    confirmText = "Не сохранять",
+                    onConfirm = { confirmDiscard = false; onDismiss() },
+                    onDismiss = { confirmDiscard = false },
+                    spec = glass,
+                    dismissText = "Остаться",
+                    isDestructive = true,
+                    hazeState = dialogBackdropHaze,
+                    settingsViewModel = settingsViewModel,
+                    wrapInDialog = wrapInDialog
+                )
+            }
         }
     }
 }
@@ -403,7 +436,7 @@ private fun appendToken(current: String, token: String): String {
 }
 
 @Composable
-private fun TokenPickerButton(value: String, onValueChange: (String) -> Unit) {
+private fun TokenPickerButton(value: String, onValueChange: (String) -> Unit, wrapInDialog: Boolean = true) {
     val colorScheme = MaterialTheme.colorScheme
     var expanded by remember { mutableStateOf(false) }
     Box(
@@ -417,7 +450,8 @@ private fun TokenPickerButton(value: String, onValueChange: (String) -> Unit) {
             onDismiss = { expanded = false },
             title = "Вставить токен",
             hazeState = LocalStatblockInnerHaze.current,
-            settingsViewModel = null
+            settingsViewModel = null,
+            wrapInDialog = wrapInDialog
         ) {
             Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
                 StatblockGlassCard(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
@@ -450,7 +484,8 @@ private fun FormulaField(
     statsMap: Map<String, String>,
     fallback: Int,
     modifier: Modifier = Modifier,
-    placeholder: String = ""
+    placeholder: String = "",
+    wrapInDialog: Boolean = true
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val showResult = remember(value) {
@@ -465,7 +500,7 @@ private fun FormulaField(
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         placeholder = { if (placeholder.isNotBlank()) Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
-        trailingIcon = { TokenPickerButton(value, onValueChange) },
+        trailingIcon = { TokenPickerButton(value, onValueChange, wrapInDialog) },
         supportingText = if (showResult) ({ Text("= $resolved", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary, maxLines = 1) }) else null,
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth()
@@ -535,6 +570,7 @@ private fun BasicsTab(
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     previewStatsMap: Map<String, String>,
     glass: StatblockGlassSpec,
+    wrapInDialog: Boolean,
     onOpenImport: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -595,11 +631,11 @@ private fun BasicsTab(
             GridCells(
                 columns = cols,
                 items = listOf(
-                    { m -> FormulaField("КД", draft.armorClass, { v -> onUpdate { it.copy(armorClass = v) } }, previewStatsMap, 10, m) },
-                    { m -> FormulaField("Макс. ХП", draft.maxHp, { v -> onUpdate { it.copy(maxHp = v) } }, previewStatsMap, 10, m) },
-                    { m -> FormulaField("БМ", draft.proficiencyBonus, { v -> onUpdate { it.copy(proficiencyBonus = v) } }, previewStatsMap, 2, m) },
-                    { m -> FormulaField("Инициатива", draft.initiativeBonus, { v -> onUpdate { it.copy(initiativeBonus = v) } }, previewStatsMap, 0, m) },
-                    { m -> FormulaField("Стат. ин.", draft.initiativeStatic, { v -> onUpdate { it.copy(initiativeStatic = v) } }, previewStatsMap, 0, m) },
+                    { m -> FormulaField("КД", draft.armorClass, { v -> onUpdate { it.copy(armorClass = v) } }, previewStatsMap, 10, m, wrapInDialog = wrapInDialog) },
+                    { m -> FormulaField("Макс. ХП", draft.maxHp, { v -> onUpdate { it.copy(maxHp = v) } }, previewStatsMap, 10, m, wrapInDialog = wrapInDialog) },
+                    { m -> FormulaField("БМ", draft.proficiencyBonus, { v -> onUpdate { it.copy(proficiencyBonus = v) } }, previewStatsMap, 2, m, wrapInDialog = wrapInDialog) },
+                    { m -> FormulaField("Инициатива", draft.initiativeBonus, { v -> onUpdate { it.copy(initiativeBonus = v) } }, previewStatsMap, 0, m, wrapInDialog = wrapInDialog) },
+                    { m -> FormulaField("Стат. ин.", draft.initiativeStatic, { v -> onUpdate { it.copy(initiativeStatic = v) } }, previewStatsMap, 0, m, wrapInDialog = wrapInDialog) },
                     { m -> ShortField("ПО", draft.challengeRating, { v -> onUpdate { it.copy(challengeRating = v) } }, m) },
                     { m -> ShortField("Опыт", draft.experience.toString(), { v -> onUpdate { d -> d.copy(experience = v.filter { it.isDigit() }.toIntOrNull() ?: 0) } }, m, keyboardType = KeyboardType.Number) },
                     { m -> ShortField("Опыт (логово)", draft.experienceInLair?.toString() ?: "", { v -> onUpdate { d -> d.copy(experienceInLair = v.filter { it.isDigit() }.toIntOrNull()) } }, m, keyboardType = KeyboardType.Number) }
@@ -684,13 +720,14 @@ private fun AbilitiesTab(
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     previewStatsMap: Map<String, String>,
     pb: Int,
-    glass: StatblockGlassSpec
+    glass: StatblockGlassSpec,
+    wrapInDialog: Boolean
 ) {
     val colorScheme = MaterialTheme.colorScheme
     SectionCard("Общие бонусы", glass, subtitle = "Добавляются к проверкам и спасброскам существа (например [ВЛАД.БМ]).") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            FormulaField("Проверки", draft.checkBonusFormula, { f -> onUpdate { it.copy(checkBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f))
-            FormulaField("Спасы", draft.saveBonusFormula, { f -> onUpdate { it.copy(saveBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f))
+            FormulaField("Проверки", draft.checkBonusFormula, { f -> onUpdate { it.copy(checkBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f), wrapInDialog = wrapInDialog)
+            FormulaField("Спасы", draft.saveBonusFormula, { f -> onUpdate { it.copy(saveBonusFormula = f) } }, previewStatsMap, 0, Modifier.weight(1f), wrapInDialog = wrapInDialog)
         }
         Text("БМ существа: +$pb", style = MaterialTheme.typography.bodyMedium, color = colorScheme.primary, maxLines = 1)
     }
@@ -774,7 +811,8 @@ private fun AbilitiesTab(
                                     value = ab.saveOverrideFormula,
                                     onValueChange = { f -> onUpdate { d -> d.withAbility(attr, ab.copy(saveOverrideFormula = f)) } },
                                     statsMap = previewStatsMap,
-                                    fallback = saveB
+                                    fallback = saveB,
+                                    wrapInDialog = wrapInDialog
                                 )
                             }
                         }
@@ -807,7 +845,8 @@ private val CONDITIONS_RU = listOf(
 private fun ProfileTab(
     draft: Statblock,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
-    glass: StatblockGlassSpec
+    glass: StatblockGlassSpec,
+    wrapInDialog: Boolean
 ) {
     val colorScheme = MaterialTheme.colorScheme
     SectionCard("Навыки", glass, subtitle = "Бонус может быть числом или формулой, например [ЛОВ]+[БМ].") {
@@ -846,7 +885,8 @@ private fun ProfileTab(
                 onDismiss = { showSkillPicker = false },
                 title = "Добавить навык",
                 hazeState = LocalStatblockInnerHaze.current,
-                settingsViewModel = null
+                settingsViewModel = null,
+                wrapInDialog = wrapInDialog
             ) {
                 Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
                     StatblockGlassCard(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {

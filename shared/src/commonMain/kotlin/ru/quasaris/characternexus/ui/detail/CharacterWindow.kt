@@ -888,14 +888,17 @@ fun CharacterWindow(
         )
     }
 
-    ru.quasaris.characternexus.tabs.statblocks.StatblockExternalEditorsHost(
-        state = state,
-        onRoll = onRoll,
-        spellbookManager = spellbookManager,
-        forceBlurEnabled = forceBlurEnabled,
-        hazeState = popupHazeState ?: hazeState,
-        settingsViewModel = settingsViewModel
-    )
+    if (!isDesktopForSheet) {
+        ru.quasaris.characternexus.tabs.statblocks.StatblockExternalEditorsHost(
+            state = state,
+            onRoll = onRoll,
+            spellbookManager = spellbookManager,
+            forceBlurEnabled = forceBlurEnabled,
+            hazeState = popupHazeState ?: hazeState,
+            settingsViewModel = settingsViewModel,
+            isDesktop = false
+        )
+    }
 
     AnimatedVisibility(
         visible = showDebugLogs,
@@ -2043,6 +2046,16 @@ fun CharacterDetailMainContent(
                         overlayContent()
                     }
                 }
+
+                ru.quasaris.characternexus.tabs.statblocks.StatblockExternalEditorsHost(
+                    state = state,
+                    onRoll = onRoll,
+                    spellbookManager = spellbookManager,
+                    forceBlurEnabled = forceBlurEnabled,
+                    hazeState = rightHaze,
+                    settingsViewModel = settingsViewModel,
+                    isDesktop = true
+                )
             }
         }
     }

@@ -83,7 +83,8 @@ fun AttackConfigDialog(
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
     onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
-    isStatblock: Boolean = false
+    isStatblock: Boolean = false,
+    blurTintAlpha: Float? = null
 ) {
     var state by remember { mutableStateOf(attack) }
 
@@ -129,7 +130,8 @@ fun AttackConfigDialog(
             resources = resources,
             onUpdateResource = onUpdateResource,
             onCreateResource = onCreateResource,
-            isStatblock = isStatblock
+            isStatblock = isStatblock,
+            blurTintAlpha = blurTintAlpha
         )
     } else {
         Dialog(
@@ -162,7 +164,8 @@ fun AttackConfigDialog(
                 resources = resources,
                 onUpdateResource = onUpdateResource,
                 onCreateResource = onCreateResource,
-                isStatblock = isStatblock
+                isStatblock = isStatblock,
+                blurTintAlpha = blurTintAlpha
             )
         }
     }
@@ -210,7 +213,8 @@ fun AttackConfigDialogContent(
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
     onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
-    isStatblock: Boolean = false
+    isStatblock: Boolean = false,
+    blurTintAlpha: Float? = null
 ) {
     var selectedTab by remember { mutableStateOf(0) }
     val allPreMadeMasteries = rememberAllWeaponMasteries()
@@ -275,7 +279,8 @@ fun AttackConfigDialogContent(
         }
     }
 
-    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = 24.dp)
+    val attackBlurRadius = ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius(settingsViewModel)
+    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = attackBlurRadius, tintAlpha = blurTintAlpha ?: 0.1f)
 
     PredictiveBackBox(
         onBack = handleBack,
@@ -312,12 +317,12 @@ fun AttackConfigDialogContent(
                         }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.surface
+                        containerColor = if (forceBlurEnabled && hazeState != null && !isOled) Color.Transparent else colorScheme.surface
                     )
                 )
                 SecondaryTabRow(
                     selectedTabIndex = selectedTab,
-                    containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.surface,
+                    containerColor = if (forceBlurEnabled && hazeState != null && !isOled) Color.Transparent else colorScheme.surface,
                     contentColor = colorScheme.primary,
                     divider = {}
                 ) {
@@ -357,7 +362,7 @@ fun AttackConfigDialogContent(
                 }
             }
         },
-        containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.background
+        containerColor = if (forceBlurEnabled && hazeState != null && !isOled) Color.Transparent else colorScheme.background
     ) { paddingValues ->
         Box(
             modifier = Modifier
