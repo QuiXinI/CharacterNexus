@@ -58,6 +58,7 @@ fun Statblock.freshInstanceFromTemplate(templateId: String? = this.id): Statbloc
     return copy(
         instanceId = generateUuid(),
         sourceStatblockId = templateId ?: this.id,
+        spentHitDice = 0,
         attacks = newAttacks,
         resources = newResources,
         spells = newSpells,

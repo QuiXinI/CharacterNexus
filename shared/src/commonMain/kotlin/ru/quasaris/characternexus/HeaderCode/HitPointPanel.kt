@@ -78,12 +78,16 @@ fun HealthPanel(
     onDeathRoll: (AdvantageType) -> Unit = {},
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
-    settingsViewModel: SettingsViewModel? = null
+    settingsViewModel: SettingsViewModel? = null,
+    modifier: Modifier = Modifier,
+    enableDeathSaves: Boolean = true,
+    showSettingsButton: Boolean = true,
+    onHitDiceClick: (() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    
+
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(16.dp)
             .outerShadow(RoundedCornerShape(16.dp), blur = 8.dp, offsetY = 4.dp)
@@ -95,11 +99,13 @@ fun HealthPanel(
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             contentAlignment = Alignment.Center
         ) {
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.align(Alignment.CenterStart)
-            ) {
-                Icon(Icons.Default.Settings, null, tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+            if (showSettingsButton) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    Icon(Icons.Default.Settings, null, tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                }
             }
             
             Text(
@@ -271,13 +277,15 @@ fun HealthPanel(
                                 modifier = Modifier.size(24.dp),
                                 enabled = entry.spent < maxHD
                             ) {
-                                Icon(Icons.Default.Remove, null, modifier = Modifier.size(14.dp), tint = colorScheme.primary)
+                                Icon(Icons.Default.Remove, "Потратить кость хитов", modifier = Modifier.size(14.dp), tint = colorScheme.primary)
                             }
 
                             Surface(
                                 color = colorScheme.primary.copy(alpha = 0.05f),
                                 shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.padding(horizontal = 2.dp)
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .then(if (onHitDiceClick != null) Modifier.clickable(onClick = onHitDiceClick) else Modifier)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -302,7 +310,7 @@ fun HealthPanel(
                                 modifier = Modifier.size(24.dp),
                                 enabled = entry.spent > 0
                             ) {
-                                Icon(Icons.Default.Add, null, modifier = Modifier.size(14.dp), tint = colorScheme.primary)
+                                Icon(Icons.Default.Add, "Восстановить кость хитов", modifier = Modifier.size(14.dp), tint = colorScheme.primary)
                             }
                         }
                     }
@@ -336,7 +344,7 @@ fun HealthPanel(
             onDeathSaveFailuresChange = onDeathSaveFailuresChange
         )
 
-        val showDeathSaves = (currentHp.toIntOrNull() ?: 0) <= 0 && deathSaveSuccesses < 3
+        val showDeathSaves = enableDeathSaves && (currentHp.toIntOrNull() ?: 0) <= 0 && deathSaveSuccesses < 3
         AnimatedVisibility(
             visible = showDeathSaves,
             enter = expandVertically() + fadeIn(),

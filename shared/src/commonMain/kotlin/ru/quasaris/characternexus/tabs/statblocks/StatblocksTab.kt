@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -59,6 +60,7 @@ import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.backend.evaluateFormulaDouble
 import ru.quasaris.characternexus.backend.glossary.*
 import ru.quasaris.characternexus.model.*
+import ru.quasaris.characternexus.HeaderCode.HealthPanel
 import ru.quasaris.characternexus.tabs.notion.InfoBlockEditRequest
 import ru.quasaris.characternexus.tabs.statblocks.editor.StatblockEditorScreen
 import ru.quasaris.characternexus.ui.CharacterDetailState
@@ -156,7 +158,6 @@ fun StatblocksTab(
         var confirmSyncFromLibrary by remember { mutableStateOf(false) }
         var sectionNameDialog by remember { mutableStateOf<SectionNameDialogState?>(null) }
         var confirmDeleteCustomKey by remember { mutableStateOf<String?>(null) }
-        var showHpDialog by remember { mutableStateOf(false) }
         var infoMessage by remember { mutableStateOf<String?>(null) }
         var pendingScrollToKey by remember { mutableStateOf<String?>(null) }
         var statblockInfoEdit by remember { mutableStateOf<InfoBlockEditRequest?>(null) }
@@ -270,6 +271,7 @@ fun StatblocksTab(
                 }
 
                 val sb = currentSb
+                var hpPanelOpen by remember(sb.instanceId) { mutableStateOf(false) }
                 val accurateSmap = remember(sb, state.statsMap, state.classes, state.spellSettings) {
                     computeStatsMapFor(sb)
                 }
@@ -360,13 +362,68 @@ fun StatblocksTab(
                     CreatureVitalsStrip(
                         sb = sb,
                         smap = accurateSmap,
-                        onOpenHpDialog = { showHpDialog = true },
+                        isHpExpanded = hpPanelOpen,
+                        onToggleHpPanel = { hpPanelOpen = !hpPanelOpen },
                         onRoll = onRoll,
                         onUpdate = { transform -> updateInstance(sb.instanceId, transform) },
                         advantageLogic = state.advantageLogic,
                         popupHazeState = popupHazeState ?: hazeState,
                         settingsViewModel = settingsViewModel,
                         modifier = Modifier.shieldStatblockSwipe(state)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = hpPanelOpen,
+                    modifier = Modifier.fillMaxWidth().align(Alignment.CenterHorizontally),
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    val maxHp = sb.resolvedMaxHp(accurateSmap)
+                    val healthColor = when {
+                        sb.currentHp <= 0 -> Color(0xFF454545)
+                        sb.currentHp * 2 <= maxHp -> Color(0xFFE57373)
+                        else -> Color(0xFF00C46F)
+                    }
+                    val hitDice = statblockHitDiceEntries(sb)
+                    val hitDiceCount = hitDice.firstOrNull()?.formula?.substringBefore('d')?.toIntOrNull() ?: 0
+                    val rollFormula = sb.hpFormula.ifBlank { sb.maxHp }
+                    val canRollHitDice = rollFormula.contains(Regex("\\d*\\s*[кd]\\s*\\d+", RegexOption.IGNORE_CASE))
+                    HealthPanel(
+                        maxHp = maxHp.toString(),
+                        onMaxHpChange = {},
+                        tempHp = sb.tempHp.toString(),
+                        onTempHpChange = { value ->
+                            val temp = (value.toIntOrNull() ?: 0).coerceAtLeast(0)
+                            updateCurrent { it.copy(tempHp = temp) }
+                        },
+                        currentHp = sb.currentHp.toString(),
+                        onCurrentHpChange = { value ->
+                            val hp = (value.toIntOrNull() ?: 0).coerceIn(0, maxHp)
+                            updateCurrent { it.copy(currentHp = hp) }
+                        },
+                        onHealClick = {},
+                        onDamageClick = {},
+                        onTempClick = {},
+                        healthColor = healthColor,
+                        onFocusLost = {},
+                        hitDiceEntries = hitDice,
+                        onSpentHitDiceChange = { _, newValue ->
+                            updateCurrent { it.copy(spentHitDice = newValue.coerceIn(0, hitDiceCount)) }
+                        },
+                        onOpenSettings = {},
+                        hazeState = hazeState,
+                        popupHazeState = popupHazeState ?: hazeState,
+                        settingsViewModel = settingsViewModel,
+                        modifier = Modifier.widthIn(max = 720.dp).padding(horizontal = 10.dp).testTag("statblock-hp-panel"),
+                        enableDeathSaves = false,
+                        showSettingsButton = false,
+                        onHitDiceClick = if (canRollHitDice) {
+                            {
+                                val normalized = normalizeDiceRollFormula(rollFormula, accurateSmap)
+                                onRoll(DiceRoller.roll(title = "${sb.name} - кубы ХП", baseModifier = 0, bonuses = listOf(SimpleBonus(formula = normalized, name = "ХП")), stats = accurateSmap, isHealing = true, isDamage = false))
+                            }
+                        } else null
                     )
                 }
 
@@ -905,29 +962,6 @@ fun StatblocksTab(
                 )
             }
 
-            if (showHpDialog && currentSb != null) {
-                val targetSb = currentSb
-                val hpMap = computeStatsMapFor(targetSb)
-                HpAdjustWindow(
-                    currentHp = targetSb.currentHp,
-                    maxHp = targetSb.resolvedMaxHp(hpMap),
-                    tempHp = targetSb.tempHp,
-                    hpFormula = targetSb.hpFormula.ifBlank { targetSb.maxHp },
-                    onRollDice = { formula ->
-                        val normalized = normalizeDiceRollFormula(formula, hpMap)
-                        onRoll(DiceRoller.roll(title = "${targetSb.name} — кубы ХП", baseModifier = 0, bonuses = listOf(SimpleBonus(formula = normalized, name = "ХП")), stats = hpMap, isHealing = true, isDamage = false))
-                    },
-                    onApply = { newCur, newTemp ->
-                        updateInstance(targetSb.instanceId) { it.copy(currentHp = newCur.coerceIn(0, it.resolvedMaxHp(computeStatsMapFor(it))), tempHp = newTemp.coerceAtLeast(0)) }
-                        showHpDialog = false
-                    },
-                    onDismiss = { showHpDialog = false },
-                    hazeState = windowHaze,
-                    settingsViewModel = settingsViewModel,
-                    wrapInDialog = !isDesktop
-                )
-            }
-
             statblockInfoEdit?.let { req ->
                 key(req.infoBlock.id) {
                     StatblockInfoBlockEditorOverlay(
@@ -1043,7 +1077,8 @@ private fun StatblockAdvantagePopup(
 private fun CreatureVitalsStrip(
     sb: Statblock,
     smap: Map<String, String>,
-    onOpenHpDialog: () -> Unit,
+    isHpExpanded: Boolean,
+    onToggleHpPanel: () -> Unit,
     onRoll: (RollResult) -> Unit,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     advantageLogic: AdvantageLogic,
@@ -1070,12 +1105,24 @@ private fun CreatureVitalsStrip(
             }
         }
 
-        Surface(onClick = onOpenHpDialog, shape = RoundedCornerShape(12.dp), color = colorScheme.secondaryContainer, modifier = Modifier.height(34.dp)) {
+        Surface(
+            onClick = onToggleHpPanel,
+            shape = RoundedCornerShape(12.dp),
+            color = colorScheme.secondaryContainer,
+            border = if (isHpExpanded) BorderStroke(1.dp, colorScheme.secondary) else null,
+            modifier = Modifier.height(34.dp).testTag("statblock-hp-toggle")
+        ) {
             Column(modifier = Modifier.widthIn(min = 78.dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(12.dp), tint = colorScheme.secondary)
                     Text("${sb.currentHp}/$maxHp", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = colorScheme.onSecondaryContainer, maxLines = 1)
                     if (sb.tempHp > 0) Text("+${sb.tempHp}", style = MaterialTheme.typography.labelSmall, color = colorScheme.tertiary, maxLines = 1)
+                    Icon(
+                        if (isHpExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isHpExpanded) "Скрыть панель хитов" else "Показать панель хитов",
+                        modifier = Modifier.size(12.dp),
+                        tint = colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                    )
                 }
                 LinearProgressIndicator(
                     progress = { (sb.currentHp.toFloat() / maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
@@ -1452,122 +1499,19 @@ private fun tagPill(text: String, bg: Color, fg: Color) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HpAdjustWindow(
-    currentHp: Int,
-    maxHp: Int,
-    tempHp: Int,
-    hpFormula: String,
-    onRollDice: (String) -> Unit,
-    onApply: (Int, Int) -> Unit,
-    onDismiss: () -> Unit,
-    hazeState: HazeState?,
-    settingsViewModel: SettingsViewModel?,
-    wrapInDialog: Boolean = true
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val spec = rememberStatblockGlassSpec(hazeState = hazeState, settingsViewModel = settingsViewModel)
-    var deltaText by remember { mutableStateOf("") }
-    var curInput by remember(currentHp) { mutableStateOf(currentHp.toString()) }
-    var tempInput by remember(tempHp) { mutableStateOf(tempHp.toString()) }
-
-    val canRollDice = hpFormula.contains(Regex("\\d*\\s*[кd]\\s*\\d+", RegexOption.IGNORE_CASE))
-
-    StatblockGlassWindow(
-        onDismiss = onDismiss,
-        title = "Хиты существа",
-        hazeState = hazeState,
-        settingsViewModel = settingsViewModel,
-        wrapInDialog = wrapInDialog,
-        bottomBar = {
-            StatblockGlassBottomButton(
-                text = "Применить",
-                onClick = {
-                    val d = deltaText.toIntOrNull() ?: 0
-                    val target = if (d != 0 && deltaText.isNotBlank()) currentHp + d else curInput.toIntOrNull() ?: currentHp
-                    onApply(target.coerceIn(0, maxHp), tempInput.toIntOrNull() ?: 0)
-                }
-            )
-        }
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                StatblockGlassCard(color = spec.cardColor) {
-                    Text("Текущие хиты", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "$currentHp / $maxHp${if (tempHp > 0) " (+$tempHp вр.)" else ""}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = colorScheme.primary,
-                        maxLines = 1
-                    )
-                    LinearProgressIndicator(
-                        progress = { (currentHp.toFloat() / maxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(12.dp))
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = curInput,
-                            onValueChange = { curInput = it.filter { c -> c.isDigit() } },
-                            label = { Text("Текущие", maxLines = 1) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = tempInput,
-                            onValueChange = { tempInput = it.filter { c -> c.isDigit() } },
-                            label = { Text("Временные", maxLines = 1) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                StatblockGlassCard(color = spec.cardColor) {
-                    Text("Урон или лечение", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = deltaText,
-                        onValueChange = { deltaText = it.filter { c -> c.isDigit() || c == '-' || c == '+' } },
-                        label = { Text("Урон (−) / лечение (+)", maxLines = 1) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(-20, -10, -5, 5, 10, 20).forEach { d ->
-                            Surface(
-                                onClick = { deltaText = d.toString() },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (d > 0) colorScheme.primaryContainer else colorScheme.errorContainer
-                            ) {
-                                Text(
-                                    if (d > 0) "+$d" else "$d",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (d > 0) colorScheme.onPrimaryContainer else colorScheme.onErrorContainer,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
-                        }
-                    }
-                    if (canRollDice && hpFormula.isNotBlank()) {
-                        FilledTonalButton(onClick = { onRollDice(hpFormula) }, shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Бросить кубы ХП", maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
+private fun statblockHitDiceEntries(sb: Statblock): List<HitDiceEntry> {
+    val source = sb.hpFormula.ifBlank { sb.maxHp }
+    val match = Regex("(\\d*)\\s*[кd]\\s*(\\d+)", RegexOption.IGNORE_CASE).find(source) ?: return emptyList()
+    val count = (match.groupValues[1].toIntOrNull() ?: 1).coerceAtLeast(1)
+    val sides = match.groupValues[2].toIntOrNull()?.coerceAtLeast(1) ?: return emptyList()
+    return listOf(
+        HitDiceEntry(
+            id = "statblock_hit_dice",
+            name = "КХ d$sides",
+            formula = "${count}d$sides",
+            spent = sb.spentHitDice.coerceIn(0, count)
+        )
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

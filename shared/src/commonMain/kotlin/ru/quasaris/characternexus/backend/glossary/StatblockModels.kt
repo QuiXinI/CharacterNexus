@@ -182,7 +182,8 @@ data class Statblock(
     @SerialName("spells") val spells: List<SpellCard> = emptyList(),
 
     @SerialName("source") val source: String = "",
-    @SerialName("source_module_id") val sourceModuleId: String? = null
+    @SerialName("source_module_id") val sourceModuleId: String? = null,
+    @SerialName("spent_hit_dice") val spentHitDice: Int = 0
 ) {
     fun ability(attr: Attribute): StatblockAbility = when (attr) {
         Attribute.STRENGTH -> strength

@@ -154,4 +154,92 @@ class StatblocksTabUiTest {
             runCatching { platformFileSystem.deleteRecursively(dir) }
         }
     }
+
+    @Test
+    fun hpPanelStartsCollapsedAndTogglesInlineActions() {
+        val (mm, dir) = makeTempModuleManager()
+        try {
+            val sb = Statblock(
+                name = "Гоблин",
+                maxHp = "65",
+                currentHp = 65,
+                tempHp = 5,
+                hpFormula = "10к8 + 20"
+            )
+            val state = CharacterDetailState(Character(name = "Тестер", statblocks = listOf(sb)), null)
+            renderTab(state, mm)
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("statblock-hp-panel").assertDoesNotExist()
+            composeRule.onNodeWithText("Хиты существа").assertDoesNotExist()
+
+            composeRule.onNodeWithTag("statblock-hp-toggle").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("statblock-hp-panel").assertExists()
+            composeRule.onNodeWithText("Хиты существа").assertDoesNotExist()
+            composeRule.onNodeWithText("Максимум").assertExists()
+            composeRule.onNodeWithText("Текущие").assertExists()
+            composeRule.onNodeWithText("Временные").assertExists()
+            composeRule.onNodeWithText("Лечение").assertExists()
+            composeRule.onNodeWithText("Урон").assertExists()
+            composeRule.onNodeWithText("Укрепление").assertExists()
+            composeRule.onNodeWithText("10/10").assertExists()
+
+            composeRule.onNodeWithText("Урон").performClick()
+            composeRule.onNode(hasSetTextAction() and isFocused()).performTextInput("15")
+            composeRule.onNodeWithContentDescription("Применить").performClick()
+            composeRule.waitForIdle()
+
+            assert(state.statblocks.first().tempHp == 0)
+            assert(state.statblocks.first().currentHp == 55)
+
+            composeRule.onNodeWithText("Лечение").performClick()
+            composeRule.onNode(hasSetTextAction() and isFocused()).performTextInput("20")
+            composeRule.onNodeWithContentDescription("Применить").performClick()
+            composeRule.waitForIdle()
+            assert(state.statblocks.first().currentHp == 65)
+
+            composeRule.onNodeWithText("Укрепление").performClick()
+            composeRule.onNode(hasSetTextAction() and isFocused()).performTextInput("7")
+            composeRule.onNodeWithContentDescription("Применить").performClick()
+            composeRule.waitForIdle()
+            assert(state.statblocks.first().tempHp == 7)
+
+            composeRule.onNodeWithTag("statblock-hp-toggle").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("statblock-hp-panel").assertDoesNotExist()
+        } finally {
+            runCatching { platformFileSystem.deleteRecursively(dir) }
+        }
+    }
+
+    @Test
+    fun hpPanelUsesHitDiceAndOmitsDeathSaves() {
+        val (mm, dir) = makeTempModuleManager()
+        try {
+            val sb = Statblock(
+                name = "Тролль",
+                maxHp = "84",
+                currentHp = 0,
+                hpFormula = "12к10 + 24"
+            )
+            val state = CharacterDetailState(Character(name = "Тестер", statblocks = listOf(sb)), null)
+            renderTab(state, mm)
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("statblock-hp-toggle").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithText("12/12").assertExists()
+            composeRule.onNodeWithContentDescription("Бросок спаса от смерти").assertDoesNotExist()
+
+            composeRule.onNodeWithContentDescription("Потратить кость хитов").performClick()
+            composeRule.waitForIdle()
+            assert(state.statblocks.first().spentHitDice == 1)
+            composeRule.onNodeWithText("11/12").assertExists()
+        } finally {
+            runCatching { platformFileSystem.deleteRecursively(dir) }
+        }
+    }
 }
