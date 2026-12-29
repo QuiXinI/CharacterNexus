@@ -42,6 +42,48 @@ class StatblockDesktopOverlayHost {
 
 val LocalStatblockDesktopOverlayHost = staticCompositionLocalOf<StatblockDesktopOverlayHost?> { null }
 
+private class StatblockModalEntry(
+    val owner: Any,
+    val content: MutableState<@Composable BoxScope.() -> Unit>
+)
+
+private class StatblockModalHostState {
+    val entries = mutableStateListOf<StatblockModalEntry>()
+
+    fun upsert(owner: Any, content: @Composable BoxScope.() -> Unit) {
+        val existing = entries.firstOrNull { it.owner === owner }
+        if (existing != null) existing.content.value = content else entries.add(StatblockModalEntry(owner, mutableStateOf(content)))
+    }
+
+    fun remove(owner: Any) {
+        entries.removeAll { it.owner === owner }
+    }
+}
+
+private val LocalStatblockModalHost = staticCompositionLocalOf<StatblockModalHostState?> { null }
+private val LocalStatblockModalDepth = staticCompositionLocalOf { 0 }
+
+@Composable
+fun StatblockModalStackHost(content: @Composable () -> Unit) {
+    val host = remember { StatblockModalHostState() }
+    Box(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalStatblockModalHost provides host,
+            LocalStatblockModalDepth provides 0
+        ) {
+            content()
+        }
+        host.entries.toList().forEach { entry ->
+            key(entry.owner) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val slotContent = entry.content.value
+                    slotContent()
+                }
+            }
+        }
+    }
+}
+
 @Immutable
 data class StatblockGlassSpec(
     val active: Boolean,
@@ -49,6 +91,7 @@ data class StatblockGlassSpec(
     val hazeStyle: HazeStyle?,
     val hazeState: HazeState?,
     val containerColor: Color,
+    val scrimColor: Color,
     val topBarColor: Color,
     val cardColor: Color,
     val innerCardColor: Color
@@ -62,7 +105,7 @@ fun rememberStatblockGlassSpec(
 ): StatblockGlassSpec {
     val masterBlurEnabled by settingsViewModel?.masterBlurEnabled?.collectAsState() ?: remember { mutableStateOf(true) }
     val blurRadius = rememberEffectiveBlurRadius(settingsViewModel)
-    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius)
+    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = blurRadius, tintAlpha = 0.25f)
     val isPotato = LocalPotatoMode.current
     val colorScheme = MaterialTheme.colorScheme
     val isOled = colorScheme.background == Color.Black
@@ -73,10 +116,11 @@ fun rememberStatblockGlassSpec(
         blurRadius = blurRadius,
         hazeStyle = hazeStyle,
         hazeState = hazeState,
-        containerColor = if (active) Color.Transparent else colorScheme.background,
-        topBarColor = if (active) Color.Transparent else colorScheme.surface,
-        cardColor = if (active) colorScheme.surfaceVariant.copy(alpha = 0.3f) else colorScheme.surfaceContainerLow,
-        innerCardColor = if (active) colorScheme.surfaceVariant.copy(alpha = 0.3f) else colorScheme.surfaceContainerHigh
+        containerColor = Color.Transparent,
+        scrimColor = if (active) colorScheme.background.copy(alpha = 0.55f) else colorScheme.background,
+        topBarColor = if (active) colorScheme.surface.copy(alpha = 0.35f) else colorScheme.surface,
+        cardColor = if (active) colorScheme.surfaceVariant.copy(alpha = 0.7f) else colorScheme.surfaceContainerLow,
+        innerCardColor = if (active) colorScheme.surfaceVariant.copy(alpha = 0.75f) else colorScheme.surfaceContainerHigh
     )
 }
 
@@ -106,19 +150,25 @@ fun StatblockGlassWindow(
     bottomBar: @Composable (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     val effectiveSpec = rememberStatblockGlassSpec(hazeState = hazeState, settingsViewModel = settingsViewModel)
     val localHazeState = remember { HazeState() }
+    val modalHost = LocalStatblockModalHost.current
+    val modalDepth = LocalStatblockModalDepth.current
 
-    val contentBlock: @Composable () -> Unit = {
-        DialogDimStyle(0f)
-        PredictiveBackBox(onBack = onDismiss, modifier = Modifier.fillMaxSize()) { _ ->
+    val windowNode: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (effectiveSpec.active && effectiveSpec.hazeState != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statblockGlassBlur(effectiveSpec)
+                )
+            }
             Scaffold(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statblockGlassBlur(effectiveSpec)
                     .hazeSource(state = localHazeState),
-                containerColor = effectiveSpec.containerColor,
+                containerColor = effectiveSpec.scrimColor,
                 topBar = {
                     Column(modifier = Modifier.fillMaxWidth().background(effectiveSpec.topBarColor)) {
                         CenterAlignedTopAppBar(
@@ -150,7 +200,10 @@ fun StatblockGlassWindow(
                     }
                 }
             ) { paddingValues ->
-                CompositionLocalProvider(LocalStatblockInnerHaze provides localHazeState) {
+                CompositionLocalProvider(
+                    LocalStatblockInnerHaze provides localHazeState,
+                    LocalStatblockModalDepth provides (modalDepth + 1)
+                ) {
                     Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                         content()
                     }
@@ -164,19 +217,25 @@ fun StatblockGlassWindow(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            contentBlock()
+            DialogDimStyle(0f)
+            PredictiveBackBox(onBack = onDismiss, modifier = Modifier.fillMaxSize()) { _ ->
+                windowNode()
+            }
+        }
+    } else if (modalHost != null && modalDepth > 0) {
+        val owner = remember { Any() }
+        val currentHost = modalHost
+        SideEffect {
+            currentHost.upsert(owner) { windowNode() }
+        }
+        DisposableEffect(currentHost, owner) {
+            onDispose { currentHost.remove(owner) }
         }
     } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-        ) {
-            contentBlock()
+        Box(modifier = Modifier.fillMaxSize()) {
+            PredictiveBackBox(onBack = onDismiss, modifier = Modifier.fillMaxSize()) { _ ->
+                windowNode()
+            }
         }
     }
 }
@@ -253,12 +312,11 @@ fun StatblockGlassAlertDialog(
             Surface(
                 modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth().statblockCardShadow(RoundedCornerShape(16.dp)),
                 shape = RoundedCornerShape(16.dp),
-                color = if (spec.active) colorScheme.surfaceVariant.copy(alpha = 0.5f) else colorScheme.surfaceContainer,
+                color = if (spec.active) colorScheme.surfaceVariant.copy(alpha = 0.85f) else colorScheme.surfaceContainer,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = colorScheme.onSurface)
                     if (!text.isNullOrBlank()) {
                         Text(text, style = MaterialTheme.typography.bodyMedium, color = colorScheme.onSurfaceVariant)
                     }
