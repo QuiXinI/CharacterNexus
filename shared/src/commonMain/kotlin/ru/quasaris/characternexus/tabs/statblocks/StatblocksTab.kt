@@ -514,7 +514,6 @@ fun StatblocksTab(
                                             smap = accurateSmap,
                                             isEditMode = isEditMode,
                                             onRoll = onRoll,
-                                            onOpenEditor = { editorSession = EditorSessionState(sb.copy(), EditorSessionState.SessionMode.EDIT_INSTANCE_ON_SHEET) },
                                             onUpdate = { transform -> updateCurrent(transform) },
                                             advantageLogic = state.advantageLogic,
                                             scope = scopeForSb,
@@ -522,9 +521,9 @@ fun StatblocksTab(
                                             forceBlurEnabled = forceBlurEnabled,
                                             hazeState = windowHaze,
                                             isDesktop = isDesktop,
-                                            onEditInfoBlock = { statblockInfoEdit = it },
                                             popupHazeState = popupHazeState ?: hazeState,
-                                            settingsViewModel = settingsViewModel
+                                            settingsViewModel = settingsViewModel,
+                                            onEditInfoBlock = { statblockInfoEdit = it }
                                         )
                                     } else {
                                         if (sectionKey in StatblockSections.combatKeys && (sb.legendaryUsesMax > 0 || sb.resources.isNotEmpty())) {
@@ -1298,7 +1297,6 @@ private fun StatblockProfileMode(
     smap: Map<String, String>,
     isEditMode: Boolean,
     onRoll: (RollResult) -> Unit,
-    onOpenEditor: () -> Unit,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     advantageLogic: AdvantageLogic,
     scope: DynamicFieldScope,
@@ -1306,55 +1304,44 @@ private fun StatblockProfileMode(
     forceBlurEnabled: Boolean,
     hazeState: HazeState?,
     isDesktop: Boolean,
-    onEditInfoBlock: (InfoBlockEditRequest) -> Unit,
     popupHazeState: HazeState?,
     settingsViewModel: SettingsViewModel?,
+    onEditInfoBlock: (InfoBlockEditRequest) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Навыки и защита", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colorScheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
-            FilledTonalButton(onClick = onOpenEditor, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(10.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Изменить", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
-        }
-
         if (sb.skills.isNotEmpty()) {
             ProfileGroup(title = "Навыки") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sb.skills.forEach { sk ->
-                        key(sk.id) {
-                            val b = sk.resolvedBonus(smap)
-                            var skillAdvOpen by remember(sb.instanceId, sk.id) { mutableStateOf(false) }
-                            var skillBtnSize by remember(sb.instanceId, sk.id) { mutableStateOf(IntSize.Zero) }
-                            fun rollSkill(adv: AdvantageType) {
-                                onRoll(DiceRoller.roll(title = "${sb.name}: ${sk.name}", baseModifier = b, stats = smap, sourceType = RollSourceType.SKILL, advantageType = adv, advantageLogic = advantageLogic))
-                            }
-                            Box(modifier = Modifier.onSizeChanged { skillBtnSize = it }) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = colorScheme.secondaryContainer
+                sb.skills.forEach { sk ->
+                    key(sk.id) {
+                        val b = sk.resolvedBonus(smap)
+                        var skillAdvOpen by remember(sb.instanceId, sk.id) { mutableStateOf(false) }
+                        var skillBtnSize by remember(sb.instanceId, sk.id) { mutableStateOf(IntSize.Zero) }
+                        fun rollSkill(adv: AdvantageType) {
+                            onRoll(DiceRoller.roll(title = "${sb.name}: ${sk.name}", baseModifier = b, stats = smap, sourceType = RollSourceType.SKILL, advantageType = adv, advantageLogic = advantageLogic))
+                        }
+                        Box(modifier = Modifier.onSizeChanged { skillBtnSize = it }) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colorScheme.secondaryContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .combinedClickable(onClick = { rollSkill(AdvantageType.NONE) }, onLongClick = { skillAdvOpen = true })
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .combinedClickable(onClick = { rollSkill(AdvantageType.NONE) }, onLongClick = { skillAdvOpen = true })
-                                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text("${sk.name} ${if (b >= 0) "+$b" else "$b"}", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSecondaryContainer, maxLines = 1)
-                                        Icon(Icons.Default.Casino, contentDescription = "Бросок навыка", modifier = Modifier.size(14.dp), tint = colorScheme.onSecondaryContainer)
-                                    }
+                                    Text("${sk.name} ${if (b >= 0) "+$b" else "$b"}", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSecondaryContainer, maxLines = 1)
+                                    Icon(Icons.Default.Casino, contentDescription = "Бросок навыка", modifier = Modifier.size(14.dp), tint = colorScheme.onSecondaryContainer)
                                 }
-                                StatblockAdvantagePopup(skillAdvOpen, { skillAdvOpen = false }, ::rollSkill, popupHazeState, settingsViewModel, skillBtnSize)
                             }
+                            StatblockAdvantagePopup(skillAdvOpen, { skillAdvOpen = false }, ::rollSkill, popupHazeState, settingsViewModel, skillBtnSize)
                         }
                     }
                 }
@@ -1363,23 +1350,17 @@ private fun StatblockProfileMode(
 
         if (sb.damageResistances.isNotEmpty()) {
             ProfileGroup("Сопротивления урону") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sb.damageResistances.forEach { tagPill(it, colorScheme.secondaryContainer, colorScheme.onSecondaryContainer) }
-                }
+                sb.damageResistances.forEach { tagPill(it, colorScheme.secondaryContainer, colorScheme.onSecondaryContainer) }
             }
         }
         if (sb.damageImmunities.isNotEmpty()) {
             ProfileGroup("Иммунитеты к урону") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sb.damageImmunities.forEach { tagPill(it, colorScheme.tertiaryContainer, colorScheme.onTertiaryContainer) }
-                }
+                sb.damageImmunities.forEach { tagPill(it, colorScheme.tertiaryContainer, colorScheme.onTertiaryContainer) }
             }
         }
         if (sb.conditionImmunities.isNotEmpty()) {
             ProfileGroup("Иммунитеты к состояниям") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sb.conditionImmunities.forEach { tagPill(it, colorScheme.primaryContainer, colorScheme.onPrimaryContainer) }
-                }
+                sb.conditionImmunities.forEach { tagPill(it, colorScheme.primaryContainer, colorScheme.onPrimaryContainer) }
             }
         }
 
@@ -1411,9 +1392,12 @@ private fun StatblockProfileMode(
             )
         }
 
-
-        ProfileGroup("Чувства, языки, ПО") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth().statblockCardShadow(RoundedCornerShape(12.dp))
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (isEditMode) {
                     OutlinedTextField(
                         value = sb.senses,
@@ -1438,22 +1422,33 @@ private fun StatblockProfileMode(
                     if (sb.languages.isNotBlank()) Text("Языки: ${sb.languages}", style = MaterialTheme.typography.bodyMedium)
                 }
                 val pb = sb.resolvedProficiencyBonus(smap)
-                Text("ПО ${sb.challengeRating.ifBlank { "—" }} · Опыт ${sb.effectiveExperience()} · БМ ${if (pb >= 0) "+" else ""}$pb", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text("ПО ${sb.challengeRating.ifBlank { "-" }} · Опыт ${sb.effectiveExperience()} · БМ ${if (pb >= 0) "+" else ""}$pb", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }
         }
-        Spacer(Modifier.height(16.dp))
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProfileGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun ProfileGroup(title: String, content: @Composable FlowRowScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth().statblockCardShadow(RoundedCornerShape(12.dp))
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp)
+            )
             content()
         }
     }

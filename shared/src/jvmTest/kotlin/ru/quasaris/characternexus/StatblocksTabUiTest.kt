@@ -120,7 +120,36 @@ class StatblocksTabUiTest {
             composeRule.onNodeWithTag("statblock-chip-__profile__").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("statblock-section-header-__profile__").assertExists()
-            composeRule.onNodeWithText("Навыки и защита").assertExists()
+            composeRule.onNodeWithText("Навыки и защита").assertDoesNotExist()
+            composeRule.onNodeWithText("Чувства, языки, ПО").assertDoesNotExist()
+        } finally {
+            runCatching { platformFileSystem.deleteRecursively(dir) }
+        }
+    }
+
+    @Test
+    fun profileResistancePillsStartOnTitleRow() {
+        val (mm, dir) = makeTempModuleManager()
+        try {
+            val sb = Statblock(
+                name = "Гоблин",
+                damageResistances = listOf("Огонь", "Холод"),
+                damageImmunities = listOf("Яд"),
+                senses = "Тёмное зрение 60 фт."
+            )
+            val state = CharacterDetailState(Character(name = "Тестер", statblocks = listOf(sb)), null)
+            renderTab(state, mm)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("statblock-chip-__profile__").performClick()
+            composeRule.waitForIdle()
+            val titleNode = composeRule.onNodeWithText("Сопротивления урону")
+            titleNode.performScrollTo()
+            composeRule.waitForIdle()
+            val titleCenter = titleNode.fetchSemanticsNode().boundsInRoot.center.y
+            val pillCenter = composeRule.onNodeWithText("Огонь").fetchSemanticsNode().boundsInRoot.center.y
+            assert(kotlin.math.abs(titleCenter - pillCenter) < 4f) {
+                "Заголовок и блобы сопротивлений должны быть на одной строке: $titleCenter vs $pillCenter"
+            }
         } finally {
             runCatching { platformFileSystem.deleteRecursively(dir) }
         }
