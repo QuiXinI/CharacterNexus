@@ -181,4 +181,28 @@ class StatblockStorageTest {
         assertTrue(content.contains("{Ресурс: id=$newResId}"))
         assertFalse(content.contains("id=atk1"))
     }
+
+    @Test
+    fun equipmentDynamicFieldMigrationAndClone() {
+        val legacy = GlossaryJson.decodeFromString(Statblock.serializer(), "{\"name\":\"Гоблин\",\"equipment\":\"Кинжал, щит\"}")
+        assertEquals("Кинжал, щит", legacy.resolvedEquipmentField().content)
+        val stableId = legacy.resolvedEquipmentField().id
+        assertEquals(stableId, legacy.resolvedEquipmentField().id)
+
+        val updatedField = legacy.resolvedEquipmentField().copy(content = "Кольчуга\n{Атака: id=atk1}")
+        val updated = legacy.copy(attacks = listOf(AttackEntry(name = "Удар", id = "atk1")), equipmentField = updatedField).withEquipmentField(updatedField)
+        assertEquals("Кольчуга\n{Атака: id=atk1}", updated.equipment)
+        assertEquals(updatedField, updated.equipmentField)
+
+        val encoded = GlossaryJson.encodeToString(Statblock.serializer(), updated)
+        val decoded = GlossaryJson.decodeFromString(Statblock.serializer(), encoded)
+        assertEquals(updated, decoded)
+
+        val instance = updated.freshInstanceFromTemplate()
+        val clonedEq = instance.equipmentField
+        assertNotNull(clonedEq)
+        assertEquals(clonedEq.content, instance.equipment)
+        assertFalse(clonedEq.content.contains("id=atk1"))
+        assertTrue(clonedEq.content.contains(instance.attacks.first().id))
+    }
 }

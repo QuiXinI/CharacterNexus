@@ -151,6 +151,7 @@ data class Statblock(
     @SerialName("passive_perception") val passivePerception: Int? = null,
     @SerialName("languages") val languages: String = "",
     @SerialName("equipment") val equipment: String = "",
+    @SerialName("equipment_field") val equipmentField: DynamicNoteState? = null,
 
     @SerialName("show_speed") val showSpeed: Boolean = true,
     @SerialName("show_initiative") val showInitiative: Boolean = true,
@@ -263,6 +264,12 @@ data class Statblock(
         }
     }
 
+    fun resolvedEquipmentField(): DynamicNoteState =
+        equipmentField ?: DynamicNoteState(id = "equipment_$id", title = "Снаряжение", content = equipment)
+
+    fun withEquipmentField(field: DynamicNoteState): Statblock =
+        copy(equipmentField = field, equipment = field.content)
+
     fun isSectionTabVisible(key: String): Boolean = key !in hiddenSections
 
     fun sectionTitle(key: String): String = when (key) {
@@ -284,14 +291,19 @@ data class Statblock(
         add(StatblockSections.LAIR)
     }
 
-    fun mapAllFields(transform: (DynamicNoteState) -> DynamicNoteState): Statblock = copy(
-        traits = transform(traits),
-        actions = transform(actions),
-        bonusActions = transform(bonusActions),
-        reactions = transform(reactions),
-        legendaryActions = transform(legendaryActions),
-        loreFields = transform(loreFields),
-        lairFields = transform(lairFields),
-        customSections = customSections.map { sec -> sec.copy(field = transform(sec.field)) }
-    )
+    fun mapAllFields(transform: (DynamicNoteState) -> DynamicNoteState): Statblock {
+        val mappedEquipment = transform(resolvedEquipmentField())
+        return copy(
+            traits = transform(traits),
+            actions = transform(actions),
+            bonusActions = transform(bonusActions),
+            reactions = transform(reactions),
+            legendaryActions = transform(legendaryActions),
+            loreFields = transform(loreFields),
+            lairFields = transform(lairFields),
+            equipmentField = mappedEquipment,
+            equipment = mappedEquipment.content,
+            customSections = customSections.map { sec -> sec.copy(field = transform(sec.field)) }
+        )
+    }
 }

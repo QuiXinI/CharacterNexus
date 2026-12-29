@@ -517,6 +517,12 @@ fun StatblocksTab(
                                             onOpenEditor = { editorSession = EditorSessionState(sb.copy(), EditorSessionState.SessionMode.EDIT_INSTANCE_ON_SHEET) },
                                             onUpdate = { transform -> updateCurrent(transform) },
                                             advantageLogic = state.advantageLogic,
+                                            scope = scopeForSb,
+                                            state = state,
+                                            forceBlurEnabled = forceBlurEnabled,
+                                            hazeState = windowHaze,
+                                            isDesktop = isDesktop,
+                                            onEditInfoBlock = { statblockInfoEdit = it },
                                             popupHazeState = popupHazeState ?: hazeState,
                                             settingsViewModel = settingsViewModel
                                         )
@@ -1295,6 +1301,12 @@ private fun StatblockProfileMode(
     onOpenEditor: () -> Unit,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     advantageLogic: AdvantageLogic,
+    scope: DynamicFieldScope,
+    state: CharacterDetailState?,
+    forceBlurEnabled: Boolean,
+    hazeState: HazeState?,
+    isDesktop: Boolean,
+    onEditInfoBlock: (InfoBlockEditRequest) -> Unit,
     popupHazeState: HazeState?,
     settingsViewModel: SettingsViewModel?,
     modifier: Modifier = Modifier
@@ -1371,25 +1383,34 @@ private fun StatblockProfileMode(
             }
         }
 
-        if (sb.equipment.isNotBlank() || isEditMode) {
-            ProfileGroup("Снаряжение") {
-                if (isEditMode) {
-                    OutlinedTextField(
-                        value = sb.equipment,
-                        onValueChange = { v -> onUpdate { it.copy(equipment = v) } },
-                        label = { Text("Снаряжение", maxLines = 1) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    ru.quasaris.characternexus.tabs.RenderMarkdownContent(
-                        text = sb.equipment,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "Снаряжение",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+            StatblockSectionField(
+                field = sb.resolvedEquipmentField(),
+                onFieldChange = { f -> onUpdate { it.withEquipmentField(f) } },
+                statsMap = smap,
+                scope = scope,
+                state = state,
+                settingsViewModel = settingsViewModel,
+                hazeState = hazeState,
+                popupHazeState = popupHazeState,
+                forceBlurEnabled = forceBlurEnabled,
+                onRoll = onRoll,
+                isDesktop = isDesktop,
+                containerColor = colorScheme.surfaceContainerLow,
+                placeholder = "Снаряжение...",
+                fillHeight = false,
+                onEditInfoBlock = onEditInfoBlock
+            )
         }
+
 
         ProfileGroup("Чувства, языки, ПО") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -204,7 +204,14 @@ fun StatblockEditorScreen(
                                 draft = draft,
                                 onUpdate = ::updateDraft,
                                 glass = glass,
-                                wrapInDialog = wrapInDialog
+                                scope = draftScope,
+                                previewStatsMap = previewStatsMap,
+                                state = state,
+                                settingsViewModel = settingsViewModel,
+                                onRoll = onRoll,
+                                isDesktop = isDesktop,
+                                wrapInDialog = wrapInDialog,
+                                onEditInfoBlock = { localInfoEdit = it }
                             )
                             3 -> SectionsTab(
                                 draft = draft,
@@ -846,7 +853,14 @@ private fun ProfileTab(
     draft: Statblock,
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     glass: StatblockGlassSpec,
-    wrapInDialog: Boolean
+    scope: DynamicFieldScope,
+    previewStatsMap: Map<String, String>,
+    state: CharacterDetailState?,
+    settingsViewModel: SettingsViewModel?,
+    onRoll: (RollResult) -> Unit,
+    isDesktop: Boolean,
+    wrapInDialog: Boolean,
+    onEditInfoBlock: (InfoBlockEditRequest) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     SectionCard("Навыки", glass, subtitle = "Бонус может быть числом или формулой, например [ЛОВ]+[БМ].") {
@@ -918,15 +932,23 @@ private fun ProfileTab(
         }
     }
 
-    SectionCard("Снаряжение", glass) {
-        OutlinedTextField(
-            value = draft.equipment,
-            onValueChange = { v -> onUpdate { it.copy(equipment = v) } },
-            label = { Text("Снаряжение существа", maxLines = 1) },
-            placeholder = { Text("Кольчуга, длинный меч, 25 стрел...") },
-            minLines = 2,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+    SectionCard("Снаряжение", glass, subtitle = "Поле динамических блоков: текст, броски формул, атаки, ресурсы и инфоблоки.") {
+        StatblockSectionField(
+            field = draft.resolvedEquipmentField(),
+            onFieldChange = { f -> onUpdate { it.withEquipmentField(f) } },
+            statsMap = previewStatsMap,
+            scope = scope,
+            state = state,
+            settingsViewModel = settingsViewModel,
+            hazeState = LocalStatblockInnerHaze.current,
+            popupHazeState = LocalStatblockInnerHaze.current,
+            forceBlurEnabled = true,
+            onRoll = onRoll,
+            isDesktop = isDesktop,
+            containerColor = colorScheme.surfaceContainerHigh,
+            placeholder = "Кольчуга, длинный меч, 25 стрел...",
+            fillHeight = false,
+            onEditInfoBlock = onEditInfoBlock
         )
     }
 
