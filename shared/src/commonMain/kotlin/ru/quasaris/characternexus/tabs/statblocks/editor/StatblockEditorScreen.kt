@@ -1086,8 +1086,7 @@ private fun SectionsTab(
             isDesktop = isDesktop,
             containerColor = glass.cardColor,
             placeholder = "Текст раздела... Внизу кнопка порядка строк.",
-            fillHeight = true,
-            modifier = Modifier.height(440.dp)
+            fillHeight = false
         )
     }
 }

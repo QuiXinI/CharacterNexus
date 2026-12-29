@@ -17,6 +17,9 @@ import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.model.DynamicFieldScope
 import ru.quasaris.characternexus.model.DynamicNoteState
 import ru.quasaris.characternexus.model.RollResult
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import ru.quasaris.characternexus.tabs.notion.NotionBlockEditor
 import ru.quasaris.characternexus.ui.CharacterDetailState
 import ru.quasaris.characternexus.ui.outerShadow
@@ -42,6 +45,7 @@ fun StatblockSectionField(
     val colorScheme = MaterialTheme.colorScheme
     var isReorderMode by remember(field.id) { mutableStateOf(false) }
     var isPlainTextMode by remember(field.id) { mutableStateOf(false) }
+    var appendLineCounter by remember(field.id) { mutableIntStateOf(0) }
 
     LaunchedEffect(isReorderMode) {
         state?.activeDynamicFieldReorderMode = isReorderMode
@@ -66,7 +70,7 @@ fun StatblockSectionField(
         Column(
             modifier = Modifier
                 .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(12.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -89,25 +93,32 @@ fun StatblockSectionField(
                     scope = scope,
                     isPlainTextMode = isPlainTextMode,
                     onIsPlainTextModeChange = { plain -> isPlainTextMode = plain },
-                    clickBelowAddsLine = true,
-                    bottomTapAreaMinHeight = if (fillHeight) 360.dp else 48.dp,
+                    clickBelowAddsLine = false,
+                    appendLineTrigger = appendLineCounter,
                     bottomActionRow = null
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth().height(28.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .testTag("statblock-field-add-line")
+                        .clickable(enabled = !isReorderMode) { appendLineCounter++ }
+                )
                 IconToggleButton(
                     checked = isReorderMode,
                     onCheckedChange = { isReorderMode = it },
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapVert,
                         contentDescription = "Изменить порядок строк",
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = if (isReorderMode) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     )
                 }

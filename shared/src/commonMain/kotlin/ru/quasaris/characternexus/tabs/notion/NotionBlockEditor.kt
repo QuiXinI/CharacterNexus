@@ -71,6 +71,7 @@ fun NotionBlockEditor(
     onIsPlainTextModeChange: ((Boolean) -> Unit)? = null,
     clickBelowAddsLine: Boolean = false,
     bottomTapAreaMinHeight: androidx.compose.ui.unit.Dp = 360.dp,
+    appendLineTrigger: Int = 0,
     modifier: Modifier = Modifier,
     onRoll: (RollResult) -> Unit = {},
     scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
@@ -342,6 +343,26 @@ fun NotionBlockEditor(
             pendingFocusOffset = 0
         }
         emit()
+    }
+
+    fun appendNewLineAndFocus() {
+        val lastIdx = blocks.lastIndex
+        val target: NoteBlockState
+        if (lastIdx >= 0 && blocks[lastIdx].isTextLike && blocks[lastIdx].textContent.isNullOrEmpty()) {
+            target = blocks[lastIdx]
+        } else {
+            target = NoteBlockState(block = DynamicContentBlock.Text(""))
+            blocks.add(target)
+        }
+        activeKey = target.key
+        pendingFocusKey = target.key
+        pendingFocusOffset = 0
+        liveSelections[target.key] = TextRange(0)
+        emit()
+    }
+
+    LaunchedEffect(appendLineTrigger) {
+        if (appendLineTrigger > 0) appendNewLineAndFocus()
     }
 
     fun insertBlockAtSelection(newBlock: DynamicContentBlock) {
@@ -877,29 +898,13 @@ fun NotionBlockEditor(
                     }
 
                     if (clickBelowAddsLine && !isReorderMode) {
-                        val latestField by rememberUpdatedState(field)
-                        val latestOnFieldChange by rememberUpdatedState(onFieldChange)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = bottomTapAreaMinHeight)
                                 .pointerInput(Unit) {
                                     detectTapGestures {
-                                        val lastIdx = blocks.lastIndex
-                                        val target: NoteBlockState
-                                        if (lastIdx >= 0 && blocks[lastIdx].isTextLike && blocks[lastIdx].textContent.isNullOrEmpty()) {
-                                            target = blocks[lastIdx]
-                                        } else {
-                                            target = NoteBlockState(block = DynamicContentBlock.Text(""))
-                                            blocks.add(target)
-                                        }
-                                        activeKey = target.key
-                                        pendingFocusKey = target.key
-                                        pendingFocusOffset = 0
-                                        liveSelections[target.key] = TextRange(0)
-                                        val text = BlockContentParser.toText(blocks.map { it.block })
-                                        lastEmittedText = text
-                                        latestOnFieldChange(latestField.copy(content = text))
+                                        appendNewLineAndFocus()
                                     }
                                 }
                         )
