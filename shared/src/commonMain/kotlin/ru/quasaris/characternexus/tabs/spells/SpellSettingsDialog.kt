@@ -420,6 +420,7 @@ fun SpellSettingsDialogContent(
                         detectTapGestures { focusManager.clearFocus() }
                     }
             ) { paddingValues ->
+                Box(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -837,6 +838,7 @@ fun SpellSettingsDialogContent(
                     )
                 ) {
                     Text("Закрыть", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
                 }
             }
         }
