@@ -58,6 +58,12 @@ class StatblockSectionFieldUiTest {
         val addAreaBounds = composeRule.onNodeWithTag("statblock-field-add-line").fetchSemanticsNode().boundsInRoot
         val heightDp = with(composeRule.density) { addAreaBounds.height.toDp() }
         assert(heightDp <= 30.dp) { "Зона добавления строки слишком высокая: $heightDp" }
+
+        val buttonBounds = composeRule.onNodeWithTag("statblock-field-reorder-button").fetchSemanticsNode().boundsInRoot
+        val buttonHeightDp = with(composeRule.density) { buttonBounds.height.toDp() }
+        assert(buttonBounds.height > addAreaBounds.height) {
+            "Хитбокс кнопки перестановки должен быть выше нижней строки: кнопка $buttonHeightDp, строка $heightDp"
+        }
     }
 
     @Test

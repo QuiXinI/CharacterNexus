@@ -117,7 +117,7 @@ fun StatblockSectionField(
                 IconToggleButton(
                     checked = isReorderMode,
                     onCheckedChange = { isReorderMode = it },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.requiredSize(44.dp).testTag("statblock-field-reorder-button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapVert,
