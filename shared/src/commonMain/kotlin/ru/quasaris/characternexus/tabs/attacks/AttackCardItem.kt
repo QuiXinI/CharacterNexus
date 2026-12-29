@@ -102,10 +102,7 @@ fun AttackCardItem(
             return@remember Triple(totalFlat, baseFlat, finalDice)
         }
 
-        if (attack.attribute == Attribute.NONE) {
-            return@remember Triple(0, 0, emptyList<DicePart>())
-        }
-        val attrMod = attributeModifiers[attack.attribute] ?: 0
+        val attrMod = if (attack.attribute == Attribute.NONE) 0 else (attributeModifiers[attack.attribute] ?: 0)
         val prof = if (attack.isProficient) proficiencyBonus else 0
         val baseFlat = attrMod + prof + attack.attackBonus
 
@@ -473,7 +470,7 @@ fun AttackCardItem(
                                 }
                             }
 
-                            if (attack.isMagic && attack.magicType == MagicAttackType.SAVE) {
+                            if (attack.hasAttackButton && attack.isMagic && attack.magicType == MagicAttackType.SAVE) {
                                 Surface(
                                     modifier = Modifier.outerShadow(
                                         shape = RoundedCornerShape(8.dp),
@@ -512,7 +509,7 @@ fun AttackCardItem(
                                         }
                                     }
                                 }
-                            } else if (attack.isMagic || attack.attribute != Attribute.NONE) {
+                            } else if (attack.hasAttackButton) {
                                 Surface(
                                     modifier = Modifier
                                         .then(if (showAttackPopup) Modifier.onGloballyPositioned { coords -> attackBtnSize = coords.size } else Modifier)

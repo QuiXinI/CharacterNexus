@@ -92,11 +92,7 @@ fun AttackConfigDialog(
         }
     }
     
-    LaunchedEffect(state) {
-        if (state != attack) {
-            onSave(state)
-        }
-    }
+
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -109,7 +105,10 @@ fun AttackConfigDialog(
     if (isDesktop) {
         AttackConfigDialogContent(
             attack = state,
-            onAttackChange = { state = it },
+            onAttackChange = {
+                state = it
+                onSave(it)
+            },
             proficiencyBonus = proficiencyBonus,
             attributeModifiers = attributeModifiers,
             onDismiss = handleDismiss,
@@ -138,7 +137,10 @@ fun AttackConfigDialog(
             DialogDimStyle(0f)
             AttackConfigDialogContent(
                 attack = state,
-                onAttackChange = { state = it },
+                onAttackChange = {
+                    state = it
+                    onSave(it)
+                },
                 proficiencyBonus = proficiencyBonus,
                 attributeModifiers = attributeModifiers,
                 onDismiss = handleDismiss,
@@ -226,10 +228,7 @@ fun AttackConfigDialogContent(
             )
         }
 
-        if (attack.attribute == Attribute.NONE) {
-            return@remember Pair(0, emptyList<DicePart>())
-        }
-        val attrMod = attributeModifiers[attack.attribute] ?: 0
+        val attrMod = if (attack.attribute == Attribute.NONE) 0 else (attributeModifiers[attack.attribute] ?: 0)
         val prof = if (attack.isProficient) proficiencyBonus else 0
         val baseFlat = attrMod + prof + attack.attackBonus
         
@@ -478,6 +477,16 @@ fun AttackConfigDialogContent(
                         SectionHeader("Атака")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Кнопка атаки", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            Switch(
+                                checked = attack.hasAttackButton,
+                                onCheckedChange = { onAttackChange(attack.copy(hasAttackButton = it)) }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -496,7 +505,7 @@ fun AttackConfigDialogContent(
 
                         attack.attackBonuses.forEachIndexed { index, bonus ->
                             CompositionLocalProvider(
-                                LocalContentColor provides if (attack.attribute != Attribute.NONE) LocalContentColor.current else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                LocalContentColor provides if (attack.hasAttackButton) LocalContentColor.current else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             ) {
                                 AttackBonusField(
                                     bonus = bonus,
@@ -514,7 +523,7 @@ fun AttackConfigDialogContent(
                             }
                         }
 
-                        AddBonusButton(enabled = attack.attribute != Attribute.NONE) {
+                        AddBonusButton(enabled = attack.hasAttackButton) {
                             onAttackChange(attack.copy(attackBonuses = attack.attackBonuses + AttackBonus(advantagePreference = AdvantagePreference.NONE)))
                         }
                     }

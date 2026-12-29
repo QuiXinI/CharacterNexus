@@ -718,14 +718,15 @@ fun HealthPanel(
         }
 
         Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            HealthActionButton("Лечение", Color(0xFF00C46F), Modifier.weight(1f), onHealClick)
-            HealthActionButton("Урон", Color(0xFFE57373), Modifier.weight(1f), onDamageClick)
-            HealthActionButton("Укрепление", Color(0xFF64B5F6), Modifier.weight(1f), onTempClick)
-        }
+        HealthActionButtonsRow(
+            maxHp = maxHp,
+            currentHp = currentHp,
+            tempHp = tempHp,
+            onCurrentHpChange = onCurrentHpChange,
+            onTempHpChange = onTempHpChange,
+            onDeathSaveSuccessesChange = onDeathSaveSuccessesChange,
+            onDeathSaveFailuresChange = onDeathSaveFailuresChange
+        )
 
         val showDeathSaves = (currentHp.toIntOrNull() ?: 0) <= 0 && deathSaveSuccesses < 3
         AnimatedVisibility(

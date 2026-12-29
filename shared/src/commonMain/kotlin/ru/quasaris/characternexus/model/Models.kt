@@ -506,6 +506,7 @@ data class AttackEntry(
     val id: String = generateUuid(),
     val name: String = "",
     val isProficient: Boolean = false,
+    val hasAttackButton: Boolean = true,
     val attribute: Attribute = Attribute.NONE,
     val attackBonus: Int = 0,
     val attackBonuses: List<AttackBonus> = emptyList(),
