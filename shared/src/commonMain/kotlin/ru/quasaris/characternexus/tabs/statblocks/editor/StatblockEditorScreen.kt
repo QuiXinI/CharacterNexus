@@ -274,7 +274,8 @@ fun StatblockEditorScreen(
                         val res = DynamicContentBlock.Resource(name = name, current = "1", max = "1", id = generateUuid())
                         updateDraft { d -> d.copy(resources = d.resources + res) }
                         res
-                    }
+                    },
+                    isStatblock = true
                 )
             }
         }
@@ -773,7 +774,7 @@ private val STANDARD_SKILLS = listOf(
 
 private val DAMAGE_TYPES_RU = listOf(
     "Дробящий", "Колющий", "Рубящий", "Кислота", "Яд", "Огонь", "Холод", "Молния", "Гром",
-    "Излучение", "Некротический", "Психический", "Силовой", "Шёпот"
+    "Излучение", "Некротический", "Психический", "Силовой"
 )
 
 private val CONDITIONS_RU = listOf(

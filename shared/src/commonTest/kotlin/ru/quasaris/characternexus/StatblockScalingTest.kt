@@ -4,10 +4,13 @@ import ru.quasaris.characternexus.backend.StatblockContextFactory
 import ru.quasaris.characternexus.backend.evaluateFormula
 import ru.quasaris.characternexus.backend.glossary.Statblock
 import ru.quasaris.characternexus.backend.glossary.StatblockAbility
+import ru.quasaris.characternexus.model.AttackAbilitySource
 import ru.quasaris.characternexus.model.AttackEntry
 import ru.quasaris.characternexus.model.Attribute
 import ru.quasaris.characternexus.model.ClassEntry
 import ru.quasaris.characternexus.model.DynamicContentBlock
+import ru.quasaris.characternexus.model.SpellSettings
+import ru.quasaris.characternexus.tabs.attacks.resolveAttackAbilityModifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -100,6 +103,36 @@ class StatblockScalingTest {
         assertEquals(28.toString(), ctxA.statsMap["intelligence"])
         assertEquals(11, resCtx["res_a"]!!.statsMap["proficiencyBonus"]?.toInt())
         assertEquals(6, attackCtx["atk_def"]!!.proficiencyBonus)
+    }
+
+    @Test
+    fun attackAbilitySourceUsesOwnerStatsAndSpellcasting() {
+        val ownerMagic = ownerStats + mapOf("[MAG MOD]" to "4", "charisma" to "18")
+        val smap = StatblockContextFactory.buildStatblockStatsMap(steelDefender, ownerMagic, emptyList())
+        assertEquals("4", smap["ВЛАД.ММОД"])
+        assertEquals(6, evaluateFormula("[ВЛАД.ММОД] + 2", smap))
+
+        val creatureMods = mapOf(
+            Attribute.STRENGTH to 2,
+            Attribute.INTELLIGENCE to -3,
+            Attribute.CHARISMA to 0
+        )
+        val spellSettings = SpellSettings(spellcastingAbility = Attribute.CHARISMA)
+
+        val selfMagic = AttackEntry(isMagic = true)
+        assertEquals(0, resolveAttackAbilityModifier(selfMagic, creatureMods, smap, spellSettings))
+
+        val ownerSpell = AttackEntry(abilitySource = AttackAbilitySource.OWNER_SPELLCASTING)
+        assertEquals(4, resolveAttackAbilityModifier(ownerSpell, creatureMods, smap, spellSettings))
+
+        val ownerInt = AttackEntry(abilitySource = AttackAbilitySource.OWNER_ATTRIBUTE, attribute = Attribute.INTELLIGENCE)
+        assertEquals(4, resolveAttackAbilityModifier(ownerInt, creatureMods, smap, spellSettings))
+
+        val ownerStr = AttackEntry(abilitySource = AttackAbilitySource.OWNER_ATTRIBUTE, attribute = Attribute.STRENGTH)
+        assertEquals(5, resolveAttackAbilityModifier(ownerStr, creatureMods, smap, spellSettings))
+
+        val charSheetAttack = ownerSpell.copy(isMagic = true)
+        assertEquals(0, resolveAttackAbilityModifier(charSheetAttack, creatureMods, ownerMagic, spellSettings))
     }
 
     @Test

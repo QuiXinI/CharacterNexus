@@ -5,6 +5,49 @@ import ru.quasaris.characternexus.backend.FormulaPart
 import ru.quasaris.characternexus.backend.parseFormulaOrdered
 import ru.quasaris.characternexus.backend.DicePart
 import ru.quasaris.characternexus.backend.parseFormulaParts
+import ru.quasaris.characternexus.backend.calculateModifier
+
+private val OWNER_MOD_KEYS = mapOf(
+    Attribute.STRENGTH to "ВЛАД.СИЛ",
+    Attribute.DEXTERITY to "ВЛАД.ЛОВ",
+    Attribute.CONSTITUTION to "ВЛАД.ТЕЛ",
+    Attribute.INTELLIGENCE to "ВЛАД.ИНТ",
+    Attribute.WISDOM to "ВЛАД.МУД",
+    Attribute.CHARISMA to "ВЛАД.ХАР"
+)
+
+fun ownerAbilityModifier(attr: Attribute, stats: Map<String, String>, fallback: Int = 0): Int {
+    val key = OWNER_MOD_KEYS[attr] ?: return fallback
+    return stats[key]?.toIntOrNull() ?: stats[key]?.toDoubleOrNull()?.toInt() ?: fallback
+}
+
+fun ownerSpellcastingModifier(stats: Map<String, String>, fallback: Int = 0): Int {
+    val raw = stats["ВЛАД.ММОД"] ?: stats["OWNER.SPELL_MOD"]
+    return raw?.toIntOrNull() ?: raw?.toDoubleOrNull()?.toInt() ?: fallback
+}
+
+fun resolveAttackAbilityModifier(
+    attack: AttackEntry,
+    attributeModifiers: Map<Attribute, Int>,
+    stats: Map<String, String>,
+    spellSettings: SpellSettings
+): Int {
+    val ownSpellMod = if (spellSettings.spellcastingAbility != Attribute.NONE) {
+        attributeModifiers[spellSettings.spellcastingAbility]
+            ?: stats[spellSettings.spellcastingAbility.name.lowercase()]?.let { calculateModifier(it) }
+            ?: 0
+    } else 0
+
+    return when (attack.abilitySource) {
+        AttackAbilitySource.OWNER_SPELLCASTING ->
+            ownerSpellcastingModifier(stats, fallback = ownSpellMod)
+        AttackAbilitySource.OWNER_ATTRIBUTE ->
+            ownerAbilityModifier(attack.attribute, stats, fallback = attributeModifiers[attack.attribute] ?: 0)
+        AttackAbilitySource.SELF -> {
+            if (attack.isMagic) ownSpellMod else (attributeModifiers[attack.attribute] ?: 0)
+        }
+    }
+}
 
 fun formatFullDamage(
     baseFormula: String,

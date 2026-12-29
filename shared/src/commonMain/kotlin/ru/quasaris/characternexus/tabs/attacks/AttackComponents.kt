@@ -261,13 +261,28 @@ fun ProficiencyToggle(
 fun AttributeDropdown(
     selectedAttribute: Attribute,
     onAttributeSelected: (Attribute) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    abilitySource: AttackAbilitySource = AttackAbilitySource.SELF,
+    onAbilitySourceSelected: (AttackAbilitySource, Attribute) -> Unit = { _, attr -> onAttributeSelected(attr) },
+    isStatblock: Boolean = false,
+    isMagic: Boolean = false,
+    defaultSpellcastingAbility: Attribute = Attribute.NONE
 ) {
     var expanded by remember { mutableStateOf(false) }
 
+    val displayValue = when (abilitySource) {
+        AttackAbilitySource.OWNER_SPELLCASTING -> "Заклинательная характеристика владельца"
+        AttackAbilitySource.OWNER_ATTRIBUTE -> "${selectedAttribute.fullName} владельца"
+        AttackAbilitySource.SELF -> {
+            if (isMagic) {
+                defaultSpellcastingAbility.takeIf { it != Attribute.NONE }?.fullName ?: "Заклинательная характеристика"
+            } else selectedAttribute.fullName
+        }
+    }
+
     Column(modifier = modifier) {
         Text(
-            "Характеристика",
+            if (isStatblock) "Характеристика (статблок / владелец)" else "Характеристика",
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -275,7 +290,7 @@ fun AttributeDropdown(
         )
         Box(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
-                value = selectedAttribute.fullName,
+                value = displayValue,
                 onValueChange = {},
                 readOnly = true,
                 trailingIcon = {
@@ -296,16 +311,51 @@ fun AttributeDropdown(
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                modifier = Modifier.fillMaxWidth(0.45f)
+                modifier = Modifier.widthIn(min = 340.dp)
             ) {
+                if (isStatblock) {
+                    Text(
+                        "Статблок",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
                 Attribute.entries.forEach { attr ->
                     DropdownMenuItem(
                         text = { Text(attr.fullName) },
                         onClick = {
-                            onAttributeSelected(attr)
+                            onAbilitySourceSelected(AttackAbilitySource.SELF, attr)
                             expanded = false
                         }
                     )
+                }
+                if (isStatblock) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        "Владелец",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Заклинательная характеристика владельца") },
+                        onClick = {
+                            onAbilitySourceSelected(AttackAbilitySource.OWNER_SPELLCASTING, selectedAttribute)
+                            expanded = false
+                        }
+                    )
+                    Attribute.validAttributes.forEach { attr ->
+                        DropdownMenuItem(
+                            text = { Text("${attr.fullName} владельца") },
+                            onClick = {
+                                onAbilitySourceSelected(AttackAbilitySource.OWNER_ATTRIBUTE, attr)
+                                expanded = false
+                            }
+                        )
+                    }
                 }
             }
         }

@@ -500,6 +500,13 @@ data class PotionState(
     val version: SpellVersion = SpellVersion.HB
 )
 
+@Serializable
+enum class AttackAbilitySource {
+    SELF,
+    OWNER_ATTRIBUTE,
+    OWNER_SPELLCASTING
+}
+
 @Immutable
 @Serializable
 data class AttackEntry(
@@ -508,6 +515,7 @@ data class AttackEntry(
     val isProficient: Boolean = false,
     val hasAttackButton: Boolean = true,
     val attribute: Attribute = Attribute.NONE,
+    val abilitySource: AttackAbilitySource = AttackAbilitySource.SELF,
     val attackBonus: Int = 0,
     val attackBonuses: List<AttackBonus> = emptyList(),
     val damageFormula: String = "",

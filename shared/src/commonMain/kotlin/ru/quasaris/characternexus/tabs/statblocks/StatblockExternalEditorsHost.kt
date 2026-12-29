@@ -75,7 +75,8 @@ fun StatblockExternalEditorsHost(
                 val res = DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = generateUuid())
                 state.upsertStatblockResourceInInstanceOrCreate(req.instanceId, res)
                 res
-            }
+            },
+            isStatblock = true
         )
     }
 

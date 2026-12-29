@@ -127,6 +127,10 @@ object StatblockContextFactory {
         val map = mutableMapOf<String, String>()
         map.putAll(ownerStatsMap)
         map.putAll(ownerTokens(ownerStatsMap, ownerClasses, ownerSpellAttackBonus, ownerSpellSaveDc))
+        val ownerSpellMod = ownerStatsMap["[MAG MOD]"] ?: ownerStatsMap["[МАГ МОД]"] ?: "0"
+        map["ВЛАД.ММОД"] = ownerSpellMod
+        map["OWNER.SPELL_MOD"] = ownerSpellMod
+        map["ВЛАД.МАГ.МОД"] = ownerSpellMod
 
         val attrKeys = listOf(
             Attribute.STRENGTH to "strength",
