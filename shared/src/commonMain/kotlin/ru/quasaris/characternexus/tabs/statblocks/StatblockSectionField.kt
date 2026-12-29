@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,8 @@ fun StatblockSectionField(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     placeholder: String = "Текст раздела...",
     fillHeight: Boolean = false,
-    onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null
+    onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null,
+    title: String? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var isReorderMode by remember(field.id) { mutableStateOf(false) }
@@ -74,6 +76,16 @@ fun StatblockSectionField(
                 .then(if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
                 .padding(12.dp)
         ) {
+            if (!title.isNullOrBlank()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

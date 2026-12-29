@@ -1364,33 +1364,24 @@ private fun StatblockProfileMode(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "Снаряжение",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-            StatblockSectionField(
-                field = sb.resolvedEquipmentField(),
-                onFieldChange = { f -> onUpdate { it.withEquipmentField(f) } },
-                statsMap = smap,
-                scope = scope,
-                state = state,
-                settingsViewModel = settingsViewModel,
-                hazeState = hazeState,
-                popupHazeState = popupHazeState,
-                forceBlurEnabled = forceBlurEnabled,
-                onRoll = onRoll,
-                isDesktop = isDesktop,
-                containerColor = colorScheme.surfaceContainerLow,
-                placeholder = "Снаряжение...",
-                fillHeight = false,
-                onEditInfoBlock = onEditInfoBlock
-            )
-        }
+        StatblockSectionField(
+            field = sb.resolvedEquipmentField(),
+            onFieldChange = { f -> onUpdate { it.withEquipmentField(f) } },
+            statsMap = smap,
+            scope = scope,
+            state = state,
+            settingsViewModel = settingsViewModel,
+            hazeState = hazeState,
+            popupHazeState = popupHazeState,
+            forceBlurEnabled = forceBlurEnabled,
+            onRoll = onRoll,
+            isDesktop = isDesktop,
+            containerColor = colorScheme.surfaceContainerLow,
+            placeholder = "Снаряжение...",
+            fillHeight = false,
+            onEditInfoBlock = onEditInfoBlock,
+            title = "Снаряжение"
+        )
 
         Surface(
             shape = RoundedCornerShape(12.dp),
