@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import ru.quasaris.characternexus.backend.DiceRoller
 import ru.quasaris.characternexus.backend.ModuleManager
 import ru.quasaris.characternexus.backend.SpellbookManager
@@ -153,6 +157,7 @@ fun StatblocksTab(
         var confirmDeleteCustomKey by remember { mutableStateOf<String?>(null) }
         var showHpDialog by remember { mutableStateOf(false) }
         var infoMessage by remember { mutableStateOf<String?>(null) }
+        var pendingScrollToKey by remember { mutableStateOf<String?>(null) }
 
         fun updateInstance(instanceId: String, transform: (Statblock) -> Statblock) {
             state.statblocks = state.statblocks.map { if (it.instanceId == instanceId) transform(it) else it }
@@ -386,9 +391,28 @@ fun StatblocksTab(
                 val safeSelectedKey = selectedSectionKey.takeIf { it in chipKeys } ?: chipKeys.first()
 
                 val chipListState = rememberLazyListState()
+                val sectionsListState = rememberLazyListState()
+                val coroutineScope = rememberCoroutineScope()
+
                 LaunchedEffect(safeSelectedKey, sb.instanceId) {
                     val idx = chipKeys.indexOf(safeSelectedKey)
                     if (idx >= 0) chipListState.animateScrollToItem(idx)
+                }
+                LaunchedEffect(sb.instanceId) {
+                    sectionsListState.scrollToItem(0)
+                }
+                LaunchedEffect(sb.instanceId, chipKeys) {
+                    snapshotFlow { sectionsListState.firstVisibleItemIndex }
+                        .distinctUntilChanged()
+                        .collect { index -> chipKeys.getOrNull(index)?.let { selectedSectionKey = it } }
+                }
+                LaunchedEffect(pendingScrollToKey, chipKeys) {
+                    val targetKey = pendingScrollToKey ?: return@LaunchedEffect
+                    val index = chipKeys.indexOf(targetKey)
+                    if (index >= 0) {
+                        pendingScrollToKey = null
+                        sectionsListState.animateScrollToItem(index)
+                    }
                 }
 
                 LazyRow(
@@ -401,10 +425,14 @@ fun StatblocksTab(
                         val selected = safeSelectedKey == key
                         val label = if (key == PROFILE_SECTION_KEY) "Профиль" else shortSectionChipTitle(sb, key)
                         Surface(
-                            onClick = { selectedSectionKey = key },
+                            onClick = {
+                                selectedSectionKey = key
+                                val index = chipKeys.indexOf(key)
+                                if (index >= 0) coroutineScope.launch { sectionsListState.animateScrollToItem(index) }
+                            },
                             shape = RoundedCornerShape(10.dp),
                             color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.heightIn(min = 34.dp)
+                            modifier = Modifier.heightIn(min = 34.dp).testTag("statblock-chip-$key")
                         ) {
                             Text(
                                 label,
@@ -433,118 +461,129 @@ fun StatblocksTab(
                             }
                         }
                     }
-                    if (safeSelectedKey.startsWith("custom:")) {
-                        item(key = "__rename_custom__") {
-                            IconButton(
-                                onClick = {
-                                    sectionNameDialog = SectionNameDialogState(
-                                        isNew = false,
-                                        sectionId = safeSelectedKey.removePrefix("custom:"),
-                                        initialTitle = sb.sectionTitle(safeSelectedKey)
-                                    )
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = "Переименовать раздел", modifier = Modifier.size(18.dp), tint = colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        item(key = "__delete_custom__") {
-                            IconButton(onClick = { confirmDeleteCustomKey = safeSelectedKey }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить раздел", modifier = Modifier.size(18.dp), tint = colorScheme.error)
-                            }
-                        }
-                    }
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Box(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-                    if (safeSelectedKey == PROFILE_SECTION_KEY) {
-                        StatblockProfileMode(
-                            sb = sb,
-                            smap = accurateSmap,
-                            isEditMode = isEditMode,
-                            onRoll = onRoll,
-                            onOpenEditor = { editorSession = EditorSessionState(sb.copy(), EditorSessionState.SessionMode.EDIT_INSTANCE_ON_SHEET) },
-                            onUpdate = { transform -> updateCurrent(transform) },
-                            advantageLogic = state.advantageLogic,
-                            popupHazeState = popupHazeState ?: hazeState,
-                            settingsViewModel = settingsViewModel
-                        )
-                    } else {
-                        key(sb.instanceId, safeSelectedKey) {
-                            val field = sb.fieldForSection(safeSelectedKey)
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (safeSelectedKey in StatblockSections.combatKeys && (sb.legendaryUsesMax > 0 || sb.resources.isNotEmpty())) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (sb.legendaryUsesMax > 0) {
-                                            LegendaryPoolTracker(
-                                                current = sb.legendaryUsesCurrent.coerceIn(0, sb.effectiveLegendaryUsesMax()),
-                                                max = sb.effectiveLegendaryUsesMax(),
-                                                onDelta = { d -> updateCurrent { it.copy(legendaryUsesCurrent = (it.legendaryUsesCurrent + d).coerceIn(0, it.effectiveLegendaryUsesMax())) } },
-                                                onReset = { updateCurrent { it.copy(legendaryUsesCurrent = it.effectiveLegendaryUsesMax()) } }
-                                            )
-                                        }
-                                        sb.resources.forEach { res ->
-                                            CompactResourceTracker(
-                                                resource = res,
-                                                smap = accurateSmap,
-                                                onUpdate = { updated -> state.upsertStatblockResourceInInstanceOrCreate(sb.instanceId, updated) }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                if (safeSelectedKey == StatblockSections.LORE && (sb.loreTitle.isNotBlank() || sb.habitat.isNotBlank() || sb.treasure.isNotBlank())) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = colorScheme.surfaceContainerLow,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            if (sb.loreTitle.isNotBlank()) {
-                                                Text(sb.loreTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colorScheme.primary)
+                    LazyColumn(
+                        state = sectionsListState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        itemsIndexed(chipKeys, key = { _, key -> key }) { _, sectionKey ->
+                            key(sb.instanceId, sectionKey) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .testTag("statblock-section-$sectionKey"),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("statblock-section-header-$sectionKey")) {
+                                        Text(
+                                            text = if (sectionKey == PROFILE_SECTION_KEY) "Профиль" else sb.sectionTitle(sectionKey),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.primary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (sectionKey.startsWith("custom:")) {
+                                            IconButton(
+                                                onClick = {
+                                                    sectionNameDialog = SectionNameDialogState(
+                                                        isNew = false,
+                                                        sectionId = sectionKey.removePrefix("custom:"),
+                                                        initialTitle = sb.sectionTitle(sectionKey)
+                                                    )
+                                                },
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(Icons.Default.Edit, contentDescription = "Переименовать раздел", modifier = Modifier.size(18.dp), tint = colorScheme.onSurfaceVariant)
                                             }
-                                            val meta = listOfNotNull(
-                                                sb.habitat.takeIf { it.isNotBlank() }?.let { "Среда: $it" },
-                                                sb.treasure.takeIf { it.isNotBlank() }?.let { "Сокровище: $it" }
-                                            )
-                                            if (meta.isNotEmpty()) {
-                                                Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                                            IconButton(onClick = { confirmDeleteCustomKey = sectionKey }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить раздел", modifier = Modifier.size(18.dp), tint = colorScheme.error)
                                             }
                                         }
                                     }
-                                }
 
-                                StatblockSectionField(
-                                    field = field,
-                                    onFieldChange = { updated -> updateCurrent { it.withFieldForSection(safeSelectedKey, updated) } },
-                                    statsMap = accurateSmap,
-                                    scope = scopeForSb,
-                                    state = state,
-                                    settingsViewModel = settingsViewModel,
-                                    hazeState = hazeState,
-                                    popupHazeState = popupHazeState,
-                                    forceBlurEnabled = forceBlurEnabled,
-                                    onRoll = onRoll,
-                                    isDesktop = isDesktop,
-                                    containerColor = colorScheme.surfaceContainerLow,
-                                    placeholder = "Текст раздела...",
-                                    fillHeight = true,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                    if (sectionKey == PROFILE_SECTION_KEY) {
+                                        StatblockProfileMode(
+                                            sb = sb,
+                                            smap = accurateSmap,
+                                            isEditMode = isEditMode,
+                                            onRoll = onRoll,
+                                            onOpenEditor = { editorSession = EditorSessionState(sb.copy(), EditorSessionState.SessionMode.EDIT_INSTANCE_ON_SHEET) },
+                                            onUpdate = { transform -> updateCurrent(transform) },
+                                            advantageLogic = state.advantageLogic,
+                                            popupHazeState = popupHazeState ?: hazeState,
+                                            settingsViewModel = settingsViewModel
+                                        )
+                                    } else {
+                                        if (sectionKey in StatblockSections.combatKeys && (sb.legendaryUsesMax > 0 || sb.resources.isNotEmpty())) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (sb.legendaryUsesMax > 0) {
+                                                    LegendaryPoolTracker(
+                                                        current = sb.legendaryUsesCurrent.coerceIn(0, sb.effectiveLegendaryUsesMax()),
+                                                        max = sb.effectiveLegendaryUsesMax(),
+                                                        onDelta = { d -> updateCurrent { it.copy(legendaryUsesCurrent = (it.legendaryUsesCurrent + d).coerceIn(0, it.effectiveLegendaryUsesMax())) } },
+                                                        onReset = { updateCurrent { it.copy(legendaryUsesCurrent = it.effectiveLegendaryUsesMax()) } }
+                                                    )
+                                                }
+                                                sb.resources.forEach { res ->
+                                                    CompactResourceTracker(
+                                                        resource = res,
+                                                        smap = accurateSmap,
+                                                        onUpdate = { updated -> state.upsertStatblockResourceInInstanceOrCreate(sb.instanceId, updated) }
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (sectionKey == StatblockSections.LORE && (sb.loreTitle.isNotBlank() || sb.habitat.isNotBlank() || sb.treasure.isNotBlank())) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = colorScheme.surfaceContainerLow,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    if (sb.loreTitle.isNotBlank()) {
+                                                        Text(sb.loreTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colorScheme.primary)
+                                                    }
+                                                    val meta = listOfNotNull(
+                                                        sb.habitat.takeIf { it.isNotBlank() }?.let { "Среда: $it" },
+                                                        sb.treasure.takeIf { it.isNotBlank() }?.let { "Сокровище: $it" }
+                                                    )
+                                                    if (meta.isNotEmpty()) {
+                                                        Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        StatblockSectionField(
+                                            field = sb.fieldForSection(sectionKey),
+                                            onFieldChange = { updated -> updateCurrent { it.withFieldForSection(sectionKey, updated) } },
+                                            statsMap = accurateSmap,
+                                            scope = scopeForSb,
+                                            state = state,
+                                            settingsViewModel = settingsViewModel,
+                                            hazeState = hazeState,
+                                            popupHazeState = popupHazeState,
+                                            forceBlurEnabled = forceBlurEnabled,
+                                            onRoll = onRoll,
+                                            isDesktop = isDesktop,
+                                            containerColor = colorScheme.surfaceContainerLow,
+                                            placeholder = "Текст раздела...",
+                                            fillHeight = false
+                                        )
+                                    }
+                                }
                             }
                         }
-                    }
-
                     }
                     infoMessage?.let { msg ->
                         LaunchedEffect(msg) {
@@ -804,6 +843,7 @@ fun StatblocksTab(
                             val sec = StatblockFieldSection(title = clean, field = DynamicNoteState(title = clean))
                             updateCurrent { it.copy(customSections = it.customSections + sec) }
                             selectedSectionKey = StatblockSections.customKey(sec.id)
+                            pendingScrollToKey = StatblockSections.customKey(sec.id)
                         } else if (req.sectionId != null) {
                             val key = StatblockSections.customKey(req.sectionId)
                             updateCurrent { sbCur ->
@@ -1237,11 +1277,12 @@ private fun StatblockProfileMode(
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     advantageLogic: AdvantageLogic,
     popupHazeState: HazeState?,
-    settingsViewModel: SettingsViewModel?
+    settingsViewModel: SettingsViewModel?,
+    modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

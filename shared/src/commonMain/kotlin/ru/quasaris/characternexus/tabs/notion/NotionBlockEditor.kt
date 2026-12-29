@@ -70,6 +70,7 @@ fun NotionBlockEditor(
     isPlainTextMode: Boolean = false,
     onIsPlainTextModeChange: ((Boolean) -> Unit)? = null,
     clickBelowAddsLine: Boolean = false,
+    bottomTapAreaMinHeight: androidx.compose.ui.unit.Dp = 360.dp,
     modifier: Modifier = Modifier,
     onRoll: (RollResult) -> Unit = {},
     scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
@@ -881,7 +882,7 @@ fun NotionBlockEditor(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 360.dp)
+                                .heightIn(min = bottomTapAreaMinHeight)
                                 .pointerInput(Unit) {
                                     detectTapGestures {
                                         val lastIdx = blocks.lastIndex

@@ -104,7 +104,7 @@ class StatblocksTabUiTest {
     }
 
     @Test
-    fun nonEmptySectionChipsSwitchSections() {
+    fun nonEmptySectionChipsScrollToSections() {
         val (mm, dir) = makeTempModuleManager()
         try {
             val state = CharacterDetailState(
@@ -113,11 +113,13 @@ class StatblocksTabUiTest {
             )
             renderTab(state, mm)
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Описание").performClick()
+            composeRule.onNodeWithTag("statblock-section-header-actions").assertExists()
+            composeRule.onNodeWithTag("statblock-chip-lore").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Логово").assertExists()
-            composeRule.onNodeWithText("Профиль").performClick()
+            composeRule.onNodeWithTag("statblock-section-header-lore").assertExists()
+            composeRule.onNodeWithTag("statblock-chip-__profile__").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("statblock-section-header-__profile__").assertExists()
             composeRule.onNodeWithText("Навыки и защита").assertExists()
         } finally {
             runCatching { platformFileSystem.deleteRecursively(dir) }

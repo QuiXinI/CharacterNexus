@@ -90,6 +90,7 @@ fun StatblockSectionField(
                     isPlainTextMode = isPlainTextMode,
                     onIsPlainTextModeChange = { plain -> isPlainTextMode = plain },
                     clickBelowAddsLine = true,
+                    bottomTapAreaMinHeight = if (fillHeight) 360.dp else 48.dp,
                     bottomActionRow = null
                 )
             }
