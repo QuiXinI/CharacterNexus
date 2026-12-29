@@ -12,15 +12,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.backend.DiceRoller
 import ru.quasaris.characternexus.backend.SpellbookManager
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.backend.StatblockContextFactory
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.tabs.attacks.AttackConfigDialog
+import ru.quasaris.characternexus.tabs.infoblocks.InfoBlockConfigDialog
+import ru.quasaris.characternexus.tabs.notion.InfoBlockEditRequest
 import ru.quasaris.characternexus.tabs.resources.ResourceConfigDialog
 import ru.quasaris.characternexus.tabs.spells.SpellSelectionTabContent
 import ru.quasaris.characternexus.ui.CharacterDetailState
+import ru.quasaris.characternexus.ui.components.SectionOverlay
 import ru.quasaris.characternexus.ui.editors.SpellConfigContent
 import ru.quasaris.characternexus.util.generateUuid
 
@@ -260,6 +264,40 @@ fun StatblockSpellPickDialog(
                 }
             }
         }
+
+@Composable
+fun StatblockInfoBlockEditorOverlay(
+    request: InfoBlockEditRequest,
+    onDismiss: () -> Unit,
+    hazeState: HazeState?,
+    settingsViewModel: SettingsViewModel?,
+    forceBlurEnabled: Boolean,
+    isDesktop: Boolean
+) {
+    val dialog: @Composable () -> Unit = {
+        InfoBlockConfigDialog(
+            infoBlock = request.infoBlock,
+            onDismiss = onDismiss,
+            onSave = request.onSave,
+            onConvertToResource = { _ -> request.onConvertToResource() },
+            onDelete = { _ -> request.onDelete() },
+            forceBlurEnabled = forceBlurEnabled,
+            settingsViewModel = settingsViewModel,
+            isDesktop = isDesktop,
+            hazeState = hazeState
+        )
+    }
+    if (isDesktop) {
+        SectionOverlay(
+            visible = true,
+            onDismiss = onDismiss,
+            hazeState = hazeState,
+            fullSize = true
+        ) { dialog() }
+    } else {
+        dialog()
+    }
+}
 
 private fun getProficiencyBonusSafe(level: Int): Int =
     ru.quasaris.characternexus.backend.getProficiencyBonus(level.coerceAtLeast(1).toString())

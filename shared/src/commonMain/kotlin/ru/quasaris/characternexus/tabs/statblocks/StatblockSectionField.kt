@@ -20,6 +20,7 @@ import ru.quasaris.characternexus.model.RollResult
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import ru.quasaris.characternexus.tabs.notion.InfoBlockEditRequest
 import ru.quasaris.characternexus.tabs.notion.NotionBlockEditor
 import ru.quasaris.characternexus.ui.CharacterDetailState
 import ru.quasaris.characternexus.ui.outerShadow
@@ -40,7 +41,8 @@ fun StatblockSectionField(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     placeholder: String = "Текст раздела...",
-    fillHeight: Boolean = false
+    fillHeight: Boolean = false,
+    onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var isReorderMode by remember(field.id) { mutableStateOf(false) }
@@ -95,6 +97,8 @@ fun StatblockSectionField(
                     onIsPlainTextModeChange = { plain -> isPlainTextMode = plain },
                     clickBelowAddsLine = false,
                     appendLineTrigger = appendLineCounter,
+                    useInlineInfoBlocks = true,
+                    onEditInfoBlock = onEditInfoBlock,
                     bottomActionRow = null
                 )
             }

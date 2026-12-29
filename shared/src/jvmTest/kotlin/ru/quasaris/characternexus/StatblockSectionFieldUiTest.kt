@@ -9,7 +9,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.Test
+import ru.quasaris.characternexus.model.DynamicContentBlock
 import ru.quasaris.characternexus.model.DynamicNoteState
+import ru.quasaris.characternexus.tabs.notion.InfoBlockEditRequest
 import ru.quasaris.characternexus.tabs.statblocks.StatblockSectionField
 
 @OptIn(ExperimentalTestApi::class)
@@ -19,7 +21,8 @@ class StatblockSectionFieldUiTest {
     val composeRule = createComposeRule()
 
     private fun renderField(
-        fieldState: androidx.compose.runtime.MutableState<DynamicNoteState>
+        fieldState: androidx.compose.runtime.MutableState<DynamicNoteState>,
+        onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -34,7 +37,8 @@ class StatblockSectionFieldUiTest {
                     popupHazeState = null,
                     forceBlurEnabled = false,
                     onRoll = {},
-                    isDesktop = true
+                    isDesktop = true,
+                    onEditInfoBlock = onEditInfoBlock
                 )
             }
         }
@@ -56,4 +60,21 @@ class StatblockSectionFieldUiTest {
         assert(heightDp <= 30.dp) { "Зона добавления строки слишком высокая: $heightDp" }
     }
 
+    @Test
+    fun inlineInfoBlockRendersTitleAndOpensCustomEditorWithoutCharacterState() {
+        val info = DynamicContentBlock.InfoBlock(title = "Облёт", description = "Может летать", id = "ib-1")
+        val fieldState = mutableStateOf(DynamicNoteState(title = "Особенности", content = info.toTag()))
+        var editRequest: InfoBlockEditRequest? = null
+        renderField(fieldState, onEditInfoBlock = { editRequest = it })
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Облёт").assertExists()
+        composeRule.onNodeWithContentDescription("Редактировать").performClick()
+        composeRule.runOnIdle {
+            assert(editRequest?.infoBlock?.id == "ib-1") { "Ожидалось открытие редактора инфоблока Облёт" }
+            editRequest?.onSave(info.copy(title = "Полёт"))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Полёт").assertExists()
+    }
 }

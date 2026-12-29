@@ -67,7 +67,8 @@ internal fun NotionBlockRow(
     onInsertInfoBlock: () -> Unit,
     onInsertAttack: () -> Unit,
     onInsertSpell: () -> Unit,
-    scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null
+    scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
+    onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     key(item.key) {
@@ -224,13 +225,10 @@ internal fun NotionBlockRow(
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
                         onUpdateBlock = { updated -> onUpdateBlockState(absoluteIndex, updated) },
-                        onConvertToResource = { infoToConvert ->
-                            state?.infoBlockManager?.convertToResource(infoToConvert.id)?.let { res ->
-                                onUpdateBlockState(absoluteIndex, DynamicContentBlock.ResourceRef(res.id))
-                            }
-                        },
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        onEditInfoBlock = onEditInfoBlock,
+                        onReplaceBlock = { newBlock -> onUpdateBlockState(absoluteIndex, newBlock) }
                     )
 
                     is DynamicContentBlock.InfoBlockRef -> InfoBlockRefRow(
@@ -245,7 +243,9 @@ internal fun NotionBlockRow(
                         fieldId = fieldId,
                         onConvertToResource = { infoId -> onConvertToResource(infoId) },
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        onEditInfoBlock = onEditInfoBlock,
+                        onReplaceBlock = { newBlock -> onUpdateBlockState(absoluteIndex, newBlock) }
                     )
 
                     is DynamicContentBlock.Attack -> AttackBlockRow(

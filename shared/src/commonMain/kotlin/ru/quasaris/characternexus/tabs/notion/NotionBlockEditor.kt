@@ -72,6 +72,8 @@ fun NotionBlockEditor(
     clickBelowAddsLine: Boolean = false,
     bottomTapAreaMinHeight: androidx.compose.ui.unit.Dp = 360.dp,
     appendLineTrigger: Int = 0,
+    useInlineInfoBlocks: Boolean = false,
+    onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null,
     modifier: Modifier = Modifier,
     onRoll: (RollResult) -> Unit = {},
     scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
@@ -505,22 +507,45 @@ fun NotionBlockEditor(
         }
     }
 
-    val insertInfoBlockAction = {
-        val info = state?.infoBlockManager?.create("Новый инфоблок")
-            ?: DynamicContentBlock.InfoBlock(title = "Новый инфоблок", id = generateUuid())
-        if (effectiveIsPlainText) {
-            val tag = info.toTag()
-            val cur = plainTextValue
-            val insert = (if (cur.text.isNotEmpty() && !cur.text.endsWith("\n")) "\n" else "") + tag + "\n"
-            val min = cur.selection.min.coerceIn(0, cur.text.length)
-            val max = cur.selection.max.coerceIn(0, cur.text.length)
-            val newText = cur.text.substring(0, min) + insert + cur.text.substring(max)
-            plainTextValue = cur.copy(text = newText, selection = TextRange(min + insert.length))
-            lastEmittedText = newText
-            onFieldChange(field.copy(content = newText))
+    fun insertNewInfoBlock() {
+        if (useInlineInfoBlocks) {
+            val info = DynamicContentBlock.InfoBlock(title = "Новый инфоблок", id = generateUuid())
+            if (effectiveIsPlainText) {
+                val tag = info.toTag()
+                val cur = plainTextValue
+                val insert = (if (cur.text.isNotEmpty() && !cur.text.endsWith("\n")) "\n" else "") + tag + "\n"
+                val min = cur.selection.min.coerceIn(0, cur.text.length)
+                val max = cur.selection.max.coerceIn(0, cur.text.length)
+                val newText = cur.text.substring(0, min) + insert + cur.text.substring(max)
+                plainTextValue = cur.copy(text = newText, selection = TextRange(min + insert.length))
+                lastEmittedText = newText
+                onFieldChange(field.copy(content = newText))
+            } else if (activeKey != null) {
+                insertBlockAtSelection(info)
+            } else {
+                insertAfterActive(info)
+            }
         } else {
-            insertBlockAtSelection(DynamicContentBlock.InfoBlockRef(info.id))
+            val info = state?.infoBlockManager?.create("Новый инфоблок")
+                ?: DynamicContentBlock.InfoBlock(title = "Новый инфоблок", id = generateUuid())
+            if (effectiveIsPlainText) {
+                val tag = info.toTag()
+                val cur = plainTextValue
+                val insert = (if (cur.text.isNotEmpty() && !cur.text.endsWith("\n")) "\n" else "") + tag + "\n"
+                val min = cur.selection.min.coerceIn(0, cur.text.length)
+                val max = cur.selection.max.coerceIn(0, cur.text.length)
+                val newText = cur.text.substring(0, min) + insert + cur.text.substring(max)
+                plainTextValue = cur.copy(text = newText, selection = TextRange(min + insert.length))
+                lastEmittedText = newText
+                onFieldChange(field.copy(content = newText))
+            } else {
+                insertBlockAtSelection(DynamicContentBlock.InfoBlockRef(info.id))
+            }
         }
+    }
+
+    val insertInfoBlockAction = {
+        insertNewInfoBlock()
     }
 
     val insertAttackAction = {
@@ -788,7 +813,8 @@ fun NotionBlockEditor(
                                 onInsertInfoBlock = insertInfoBlockAction,
                                 onInsertAttack = insertAttackAction,
                                 onInsertSpell = insertSpellAction,
-                                scope = scope
+                                scope = scope,
+                                onEditInfoBlock = onEditInfoBlock
                             )
                         }
                     )
@@ -873,7 +899,8 @@ fun NotionBlockEditor(
                                         onInsertInfoBlock = insertInfoBlockAction,
                                         onInsertAttack = insertAttackAction,
                                         onInsertSpell = insertSpellAction,
-                                        scope = scope
+                                        scope = scope,
+                                        onEditInfoBlock = onEditInfoBlock
                                     )
                                 }
 
@@ -920,9 +947,7 @@ fun NotionBlockEditor(
                     insertAfterActive(DynamicContentBlock.ResourceRef(res.id))
                 },
                 {
-                    val info = state?.infoBlockManager?.create("Новый инфоблок")
-                        ?: DynamicContentBlock.InfoBlock(title = "Новый инфоблок", id = generateUuid())
-                    insertAfterActive(DynamicContentBlock.InfoBlockRef(info.id))
+                    insertNewInfoBlock()
                 },
                 {
                     val atk = makeAttackForInsert()

@@ -25,16 +25,19 @@ import ru.quasaris.characternexus.backend.glossary.*
 import ru.quasaris.characternexus.model.*
 import ru.quasaris.characternexus.tabs.attacks.AttackConfigDialog
 import ru.quasaris.characternexus.tabs.resources.ResourceConfigDialog
+import ru.quasaris.characternexus.tabs.notion.InfoBlockEditRequest
 import ru.quasaris.characternexus.tabs.statblocks.LocalStatblockInnerHaze
 import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassAlertDialog
 import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassCard
 import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassSpec
 import ru.quasaris.characternexus.tabs.statblocks.StatblockGlassWindow
 import ru.quasaris.characternexus.tabs.statblocks.StatblockImportDialog
+import ru.quasaris.characternexus.tabs.statblocks.StatblockInfoBlockEditorOverlay
 import ru.quasaris.characternexus.tabs.statblocks.StatblockSectionField
 import ru.quasaris.characternexus.tabs.statblocks.StatblockSpellPickDialog
 import ru.quasaris.characternexus.tabs.statblocks.rememberStatblockGlassSpec
 import ru.quasaris.characternexus.tabs.statblocks.statblockCardShadow
+import ru.quasaris.characternexus.ui.CharacterDetailState
 import ru.quasaris.characternexus.util.generateUuid
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -55,7 +58,8 @@ fun StatblockEditorScreen(
     hazeState: HazeState? = null,
     popupHazeState: HazeState? = null,
     forceBlurEnabled: Boolean = true,
-    blurPopups: Boolean = true
+    blurPopups: Boolean = true,
+    state: CharacterDetailState? = null
 ) {
     MaterialExpressiveTheme(
         colorScheme = MaterialTheme.colorScheme,
@@ -93,6 +97,7 @@ fun StatblockEditorScreen(
         var localEditAttack by remember { mutableStateOf<AttackEntry?>(null) }
         var localEditResource by remember { mutableStateOf<DynamicContentBlock.Resource?>(null) }
         var localSpellPick by remember { mutableStateOf<LocalSpellPickState?>(null) }
+        var localInfoEdit by remember { mutableStateOf<InfoBlockEditRequest?>(null) }
 
         val defaultSpellbookManager = remember { spellbookManager ?: SpellbookManager() }
 
@@ -195,10 +200,12 @@ fun StatblockEditorScreen(
                             onUpdate = ::updateDraft,
                             previewStatsMap = previewStatsMap,
                             scope = draftScope,
+                            state = state,
                             settingsViewModel = settingsViewModel,
                             onRoll = onRoll,
                             isDesktop = isDesktop,
-                            glass = glass
+                            glass = glass,
+                            onEditInfoBlock = { localInfoEdit = it }
                         )
                         4 -> MagicAndTrackersTab(
                             draft = draft,
@@ -337,6 +344,19 @@ fun StatblockEditorScreen(
                     forceBlurEnabled = true,
                     hazeState = nestedDialogHaze,
                     settingsViewModel = settingsViewModel
+                )
+            }
+        }
+
+        localInfoEdit?.let { req ->
+            key(req.infoBlock.id) {
+                StatblockInfoBlockEditorOverlay(
+                    request = req,
+                    onDismiss = { localInfoEdit = null },
+                    hazeState = if (wrapInDialog) nestedDialogHaze else windowHaze,
+                    settingsViewModel = settingsViewModel,
+                    forceBlurEnabled = forceBlurEnabled,
+                    isDesktop = isDesktop
                 )
             }
         }
@@ -952,10 +972,12 @@ private fun SectionsTab(
     onUpdate: ((Statblock) -> Statblock) -> Unit,
     previewStatsMap: Map<String, String>,
     scope: DynamicFieldScope,
+    state: CharacterDetailState?,
     settingsViewModel: SettingsViewModel?,
     onRoll: (RollResult) -> Unit,
     isDesktop: Boolean,
-    glass: StatblockGlassSpec
+    glass: StatblockGlassSpec,
+    onEditInfoBlock: (InfoBlockEditRequest) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var selectedKey by remember { mutableStateOf(StatblockSections.TRAITS) }
@@ -1077,7 +1099,7 @@ private fun SectionsTab(
             onFieldChange = { updated -> onUpdate { d -> d.withFieldForSection(safeKey, updated) } },
             statsMap = previewStatsMap,
             scope = scope,
-            state = null,
+            state = state,
             settingsViewModel = settingsViewModel,
             hazeState = innerHaze,
             popupHazeState = innerHaze,
@@ -1085,8 +1107,9 @@ private fun SectionsTab(
             onRoll = onRoll,
             isDesktop = isDesktop,
             containerColor = glass.cardColor,
-            placeholder = "Текст раздела... Внизу кнопка порядка строк.",
-            fillHeight = false
+            placeholder = "Текст раздела... ",
+            fillHeight = false,
+            onEditInfoBlock = onEditInfoBlock
         )
     }
 }

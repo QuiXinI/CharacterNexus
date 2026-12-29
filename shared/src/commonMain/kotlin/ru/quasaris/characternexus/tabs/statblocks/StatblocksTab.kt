@@ -59,6 +59,7 @@ import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.backend.evaluateFormulaDouble
 import ru.quasaris.characternexus.backend.glossary.*
 import ru.quasaris.characternexus.model.*
+import ru.quasaris.characternexus.tabs.notion.InfoBlockEditRequest
 import ru.quasaris.characternexus.tabs.statblocks.editor.StatblockEditorScreen
 import ru.quasaris.characternexus.ui.CharacterDetailState
 import ru.quasaris.characternexus.ui.DiceRollAdvantagePopup
@@ -158,6 +159,7 @@ fun StatblocksTab(
         var showHpDialog by remember { mutableStateOf(false) }
         var infoMessage by remember { mutableStateOf<String?>(null) }
         var pendingScrollToKey by remember { mutableStateOf<String?>(null) }
+        var statblockInfoEdit by remember { mutableStateOf<InfoBlockEditRequest?>(null) }
 
         fun updateInstance(instanceId: String, transform: (Statblock) -> Statblock) {
             state.statblocks = state.statblocks.map { if (it.instanceId == instanceId) transform(it) else it }
@@ -578,7 +580,8 @@ fun StatblocksTab(
                                             isDesktop = isDesktop,
                                             containerColor = colorScheme.surfaceContainerLow,
                                             placeholder = "Текст раздела...",
-                                            fillHeight = false
+                                            fillHeight = false,
+                                            onEditInfoBlock = { statblockInfoEdit = it }
                                         )
                                     }
                                 }
@@ -916,6 +919,19 @@ fun StatblocksTab(
                     settingsViewModel = settingsViewModel,
                     wrapInDialog = !isDesktop
                 )
+            }
+
+            statblockInfoEdit?.let { req ->
+                key(req.infoBlock.id) {
+                    StatblockInfoBlockEditorOverlay(
+                        request = req,
+                        onDismiss = { statblockInfoEdit = null },
+                        hazeState = if (isDesktop) windowHaze else (popupHazeState ?: hazeState),
+                        settingsViewModel = settingsViewModel,
+                        forceBlurEnabled = forceBlurEnabled,
+                        isDesktop = isDesktop
+                    )
+                }
             }
             }
 
