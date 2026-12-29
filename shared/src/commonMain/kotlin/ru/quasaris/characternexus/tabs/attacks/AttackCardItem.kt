@@ -88,9 +88,7 @@ fun AttackCardItem(
     val attackCalculation = remember(attack, proficiencyBonus, attributeModifiers, exhaustion, stats, spellSettings, renderDiceInOrder) {
         if (attack.isMagic) {
             val bonuses = if (attack.magicType == MagicAttackType.ATTACK) spellSettings.spellAttackBonuses else spellSettings.spellSaveDcBonuses
-            val abilityModifier = if (spellSettings.spellcastingAbility != Attribute.NONE) {
-                attributeModifiers[spellSettings.spellcastingAbility] ?: 0
-            } else 0
+            val abilityModifier = resolveAttackAbilityModifier(attack, attributeModifiers, stats, spellSettings)
 
             val baseFlat = (if (attack.magicType == MagicAttackType.SAVE) 8 else 0) + proficiencyBonus + abilityModifier
             val (totalFlat, finalDice) = calculateAttackFormulaParts(
@@ -102,7 +100,8 @@ fun AttackCardItem(
             return@remember Triple(totalFlat, baseFlat, finalDice)
         }
 
-        val attrMod = if (attack.attribute == Attribute.NONE) 0 else (attributeModifiers[attack.attribute] ?: 0)
+        val attrMod = if (attack.abilitySource == AttackAbilitySource.SELF && attack.attribute == Attribute.NONE) 0
+            else resolveAttackAbilityModifier(attack, attributeModifiers, stats, spellSettings)
         val prof = if (attack.isProficient) proficiencyBonus else 0
         val baseFlat = attrMod + prof + attack.attackBonus
 
@@ -174,9 +173,7 @@ fun AttackCardItem(
                     },
                     onRollAttack = { advantage ->
                         val bonuses = spellSettings.spellAttackBonuses
-                        val abilityModifier = if (spellSettings.spellcastingAbility != Attribute.NONE) {
-                            attributeModifiers[spellSettings.spellcastingAbility] ?: 0
-                        } else 0
+                        val abilityModifier = resolveAttackAbilityModifier(attack, attributeModifiers, stats, spellSettings)
                         val baseFlat = proficiencyBonus + abilityModifier
                         onRoll(DiceRoller.roll(
                             title = "Магическая атака: ${resolvedSpellCard.name}",

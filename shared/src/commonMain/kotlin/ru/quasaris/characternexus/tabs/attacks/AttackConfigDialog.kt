@@ -82,7 +82,9 @@ fun AttackConfigDialog(
     hazeState: HazeState? = null,
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
-    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
+    isStatblock: Boolean = false,
+    blurTintAlpha: Float? = null
 ) {
     var state by remember { mutableStateOf(attack) }
 
@@ -127,7 +129,9 @@ fun AttackConfigDialog(
             hazeState = hazeState,
             resources = resources,
             onUpdateResource = onUpdateResource,
-            onCreateResource = onCreateResource
+            onCreateResource = onCreateResource,
+            isStatblock = isStatblock,
+            blurTintAlpha = blurTintAlpha
         )
     } else {
         Dialog(
@@ -159,7 +163,9 @@ fun AttackConfigDialog(
                 hazeState = hazeState,
                 resources = resources,
                 onUpdateResource = onUpdateResource,
-                onCreateResource = onCreateResource
+                onCreateResource = onCreateResource,
+                isStatblock = isStatblock,
+                blurTintAlpha = blurTintAlpha
             )
         }
     }
@@ -206,7 +212,9 @@ fun AttackConfigDialogContent(
     hazeState: HazeState? = null,
     resources: List<ru.quasaris.characternexus.model.DynamicContentBlock.Resource> = emptyList(),
     onUpdateResource: (ru.quasaris.characternexus.model.DynamicContentBlock.Resource) -> Unit = {},
-    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) }
+    onCreateResource: (String) -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource = { name -> ru.quasaris.characternexus.model.DynamicContentBlock.Resource(name = name, current = "0", max = "0", id = ru.quasaris.characternexus.util.generateUuid()) },
+    isStatblock: Boolean = false,
+    blurTintAlpha: Float? = null
 ) {
     var selectedTab by remember { mutableStateOf(0) }
     val allPreMadeMasteries = rememberAllWeaponMasteries()
@@ -214,11 +222,8 @@ fun AttackConfigDialogContent(
     val attackCalculation = remember(attack, proficiencyBonus, attributeModifiers, exhaustion, stats, spellSettings) {
         if (attack.isMagic) {
             val bonuses = if (attack.magicType == MagicAttackType.ATTACK) spellSettings.spellAttackBonuses else spellSettings.spellSaveDcBonuses
-            val abilityModifier = if (spellSettings.spellcastingAbility != Attribute.NONE) {
-                val score = stats[spellSettings.spellcastingAbility.name.lowercase()] ?: "10"
-                ru.quasaris.characternexus.backend.calculateModifier(score)
-            } else 0
-            
+            val abilityModifier = resolveAttackAbilityModifier(attack, attributeModifiers, stats, spellSettings)
+
             val baseFlat = (if (attack.magicType == MagicAttackType.SAVE) 8 else 0) + proficiencyBonus + abilityModifier
             return@remember calculateAttackFormulaParts(
                 baseFlat = baseFlat,
@@ -228,7 +233,8 @@ fun AttackConfigDialogContent(
             )
         }
 
-        val attrMod = if (attack.attribute == Attribute.NONE) 0 else (attributeModifiers[attack.attribute] ?: 0)
+        val attrMod = if (attack.abilitySource == AttackAbilitySource.SELF && attack.attribute == Attribute.NONE) 0
+            else resolveAttackAbilityModifier(attack, attributeModifiers, stats, spellSettings)
         val prof = if (attack.isProficient) proficiencyBonus else 0
         val baseFlat = attrMod + prof + attack.attackBonus
         
@@ -273,7 +279,8 @@ fun AttackConfigDialogContent(
         }
     }
 
-    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = 24.dp)
+    val attackBlurRadius = ru.quasaris.characternexus.ui.theme.rememberEffectiveBlurRadius(settingsViewModel)
+    val hazeStyle = rememberEffectiveHazeStyle(blurRadius = attackBlurRadius, tintAlpha = blurTintAlpha ?: 0.1f)
 
     PredictiveBackBox(
         onBack = handleBack,
@@ -310,12 +317,12 @@ fun AttackConfigDialogContent(
                         }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.surface
+                        containerColor = if (forceBlurEnabled && hazeState != null && !isOled) Color.Transparent else colorScheme.surface
                     )
                 )
                 SecondaryTabRow(
                     selectedTabIndex = selectedTab,
-                    containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.surface,
+                    containerColor = if (forceBlurEnabled && hazeState != null && !isOled) Color.Transparent else colorScheme.surface,
                     contentColor = colorScheme.primary,
                     divider = {}
                 ) {
@@ -355,7 +362,7 @@ fun AttackConfigDialogContent(
                 }
             }
         },
-        containerColor = if (forceBlurEnabled && !isOled) Color.Transparent else colorScheme.background
+        containerColor = if (forceBlurEnabled && hazeState != null && !isOled) Color.Transparent else colorScheme.background
     ) { paddingValues ->
         Box(
             modifier = Modifier
@@ -470,6 +477,19 @@ fun AttackConfigDialogContent(
                                 Text("Спасбросок")
                             }
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AttributeDropdown(
+                            selectedAttribute = attack.attribute,
+                            onAttributeSelected = { onAttributeSelected -> onAttackChange(attack.copy(attribute = onAttributeSelected, abilitySource = AttackAbilitySource.SELF)) },
+                            modifier = Modifier.fillMaxWidth(),
+                            abilitySource = attack.abilitySource,
+                            onAbilitySourceSelected = { source, attr ->
+                                onAttackChange(attack.copy(abilitySource = source, attribute = attr))
+                            },
+                            isStatblock = isStatblock,
+                            isMagic = true,
+                            defaultSpellcastingAbility = spellSettings.spellcastingAbility
+                        )
                     }
 
                     // АТАКА Section
@@ -498,8 +518,15 @@ fun AttackConfigDialogContent(
                             )
                             AttributeDropdown(
                                 selectedAttribute = attack.attribute,
-                                onAttributeSelected = { onAttributeSelected -> onAttackChange(attack.copy(attribute = onAttributeSelected)) },
-                                modifier = Modifier.weight(1f)
+                                onAttributeSelected = { onAttributeSelected -> onAttackChange(attack.copy(attribute = onAttributeSelected, abilitySource = AttackAbilitySource.SELF)) },
+                                modifier = Modifier.weight(1f),
+                                abilitySource = attack.abilitySource,
+                                onAbilitySourceSelected = { source, attr ->
+                                    onAttackChange(attack.copy(abilitySource = source, attribute = attr))
+                                },
+                                isStatblock = isStatblock,
+                                isMagic = false,
+                                defaultSpellcastingAbility = spellSettings.spellcastingAbility
                             )
                         }
 
@@ -539,7 +566,10 @@ fun AttackConfigDialogContent(
                             onValueChange = { onAttackChange(attack.copy(damageFormula = it)) },
                             label = { Text("Формула") },
                             modifier = Modifier.weight(1f),
-                            placeholder = { Text("1d8+[STR]") },
+                            placeholder = { Text(if (isStatblock) "1d8+[ВЛАД.СИЛ]" else "1d8+[STR]") },
+                            supportingText = if (isStatblock) {
+                                { Text("Токены владельца: [ВЛАД.СИЛ], [ВЛАД.ИНТ], [ВЛАД.ММОД] и т.д.", fontSize = 11.sp) }
+                            } else null,
                             shape = RoundedCornerShape(8.dp)
                         )
                         OutlinedTextField(

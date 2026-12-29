@@ -16,14 +16,15 @@ import kotlinx.coroutines.withContext
  * Учёт установленных модулей. Данные глоссария (классы, подклассы, виды, черты, предметы)
  * хранит GlossaryStore; этот менеджер отвечает только за список модулей и их удаление.
  */
-class ModuleManager {
+class ModuleManager(
+    private val modulesFile: okio.Path = getAppDataDir().div("installed_modules.json"),
+    private val glossaryStore: GlossaryStore = GlossaryStore()
+) {
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = true
         encodeDefaults = true
     }
-
-    private val modulesFile = getAppDataDir().div("installed_modules.json")
     private var cachedModules: MutableList<InstalledModule>? = null
 
     fun getInstalledModules(): List<InstalledModule> {
@@ -50,6 +51,9 @@ class ModuleManager {
     private fun saveModules(modules: List<InstalledModule>) {
         cachedModules = modules.toMutableList()
         try {
+            modulesFile.parent?.let { parent ->
+                if (!platformFileSystem.exists(parent)) platformFileSystem.createDirectories(parent)
+            }
             platformFileSystem.write(modulesFile) {
                 writeUtf8(json.encodeToString(modules))
             }
@@ -115,7 +119,7 @@ class ModuleManager {
         val modules = getInstalledModules().toMutableList()
         val module = modules.find { it.manifest.id == moduleId }
 
-        val store = GlossaryStore()
+        val store = glossaryStore
         val contents = module?.manifest?.contents ?: emptyList()
         val total = (contents.size + 1).coerceAtLeast(1)
 
@@ -155,7 +159,7 @@ class ModuleManager {
     suspend fun getModuleExportBytes(
         module: InstalledModule,
         spellbookManager: SpellbookManager?,
-        store: GlossaryStore = GlossaryStore()
+        store: GlossaryStore = glossaryStore
     ): ByteArray = withContext(ioDispatcher) {
         val files = mutableMapOf<String, ByteArray>()
         files["manifest.json"] = json.encodeToString(module.manifest).encodeToByteArray()
@@ -189,7 +193,7 @@ class ModuleManager {
     suspend fun getModulesExportBytes(
         modules: List<InstalledModule>,
         spellbookManager: SpellbookManager?,
-        store: GlossaryStore = GlossaryStore()
+        store: GlossaryStore = glossaryStore
     ): ByteArray = withContext(ioDispatcher) {
         if (modules.size == 1) {
             return@withContext getModuleExportBytes(modules.first(), spellbookManager, store)

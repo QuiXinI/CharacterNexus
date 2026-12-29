@@ -44,6 +44,11 @@ class GlossaryRepository(
     fun magicItems(): List<MagicItem> =
         store.loadAll(GlossaryType.MAGIC_ITEM, MagicItem.serializer()).sortedBy { it.name }
 
+    fun statblocks(): List<Statblock> =
+        store.loadAll(GlossaryType.STATBLOCK, Statblock.serializer()).sortedBy { it.name }
+
+    fun statblockById(id: String): Statblock? = statblocks().find { it.id == id }
+
     fun allSpells(): List<SpellCard> = spellbookManager.loadSpells()
 
     // --- Запись ---
@@ -53,6 +58,7 @@ class GlossaryRepository(
     fun save(value: SpeciesDefinition) = store.save(GlossaryType.SPECIES, value.id, value, SpeciesDefinition.serializer())
     fun save(value: FeatDefinition) = store.save(GlossaryType.FEAT, value.id, value, FeatDefinition.serializer())
     fun save(value: MagicItem) = store.save(GlossaryType.MAGIC_ITEM, value.id, value, MagicItem.serializer())
+    fun save(value: Statblock) = store.save(GlossaryType.STATBLOCK, value.id, value, Statblock.serializer())
 
     /** Удаляет сущность. При удалении класса удаляются и его подклассы. */
     fun delete(type: GlossaryType, id: String) {
@@ -103,6 +109,15 @@ class GlossaryRepository(
         }
         GlossaryType.SPELL -> allSpells().map {
             GlossaryListEntry(type, it.id, it.name, "Уровень ${it.level}", it.source)
+        }
+        GlossaryType.STATBLOCK -> statblocks().map {
+            GlossaryListEntry(
+                type,
+                it.id,
+                it.name,
+                listOf(it.sizeTypeAlignment, it.challengeRating.takeIf { cr -> cr.isNotBlank() }?.let { cr -> "ПО $cr" }).filterNotNull().joinToString(" · "),
+                it.source
+            )
         }
     }
 }

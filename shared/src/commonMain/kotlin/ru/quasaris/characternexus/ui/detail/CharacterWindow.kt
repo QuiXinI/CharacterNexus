@@ -118,7 +118,8 @@ fun CharacterWindow(
     magicItemManager: MagicItemManager? = null,
     pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
     onPinnedTriggerPositioned: (Offset) -> Unit = {},
-    externalRevision: Long = 0L
+    externalRevision: Long = 0L,
+    moduleManager: ru.quasaris.characternexus.backend.ModuleManager? = null
 ) {
     if (character == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -715,6 +716,7 @@ fun CharacterWindow(
                                                 CharacterTab.INVENTORY -> state.inventory = state.inventory + DynamicNoteState()
                                                 CharacterTab.SPELLS -> state.spells = state.spells + DynamicNoteState()
                                                 CharacterTab.NOTES -> state.notes = state.notes + DynamicNoteState()
+                                                CharacterTab.STATBLOCKS -> state.statblockOnAddItem?.invoke()
                                                 else -> {}
                                             }
                                         }
@@ -799,7 +801,8 @@ fun CharacterWindow(
                     magicItemManager = magicItemManager,
                     pinnedDiceState = pinnedDiceState,
                     onPinnedTriggerPositioned = onPinnedTriggerPositioned,
-                    isOled = isOled
+                    isOled = isOled,
+                    moduleManager = moduleManager
                 )
 
                 if (!isDesktop) {
@@ -882,6 +885,18 @@ fun CharacterWindow(
                 }
             },
             onDismiss = { state.imageToCrop = null; state.bytesToCrop = null }
+        )
+    }
+
+    if (!isDesktopForSheet) {
+        ru.quasaris.characternexus.tabs.statblocks.StatblockExternalEditorsHost(
+            state = state,
+            onRoll = onRoll,
+            spellbookManager = spellbookManager,
+            forceBlurEnabled = forceBlurEnabled,
+            hazeState = popupHazeState ?: hazeState,
+            settingsViewModel = settingsViewModel,
+            isDesktop = false
         )
     }
 
@@ -1369,7 +1384,8 @@ fun CharacterDetailMainContent(
     desktopPagerAlpha: Float = 1f,
     pinnedDiceState: PinnedDiceRollerState = rememberPinnedDiceRollerState(),
     onPinnedTriggerPositioned: (Offset) -> Unit = {},
-    isOled: Boolean = false
+    isOled: Boolean = false,
+    moduleManager: ru.quasaris.characternexus.backend.ModuleManager? = null
 ) {
     val focusManager = LocalFocusManager.current
     val keybinds by settingsViewModel?.keybinds?.collectAsState() ?: remember { mutableStateOf(emptyMap<KeybindAction, Key>()) }
@@ -1551,6 +1567,7 @@ fun CharacterDetailMainContent(
                         CharacterTab.INVENTORY -> state.inventory = state.inventory + DynamicNoteState()
                         CharacterTab.SPELLS -> state.spells = state.spells + DynamicNoteState()
                         CharacterTab.NOTES -> state.notes = state.notes + DynamicNoteState()
+                        CharacterTab.STATBLOCKS -> state.statblockOnAddItem?.invoke()
                         else -> {}
                     }
                 }
@@ -1661,6 +1678,8 @@ fun CharacterDetailMainContent(
         }
     }
 
+    val statblockOverlayHost = remember { ru.quasaris.characternexus.tabs.statblocks.StatblockDesktopOverlayHost() }
+    CompositionLocalProvider(ru.quasaris.characternexus.tabs.statblocks.LocalStatblockDesktopOverlayHost provides statblockOverlayHost) {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -1958,7 +1977,8 @@ fun CharacterDetailMainContent(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { alpha = if (isDesktop) desktopPagerAlpha else mobilePagerAlpha },
-                        beyondViewportPageCount = 1
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = !state.statblockPagerScrollLocked
                     ) { page ->
                         val displayTab = currentTabs[page % currentTabs.size.coerceAtLeast(1)]
                         TabContent(
@@ -1978,7 +1998,8 @@ fun CharacterDetailMainContent(
                             showImagePicker = showImagePicker,
                             isDesktop = isDesktop,
                             magicItemManager = magicItemManager,
-                            onExportPortraitClick = onExportPortraitClick
+                            onExportPortraitClick = onExportPortraitClick,
+                            moduleManager = moduleManager
                         )
                     }
                 }
@@ -2018,7 +2039,26 @@ fun CharacterDetailMainContent(
                     )
                 }
             }
+
+            if (isDesktop) {
+                statblockOverlayHost.content?.let { overlayContent ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        overlayContent()
+                    }
+                }
+
+                ru.quasaris.characternexus.tabs.statblocks.StatblockExternalEditorsHost(
+                    state = state,
+                    onRoll = onRoll,
+                    spellbookManager = spellbookManager,
+                    forceBlurEnabled = forceBlurEnabled,
+                    hazeState = rightHaze,
+                    settingsViewModel = settingsViewModel,
+                    isDesktop = true
+                )
+            }
         }
+    }
     }
 }
 
@@ -2042,7 +2082,8 @@ fun TabContent(
     showImagePicker: () -> Unit,
     isDesktop: Boolean = false,
     magicItemManager: MagicItemManager? = null,
-    onExportPortraitClick: () -> Unit = {}
+    onExportPortraitClick: () -> Unit = {},
+    moduleManager: ru.quasaris.characternexus.backend.ModuleManager? = null
 ) {
     when (displayTab) {
         is DisplayTab.BuiltIn -> {
@@ -2222,6 +2263,23 @@ fun TabContent(
                         onFullscreenVisibilityChanged = { if (it) state.closeFullscreenDialogs(); state.isFullscreenDynamicFieldOpen = it },
                         onSpellbookSelectionOpenChange = { if (it) state.closeFullscreenDialogs(); state.isSpellbookSelectionOpen = it },
                         state = state,
+                        isDesktop = isDesktop
+                    )
+                }
+                CharacterTab.STATBLOCKS -> {
+                    ru.quasaris.characternexus.tabs.statblocks.StatblocksTab(
+                        state = state,
+                        onRoll = onRoll,
+                        settingsViewModel = settingsViewModel,
+                        spellbookManager = spellbookManager,
+                        moduleManager = moduleManager,
+                        hazeState = hazeState,
+                        popupHazeState = popupHazeState,
+                        forceBlurEnabled = forceBlurEnabled,
+                        blurPopups = blurPopups,
+                        isEditMode = state.isEditMode,
+                        onToggleEditMode = { state.isEditMode = !state.isEditMode },
+                        onFullscreenDialogOpenChange = onFullscreenDialogOpenChange,
                         isDesktop = isDesktop
                     )
                 }

@@ -132,6 +132,9 @@ class GlossaryImporter(
                 GlossaryType.MAGIC_ITEM -> GlossaryJson.decodeFromString(MagicItem.serializer(), text)
                     .copy(source = manifest.name, sourceModuleId = manifest.id)
                     .let { store.save(type, it.id, it, MagicItem.serializer()) }
+                GlossaryType.STATBLOCK -> GlossaryJson.decodeFromString(Statblock.serializer(), text)
+                    .copy(source = manifest.name, sourceModuleId = manifest.id)
+                    .let { store.save(type, it.id, it, Statblock.serializer()) }
             }
             true
         }.getOrElse {

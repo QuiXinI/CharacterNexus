@@ -37,6 +37,7 @@ private sealed interface EditorTarget {
     data class SpeciesTarget(val value: SpeciesDefinition?) : EditorTarget
     data class FeatTarget(val value: FeatDefinition?) : EditorTarget
     data class ItemTarget(val value: MagicItem?) : EditorTarget
+    data class StatblockTarget(val value: Statblock) : EditorTarget
 }
 
 private data class TypeMeta(
@@ -52,7 +53,8 @@ private val canonicalTypeOrder = listOf(
     "class",
     "subclass",
     "species",
-    "feat"
+    "feat",
+    "statblock"
 )
 
 private fun getTypeMeta(wireName: String): TypeMeta {
@@ -63,6 +65,7 @@ private fun getTypeMeta(wireName: String): TypeMeta {
         "subclass" -> TypeMeta("subclass", "Подкласс", "Подклассы", Icons.Default.KeyboardDoubleArrowDown)
         "species" -> TypeMeta("species", "Вид", "Виды", Icons.Default.Groups)
         "feat" -> TypeMeta("feat", "Черта", "Черты", Icons.Default.Star)
+        "statblock" -> TypeMeta("statblock", "Статблок", "Статблоки", Icons.Default.Pets)
         else -> TypeMeta(
             wireName = wireName,
             singularLabel = wireName,
@@ -225,6 +228,24 @@ fun ModuleEditorWindow(
                     editor = null
                 },
                 forceBlurEnabled = forceBlurEnabled
+            )
+            return
+        }
+        is EditorTarget.StatblockTarget -> {
+            ru.quasaris.characternexus.tabs.statblocks.editor.StatblockEditorScreen(
+                initial = target.value,
+                onDismiss = { editor = null },
+                onSave = { updated ->
+                    repository.save(updated.copy(source = manifest.name, sourceModuleId = manifest.id))
+                    upsertContent(GlossaryType.STATBLOCK, updated.id)
+                    editor = null
+                },
+                onSaveToLibrary = { updated ->
+                    repository.save(updated.copy(source = manifest.name, sourceModuleId = manifest.id))
+                    upsertContent(GlossaryType.STATBLOCK, updated.id)
+                },
+                settingsViewModel = settingsViewModel,
+                isDesktop = true
             )
             return
         }
@@ -509,6 +530,7 @@ fun ModuleEditorWindow(
                                                         GlossaryType.SPECIES -> repository.species().find { it.id == content.id }?.let { editor = EditorTarget.SpeciesTarget(it) }
                                                         GlossaryType.FEAT -> repository.feats().find { it.id == content.id }?.let { editor = EditorTarget.FeatTarget(it) }
                                                         GlossaryType.MAGIC_ITEM -> repository.magicItems().find { it.id == content.id }?.let { editor = EditorTarget.ItemTarget(it) }
+                                                        GlossaryType.STATBLOCK -> repository.statblockById(content.id)?.let { editor = EditorTarget.StatblockTarget(it) }
                                                         null -> {}
                                                     }
                                                 },

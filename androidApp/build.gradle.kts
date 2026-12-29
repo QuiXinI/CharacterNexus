@@ -64,7 +64,11 @@ dependencies {
 
 android {
     namespace = "ru.quasaris.characternexus"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "ru.quasaris.characternexus"

@@ -112,7 +112,11 @@ kotlin {
     
     android {
        namespace = "ru.quasaris.characternexus.shared"
-       compileSdk = libs.versions.android.compileSdk.get().toInt()
+       compileSdk {
+           version = release(37) {
+               minorApiLevel = 1
+           }
+       }
        minSdk = libs.versions.android.minSdk.get().toInt()
     
        compilerOptions {
@@ -183,6 +187,10 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        jvmTest.dependencies {
+            implementation(libs.kotlinx.coroutinesSwing)
+            implementation("org.jetbrains.compose.ui:ui-test-junit4-desktop:${libs.versions.composeMultiplatform.get()}")
         }
         jsMain.dependencies {
             implementation(libs.wrappers.browser)

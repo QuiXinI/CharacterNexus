@@ -121,7 +121,8 @@ enum class GlossaryType(val wireName: String, val folder: String) {
     SUBCLASS("subclass", "subclasses"),
     SPECIES("species", "species"),
     FEAT("feat", "feats"),
-    MAGIC_ITEM("magic_item", "magic_items");
+    MAGIC_ITEM("magic_item", "magic_items"),
+    STATBLOCK("statblock", "statblocks");
 
     companion object {
         fun fromWireName(name: String): GlossaryType? = entries.find { it.wireName == name }

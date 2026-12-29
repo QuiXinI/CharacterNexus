@@ -66,7 +66,9 @@ internal fun NotionBlockRow(
     onInsertResource: () -> Unit,
     onInsertInfoBlock: () -> Unit,
     onInsertAttack: () -> Unit,
-    onInsertSpell: () -> Unit
+    onInsertSpell: () -> Unit,
+    scope: ru.quasaris.characternexus.model.DynamicFieldScope? = null,
+    onEditInfoBlock: ((InfoBlockEditRequest) -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     key(item.key) {
@@ -192,7 +194,8 @@ internal fun NotionBlockRow(
                         fieldId = fieldId,
                         onUpdateBlock = { updated -> onUpdateBlockState(absoluteIndex, updated) },
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        scope = scope
                     )
 
                     is DynamicContentBlock.ResourceRef -> ResourceRefBlockRow(
@@ -207,7 +210,8 @@ internal fun NotionBlockRow(
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        scope = scope
                     )
 
                     is DynamicContentBlock.InfoBlock -> InfoBlockRow(
@@ -221,13 +225,10 @@ internal fun NotionBlockRow(
                         absoluteIndex = absoluteIndex,
                         fieldId = fieldId,
                         onUpdateBlock = { updated -> onUpdateBlockState(absoluteIndex, updated) },
-                        onConvertToResource = { infoToConvert ->
-                            state?.infoBlockManager?.convertToResource(infoToConvert.id)?.let { res ->
-                                onUpdateBlockState(absoluteIndex, DynamicContentBlock.ResourceRef(res.id))
-                            }
-                        },
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        onEditInfoBlock = onEditInfoBlock,
+                        onReplaceBlock = { newBlock -> onUpdateBlockState(absoluteIndex, newBlock) }
                     )
 
                     is DynamicContentBlock.InfoBlockRef -> InfoBlockRefRow(
@@ -242,7 +243,9 @@ internal fun NotionBlockRow(
                         fieldId = fieldId,
                         onConvertToResource = { infoId -> onConvertToResource(infoId) },
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        onEditInfoBlock = onEditInfoBlock,
+                        onReplaceBlock = { newBlock -> onUpdateBlockState(absoluteIndex, newBlock) }
                     )
 
                     is DynamicContentBlock.Attack -> AttackBlockRow(
@@ -257,7 +260,8 @@ internal fun NotionBlockRow(
                         fieldId = fieldId,
                         onRoll = onRoll,
                         onDeleteRequest = onRequestDelete,
-                        isDesktop = isDesktop
+                        isDesktop = isDesktop,
+                        scope = scope
                     )
 
                     is DynamicContentBlock.AttackRef -> AttackRefBlockRow(
@@ -272,7 +276,8 @@ internal fun NotionBlockRow(
                         fieldId = fieldId,
                         isDesktop = isDesktop,
                         onRoll = onRoll,
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        scope = scope
                     )
 
                     is DynamicContentBlock.SpellRef -> SpellBlockRow(
@@ -287,7 +292,8 @@ internal fun NotionBlockRow(
                         isDesktop = isDesktop,
                         onRoll = onRoll,
                         onUpdateBlock = { updated -> onUpdateBlockState(absoluteIndex, updated) },
-                        onDeleteRequest = onRequestDelete
+                        onDeleteRequest = onRequestDelete,
+                        scope = scope
                     )
 
                     is DynamicContentBlock.FolderRef -> FolderBlockRow(

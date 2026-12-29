@@ -173,18 +173,18 @@ object HtmlToMarkdownParser {
                     val currentState = stateStack.last()
 
                     val trimmed = decodedText.trim()
+                    val hasLeadingWs = decodedText.firstOrNull()?.isWhitespace() == true
+                    val hasTrailingWs = decodedText.lastOrNull()?.isWhitespace() == true
                     if (trimmed.isEmpty()) {
-                        // Preserve spaces if non-empty
-                        if (decodedText.contains(" ")) {
+                        if (decodedText.isNotEmpty() && result.isNotEmpty() && !result.endsWith("\n") && !result.endsWith(" ")) {
                             result.append(" ")
                         }
                     } else {
-                        val leadingSpace = if (decodedText.startsWith(" ")) " " else ""
-                        val trailingSpace = if (decodedText.endsWith(" ")) " " else ""
+                        if (hasLeadingWs && result.isNotEmpty() && !result.endsWith("\n") && !result.endsWith(" ")) {
+                            result.append(" ")
+                        }
 
-                        result.append(leadingSpace)
-
-                        var formattedText = trimmed
+                        var formattedText = trimmed.replace(Regex("\\s+"), " ")
 
                         if (currentState.isBold) {
                             formattedText = "**$formattedText**"
@@ -200,7 +200,9 @@ object HtmlToMarkdownParser {
                         }
 
                         result.append(formattedText)
-                        result.append(trailingSpace)
+                        if (hasTrailingWs && !result.endsWith(" ") && !result.endsWith("\n")) {
+                            result.append(" ")
+                        }
                     }
                 }
             }
@@ -230,6 +232,9 @@ object HtmlToMarkdownParser {
 
         return text
             .replace("&nbsp;", " ")
+            .replace("&thinsp;", " ")
+            .replace("&ensp;", " ")
+            .replace("&emsp;", " ")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")

@@ -420,6 +420,7 @@ fun SpellSettingsDialogContent(
                         detectTapGestures { focusManager.clearFocus() }
                     }
             ) { paddingValues ->
+                Box(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -492,7 +493,7 @@ fun SpellSettingsDialogContent(
                                 label = { Text("Ключевая характеристика") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                                 colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                                modifier = Modifier.menuAnchor().fillMaxWidth(),
+                                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp)
                             )
                             ExposedDropdownMenu(
@@ -602,7 +603,7 @@ fun SpellSettingsDialogContent(
                                     label = { Text("Тип заклинателя") },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = casterExpanded) },
                                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                                    modifier = Modifier.menuAnchor().fillMaxWidth(),
+                                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp)
                                 )
                                 ExposedDropdownMenu(
@@ -837,6 +838,7 @@ fun SpellSettingsDialogContent(
                     )
                 ) {
                     Text("Закрыть", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
                 }
             }
         }

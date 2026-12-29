@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import dev.chrisbanes.haze.HazeState
 import ru.quasaris.characternexus.backend.SettingsViewModel
 import ru.quasaris.characternexus.model.DynamicContentBlock
+import ru.quasaris.characternexus.model.DynamicFieldScope
 import ru.quasaris.characternexus.model.RollResult
 import ru.quasaris.characternexus.tabs.spells.SingleSpellBlockCard
 import ru.quasaris.characternexus.ui.CharacterDetailState
@@ -21,7 +22,8 @@ internal fun SpellBlockRow(
     isDesktop: Boolean,
     onRoll: (RollResult) -> Unit,
     onUpdateBlock: (DynamicContentBlock.SpellRef) -> Unit,
-    onDeleteRequest: (Int) -> Unit
+    onDeleteRequest: (Int) -> Unit,
+    scope: DynamicFieldScope? = null
 ) {
     SingleSpellBlockCard(
         block = block,
@@ -34,8 +36,9 @@ internal fun SpellBlockRow(
         forceBlurEnabled = forceBlurEnabled,
         settingsViewModel = settingsViewModel,
         statsMap = statsMap,
-        characterLevel = state?.level?.toIntOrNull() ?: 1,
+        characterLevel = scope?.characterLevel ?: state?.level?.toIntOrNull() ?: 1,
         onRoll = onRoll,
-        isDesktop = isDesktop
+        isDesktop = isDesktop,
+        scope = scope
     )
 }

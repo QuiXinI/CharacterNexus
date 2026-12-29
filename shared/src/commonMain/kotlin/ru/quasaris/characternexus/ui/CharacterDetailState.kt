@@ -2,6 +2,7 @@ package ru.quasaris.characternexus.ui
 
 import androidx.compose.runtime.*
 import ru.quasaris.characternexus.backend.*
+import ru.quasaris.characternexus.backend.glossary.Statblock
 import ru.quasaris.characternexus.tabs.*
 import ru.quasaris.characternexus.tabs.attacks.*
 import ru.quasaris.characternexus.HeaderCode.*
@@ -275,6 +276,7 @@ class CharacterDetailState(
             }
         }
     var customTabs by mutableStateOf(migratedInitial?.customTabs ?: emptyList())
+    var statblocks by mutableStateOf(migratedInitial?.statblocks ?: emptyList())
     var tabOrder by mutableStateOf(migratedInitial?.tabOrder ?: emptyList())
     var disabledTabs by mutableStateOf(migratedInitial?.disabledTabs ?: emptyList())
     var customTabTitles by mutableStateOf(migratedInitial?.customTabTitles ?: emptyMap())
@@ -425,6 +427,7 @@ class CharacterDetailState(
     var activeDynamicFieldExtraContent by mutableStateOf<(@Composable (DynamicNoteState) -> Unit)?>(null)
     var activeDynamicFieldExtraHeaderActions by mutableStateOf<(@Composable (DynamicNoteState) -> Unit)?>(null)
     var activeDynamicFieldReorderMode by mutableStateOf(false)
+    var statblockPagerScrollLocked by mutableStateOf(false)
     var activeDynamicFieldContentVisible by mutableStateOf(true)
     var selectedCurrency by mutableStateOf<Currency?>(null)
     var isResourceConfigOpen by mutableStateOf(false)
@@ -783,6 +786,7 @@ class CharacterDetailState(
             infoBlocks = infoBlockManager.items,
             folders = folderManager.items,
             customTabs = customTabs,
+            statblocks = statblocks,
             tabOrder = tabOrder,
             disabledTabs = disabledTabs,
             customTabTitles = customTabTitles,
@@ -834,6 +838,7 @@ class CharacterDetailState(
         skillsAndTraits = skillsAndTraits.map { if (it.id == updated.id) updated else it }
         inventory = inventory.map { if (it.id == updated.id) updated else it }
         spells = spells.map { if (it.id == updated.id) updated else it }
+        statblocks = statblocks.map { sb -> sb.mapAllFields { if (it.id == updated.id) updated else it } }
     }
 
     fun updateTabTitle(tab: DisplayTab, newTitle: String) {
@@ -895,6 +900,188 @@ class CharacterDetailState(
 
     fun reorderTabs(newTabs: List<DisplayTab>) {
         tabOrder = newTabs.map { it.key }
+    }
+
+    fun upsertCharacterStatblock(updated: ru.quasaris.characternexus.backend.glossary.Statblock) {
+        if (statblocks.any { it.instanceId == updated.instanceId }) {
+            statblocks = statblocks.map { if (it.instanceId == updated.instanceId) updated else it }
+        } else {
+            statblocks = statblocks + updated
+        }
+    }
+
+    fun removeCharacterStatblock(instanceId: String) {
+        val target = statblocks.find { it.instanceId == instanceId } ?: return
+        statblocks = statblocks.filterNot { it.instanceId == instanceId }
+        val attackIds = target.attacks.map { it.id }
+        if (attackIds.isNotEmpty()) {
+            fun clean(list: List<DynamicNoteState>): List<DynamicNoteState> = list.map { note ->
+                var text = note.content
+                attackIds.forEach { atkId -> text = DynamicContentParser.removeAttackById(text, atkId) }
+                note.copy(content = text)
+            }
+            notes = clean(notes)
+            skillsAndTraits = clean(skillsAndTraits)
+            inventory = clean(inventory)
+            spells = clean(spells)
+            bioLongSections = clean(bioLongSections)
+            customTabs = customTabs.map { it.copy(content = clean(it.content)) }
+        }
+    }
+
+    var activeDynamicFieldScope by mutableStateOf<DynamicFieldScope?>(null)
+    var activeDynamicFieldStatsMap by mutableStateOf<Map<String, String>?>(null)
+    var statblockOnAddItem by mutableStateOf<(() -> Unit)?>(null)
+    var statblockOnToggleExpansion by mutableStateOf<(() -> Unit)?>(null)
+
+    var externalStatblockAttackEdit by mutableStateOf<StatblockAttackEditRequest?>(null)
+    var externalStatblockResourceEdit by mutableStateOf<DynamicContentBlock.Resource?>(null)
+    var statblockSpellPickRequest by mutableStateOf<StatblockSpellPickRequest?>(null)
+
+    private val ownerSpellMetrics: Pair<Int, Int> by derivedStateOf {
+        val pb = statsMap["proficiencyBonus"]?.toIntOrNull() ?: getProficiencyBonus(level)
+        StatblockContextFactory.spellAttackAndDc(spellSettings, statsMap, pb)
+    }
+
+    val statblockAttackContexts: Map<String, StatblockAttackContext> by derivedStateOf {
+        StatblockContextFactory.buildAttackContexts(statblocks, statsMap, classes, ownerSpellMetrics.first, ownerSpellMetrics.second)
+    }
+
+    val statblockSpellContexts: Map<String, StatblockSpellContext> by derivedStateOf {
+        StatblockContextFactory.buildSpellContexts(statblocks, statsMap, classes, ownerSpellMetrics.first, ownerSpellMetrics.second)
+    }
+
+    val statblockResourceContexts: Map<String, StatblockResourceContext> by derivedStateOf {
+        StatblockContextFactory.buildResourceContexts(statblocks, statsMap, classes, ownerSpellMetrics.first, ownerSpellMetrics.second)
+    }
+
+    val allAccessibleResources: List<DynamicContentBlock.Resource> by derivedStateOf {
+        resourceManager.items + statblocks.flatMap { it.resources }
+    }
+
+    fun upsertStatblockAttackInInstance(instanceId: String, attack: AttackEntry) {
+        statblocks = statblocks.map { sb ->
+            if (sb.instanceId != instanceId) sb
+            else {
+                val updated = if (sb.attacks.any { it.id == attack.id }) {
+                    sb.attacks.map { if (it.id == attack.id) attack else it }
+                } else sb.attacks + attack
+                sb.copy(attacks = updated)
+            }
+        }
+    }
+
+    fun deleteStatblockAttackFromInstance(instanceId: String, attackId: String) {
+        statblocks = statblocks.map { sb ->
+            if (sb.instanceId != instanceId) sb else {
+                val cleaned = sb.mapAllFields { note ->
+                    note.copy(content = DynamicContentParser.removeAttackById(note.content, attackId))
+                }
+                cleaned.copy(attacks = sb.attacks.filterNot { it.id == attackId })
+            }
+        }
+        fun cleanChar(list: List<DynamicNoteState>) = list.map { note ->
+            note.copy(content = DynamicContentParser.removeAttackById(note.content, attackId))
+        }
+        notes = cleanChar(notes)
+        skillsAndTraits = cleanChar(skillsAndTraits)
+        inventory = cleanChar(inventory)
+        spells = cleanChar(spells)
+        bioLongSections = cleanChar(bioLongSections)
+        customTabs = customTabs.map { it.copy(content = cleanChar(it.content)) }
+    }
+
+    fun upsertStatblockResource(resource: DynamicContentBlock.Resource) {
+        val owner = statblocks.find { sb -> sb.resources.any { it.id == resource.id } }
+        if (owner != null) {
+            statblocks = statblocks.map { sb ->
+                if (sb.instanceId != owner.instanceId) sb
+                else sb.copy(resources = sb.resources.map { if (it.id == resource.id) resource else it })
+            }
+        } else {
+            resourceManager.upsert(resource)
+        }
+    }
+
+    fun removeStatblockResourceById(resourceId: String) {
+        val owner = statblocks.find { sb -> sb.resources.any { it.id == resourceId } } ?: return
+        statblocks = statblocks.map { sb ->
+            if (sb.instanceId != owner.instanceId) sb else {
+                sb.copy(
+                    resources = sb.resources.filterNot { it.id == resourceId }
+                ).mapAllFields { note ->
+                    note.copy(content = DynamicContentParser.removeResourceById(note.content, resourceId))
+                }
+            }
+        }
+    }
+
+    fun upsertStatblockSpell(instanceId: String, spell: SpellCard) {
+        statblocks = statblocks.map { sb ->
+            if (sb.instanceId != instanceId) sb else {
+                val newSpells = if (sb.spells.any { it.id == spell.id }) {
+                    sb.spells.map { if (it.id == spell.id) spell else it }
+                } else sb.spells + spell
+                sb.copy(
+                    spells = newSpells,
+                    spellSettings = sb.spellSettings.copy(
+                        spellOverrides = sb.spellSettings.spellOverrides + (spell.id to spell)
+                    )
+                )
+            }
+        }
+    }
+
+    fun upsertStatblockResourceInInstanceOrCreate(instanceId: String, resource: DynamicContentBlock.Resource) {
+        val existingOwner = statblocks.find { sb -> sb.resources.any { it.id == resource.id } }
+        val targetId = existingOwner?.instanceId ?: instanceId
+        statblocks = statblocks.map { sb ->
+            if (sb.instanceId != targetId) sb
+            else if (sb.resources.any { it.id == resource.id }) sb.copy(resources = sb.resources.map { if (it.id == resource.id) resource else it })
+            else sb.copy(resources = sb.resources + resource)
+        }
+    }
+
+    fun upsertSpellInOwnerStatblockOrCharacter(instanceId: String?, spell: SpellCard) {
+        if (instanceId != null) upsertStatblockSpell(instanceId, spell) else {
+            val newOverrides = spellSettings.spellOverrides + (spell.id to spell)
+            spellSettings = spellSettings.copy(spellOverrides = newOverrides)
+        }
+    }
+
+    fun buildScopeForStatblock(
+        statblock: Statblock,
+        onUpdateStatblock: (Statblock) -> Unit,
+        onOpenAttackEdit: (AttackEntry) -> Unit,
+        onDeleteAttack: (String) -> Unit,
+        onOpenResourceEdit: (DynamicContentBlock.Resource) -> Unit,
+        onPickSpell: (DynamicContentBlock.SpellRef, Int, (String?) -> Unit) -> Unit
+    ): DynamicFieldScope {
+        val smap = StatblockContextFactory.buildStatblockStatsMap(statblock, statsMap, classes, ownerSpellMetrics.first, ownerSpellMetrics.second)
+        val pb = statblock.resolvedProficiencyBonus(smap)
+        return DynamicFieldScope(
+            attacks = statblock.attacks,
+            onAttacksChange = { newAttacks ->
+                val latest = statblocks.find { it.instanceId == statblock.instanceId } ?: statblock
+                onUpdateStatblock(latest.copy(attacks = newAttacks))
+            },
+            onEditAttack = onOpenAttackEdit,
+            onDeleteAttack = onDeleteAttack,
+            resources = statblock.resources,
+            onResourceUpsert = { res ->
+                val latest = statblocks.find { it.instanceId == statblock.instanceId } ?: statblock
+                val newList = if (latest.resources.any { it.id == res.id }) {
+                    latest.resources.map { if (it.id == res.id) res else it }
+                } else latest.resources + res
+                onUpdateStatblock(latest.copy(resources = newList))
+            },
+            onEditResource = onOpenResourceEdit,
+            onPickSpell = { block, initialTab, onResult -> onPickSpell(block, initialTab, onResult) },
+            spellSettings = StatblockContextFactory.effectiveSpellSettingsOf(statblock),
+            proficiencyBonus = pb,
+            attributeModifiers = StatblockContextFactory.attributeModifiersOf(statblock),
+            characterLevel = StatblockContextFactory.characterLevelOf(statblock)
+        )
     }
 
     fun updatePotion(updated: PotionState) {

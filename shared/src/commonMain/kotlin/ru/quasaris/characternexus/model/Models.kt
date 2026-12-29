@@ -57,6 +57,7 @@ enum class CharacterTab(val title: String) {
     ATTACKS("Атаки"),
     SKILLS_FEATS("Умения/Черты"),
     INVENTORY("Инвентарь"),
+    STATBLOCKS("Статблоки"),
     @Deprecated("Merged into BIO / Заметки")
     NOTES("Заметки"),
     BIO("Заметки"),
@@ -96,6 +97,7 @@ sealed interface DisplayTab {
             CharacterTab.ATTACKS -> "Gavel"
             CharacterTab.SKILLS_FEATS -> "Star"
             CharacterTab.INVENTORY -> "Inventory"
+            CharacterTab.STATBLOCKS -> "Pets"
             CharacterTab.BIO -> "Note"
             CharacterTab.SPELLS -> "AutoFixHigh"
             CharacterTab.NOTES -> "Note"
@@ -116,13 +118,26 @@ sealed interface DisplayTab {
 
 fun Character.migrated(): Character {
     val hasMeaningfulNotes = notes.any { it.content.isNotBlank() || (it.title.isNotBlank() && it.title != "Заметка") }
-    if (hasMeaningfulNotes && !bioLongSections.any { sec -> notes.any { it.id == sec.id || it.content == sec.content } }) {
+    val withNotes = if (hasMeaningfulNotes && !bioLongSections.any { sec -> notes.any { it.id == sec.id || it.content == sec.content } }) {
         val mergedNotes = notes.map { if (it.title.isBlank()) it.copy(title = "Заметки") else it }
-        return this.copy(
+        this.copy(
             bioLongSections = bioLongSections + mergedNotes
         )
+    } else this
+
+    val statKey = CharacterTab.STATBLOCKS.name
+    if (withNotes.tabOrder.isNotEmpty() && statKey !in withNotes.tabOrder) {
+        val mutable = withNotes.tabOrder.toMutableList()
+        val invIdx = mutable.indexOf(CharacterTab.INVENTORY.name)
+        val insertIdx = when {
+            invIdx >= 0 -> invIdx + 1
+            mutable.contains(CharacterTab.BIO.name) -> mutable.indexOf(CharacterTab.BIO.name) + 1
+            else -> mutable.size
+        }
+        mutable.add(insertIdx.coerceAtMost(mutable.size), statKey)
+        return withNotes.copy(tabOrder = mutable)
     }
-    return this
+    return withNotes
 }
 
 fun Character.getEffectiveTabs(includeDisabled: Boolean = false): List<DisplayTab> {
@@ -131,6 +146,7 @@ fun Character.getEffectiveTabs(includeDisabled: Boolean = false): List<DisplayTa
         CharacterTab.ATTACKS,
         CharacterTab.SKILLS_FEATS,
         CharacterTab.INVENTORY,
+        CharacterTab.STATBLOCKS,
         CharacterTab.BIO,
         CharacterTab.SPELLS
     )
@@ -484,6 +500,13 @@ data class PotionState(
     val version: SpellVersion = SpellVersion.HB
 )
 
+@Serializable
+enum class AttackAbilitySource {
+    SELF,
+    OWNER_ATTRIBUTE,
+    OWNER_SPELLCASTING
+}
+
 @Immutable
 @Serializable
 data class AttackEntry(
@@ -492,6 +515,7 @@ data class AttackEntry(
     val isProficient: Boolean = false,
     val hasAttackButton: Boolean = true,
     val attribute: Attribute = Attribute.NONE,
+    val abilitySource: AttackAbilitySource = AttackAbilitySource.SELF,
     val attackBonus: Int = 0,
     val attackBonuses: List<AttackBonus> = emptyList(),
     val damageFormula: String = "",
@@ -875,7 +899,9 @@ data class SpellSettings(
     val spellAbilityOverrides: Map<String, Attribute> = emptyMap(),
     val allowCantripUpcast: Boolean = false,
     val spellOverrides: Map<String, SpellCard> = emptyMap(),
-    val trackedDurations: List<TrackedSpellDuration> = emptyList()
+    val trackedDurations: List<TrackedSpellDuration> = emptyList(),
+    val fixedSpellSaveDc: Int? = null,
+    val fixedSpellAttackBonus: Int? = null
 )
 
 fun transliterateCyrillic(text: String): String {
@@ -1223,6 +1249,7 @@ data class Character(
     val folders: List<DynamicFolder> = emptyList(),
     val folderUuid: String? = null,
     val customTabs: List<CustomTab> = emptyList(),
+    val statblocks: List<ru.quasaris.characternexus.backend.glossary.Statblock> = emptyList(),
     val tabOrder: List<String> = emptyList(),
     val disabledTabs: List<String> = emptyList(),
     val customTabTitles: Map<String, String> = emptyMap(),
