@@ -288,6 +288,11 @@ fun AttributeDropdown(
                     .height(56.dp),
                 shape = RoundedCornerShape(8.dp)
             )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable { expanded = !expanded }
+            )
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
