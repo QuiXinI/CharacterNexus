@@ -2,6 +2,7 @@ package ru.quasaris.characternexus.tabs.statblocks.editor
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -855,10 +856,7 @@ private fun AbilitiesTab(
     }
 }
 
-private val DAMAGE_TYPES_RU = listOf(
-    "Дробящий", "Колющий", "Рубящий", "Кислота", "Яд", "Огонь", "Холод", "Молния", "Гром",
-    "Излучение", "Некротический", "Психический", "Силовой"
-)
+private val DAMAGE_TYPE_PRESETS: List<DamageType> = DamageType.entries.filter { it != DamageType.HEALING }
 
 private val CONDITIONS_RU = listOf(
     "Ослеплён", "Очарован", "Оглушён", "Испуган", "Опутан", "Истощение", "Недееспособен",
@@ -910,8 +908,8 @@ private fun ProfileTab(
         )
     }
 
-    StringChipGroupEditor("Сопротивления", draft.damageResistances, DAMAGE_TYPES_RU, colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageResistances = list) } }
-    StringChipGroupEditor("Иммунитеты к урону", draft.damageImmunities, DAMAGE_TYPES_RU, colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageImmunities = list) } }
+    DamageTypeChipGroupEditor("Сопротивления", draft.damageResistances, "dmg-res", colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageResistances = list) } }
+    DamageTypeChipGroupEditor("Иммунитеты к урону", draft.damageImmunities, "dmg-imm", colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageImmunities = list) } }
     StringChipGroupEditor("Иммунитеты к состояниям", draft.conditionImmunities, CONDITIONS_RU, colorScheme.primaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(conditionImmunities = list) } }
 
     SectionCard("Чувства и языки", glass) {
@@ -929,6 +927,100 @@ private fun ProfileTab(
             }
         }
         ShortField(label = "Языки", value = draft.languages, onValueChange = { v -> onUpdate { it.copy(languages = v) } })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DamageTypeChipGroupEditor(
+    title: String,
+    items: List<String>,
+    testTagPrefix: String,
+    color: Color,
+    glass: StatblockGlassSpec,
+    onChange: (List<String>) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    SectionCard(title, glass) {
+        if (items.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { item ->
+                    Surface(shape = RoundedCornerShape(8.dp), color = color) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+                            Text(item, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { onChange(items - item) },
+                                modifier = Modifier.size(26.dp).testTag("$testTagPrefix-remove-$item")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DAMAGE_TYPE_PRESETS.filter { it != DamageType.OTHER }.forEach { type ->
+                val label = type.displayName
+                if (items.none { it.equals(label, ignoreCase = true) }) {
+                    Surface(
+                        onClick = { onChange(items + label) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.testTag("$testTagPrefix-preset-${type.name}")
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+            }
+
+            var otherOpen by remember { mutableStateOf(false) }
+            Surface(
+                onClick = { otherOpen = !otherOpen },
+                shape = RoundedCornerShape(8.dp),
+                color = if (otherOpen) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.testTag("$testTagPrefix-preset-${DamageType.OTHER.name}")
+            ) {
+                Text(
+                    DamageType.OTHER.displayName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (otherOpen) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+
+            if (otherOpen) {
+                var customText by remember { mutableStateOf("") }
+                fun addCustom() {
+                    val clean = customText.trim()
+                    if (clean.isNotEmpty() && items.none { it.equals(clean, ignoreCase = true) }) {
+                        onChange(items + clean)
+                    }
+                    customText = ""
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ShortField(
+                        label = "Другой тип урона",
+                        value = customText,
+                        onValueChange = { customText = it },
+                        modifier = Modifier.weight(1f).testTag("$testTagPrefix-other-input")
+                    )
+                    Button(
+                        onClick = { addCustom() },
+                        enabled = customText.isNotBlank(),
+                        modifier = Modifier.height(48.dp).testTag("$testTagPrefix-other-add"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Добавить", maxLines = 1) }
+                }
+            }
+        }
     }
 }
 

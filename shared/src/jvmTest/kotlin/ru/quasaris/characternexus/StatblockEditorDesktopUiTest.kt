@@ -10,6 +10,7 @@ import ru.quasaris.characternexus.backend.glossary.StatblockAbility
 import ru.quasaris.characternexus.backend.glossary.StatblockSkill
 import ru.quasaris.characternexus.backend.glossary.StatblockSkillProficiency
 import ru.quasaris.characternexus.model.Attribute
+import ru.quasaris.characternexus.model.DamageType
 import ru.quasaris.characternexus.tabs.statblocks.editor.StatblockEditorScreen
 
 @OptIn(ExperimentalTestApi::class)
@@ -101,6 +102,43 @@ class StatblockEditorDesktopUiTest {
         composeRule.onNode(hasSetTextAction() and hasText("7")).performTextReplacement("12")
         composeRule.waitForIdle()
         composeRule.onNodeWithText("+12").assertExists()
+    }
+
+    @Test
+    fun damageTypeChipsComeFromEnumAndOtherRevealsInput() {
+        composeRule.setContent {
+            MaterialTheme {
+                StatblockEditorScreen(
+                    initial = Statblock(name = "Гоблин"),
+                    onDismiss = {},
+                    onSave = {},
+                    isDesktop = true,
+                    hazeState = null,
+                    settingsViewModel = null
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Профиль").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Лечение").assertDoesNotExist()
+        DamageType.entries.filter { it != DamageType.HEALING }.forEach { type ->
+            composeRule.onNodeWithTag("dmg-res-preset-${type.name}").assertExists()
+            composeRule.onNodeWithTag("dmg-imm-preset-${type.name}").assertExists()
+        }
+
+        composeRule.onNodeWithTag("dmg-res-other-input").assertDoesNotExist()
+        composeRule.onNodeWithTag("dmg-res-preset-OTHER").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dmg-res-other-input").assertExists()
+        composeRule.onNodeWithTag("dmg-imm-other-input").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("dmg-res-other-input").performTextInput("Урон пустоты")
+        composeRule.onNodeWithTag("dmg-res-other-add").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("dmg-res-remove-Урон пустоты").assertExists()
     }
 
     @Test
