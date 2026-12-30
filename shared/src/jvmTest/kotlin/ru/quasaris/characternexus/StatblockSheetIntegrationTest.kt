@@ -1,7 +1,10 @@
 package ru.quasaris.characternexus
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.serialization.encodeToString
 import okio.Path.Companion.toPath
+import org.junit.Rule
 import org.junit.Test
 import ru.quasaris.characternexus.backend.JsonConfig
 import ru.quasaris.characternexus.backend.ModuleManager
@@ -31,10 +34,54 @@ import kotlin.test.assertTrue
 class StatblockSheetIntegrationTest {
     private val tempRoot = Files.createTempDirectory("sb-sheet-integ").toString().toPath()
 
+    @get:Rule
+    val composeRule = createComposeRule()
+
     @AfterTest
     fun cleanup() {
         runCatching { platformFileSystem.deleteRecursively(tempRoot) }
         ru.quasaris.characternexus.ui.CharacterDetailStateCache.clear()
+    }
+
+    @Test
+    fun statblockEditsTriggerCharacterAutosaveImmediately() {
+        val character = Character(
+            name = "Владелец",
+            statblocks = listOf(Statblock(id = "sb_auto", instanceId = "inst_auto", name = "Гоблин", currentHp = 7))
+        )
+        val saved = mutableListOf<Character>()
+        try {
+            composeRule.setContent {
+                MaterialTheme {
+                    ru.quasaris.characternexus.ui.detail.CharacterWindow(
+                        character = character,
+                        onNavigateBack = {},
+                        onDeleteCharacter = {},
+                        onSaveChanges = { updated -> saved.add(updated) },
+                        settingsViewModel = null,
+                        hazeState = null,
+                        popupHazeState = null,
+                        forceBlurEnabled = false,
+                        blurPopups = false
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+            val state = ru.quasaris.characternexus.ui.CharacterDetailStateCache.getOrCreate(
+                character, null, null, null
+            ) ?: error("CharacterDetailState not created")
+            saved.clear()
+
+            composeRule.runOnIdle {
+                state.statblocks = state.statblocks.map { it.copy(currentHp = 42) }
+            }
+            composeRule.waitForIdle()
+
+            assertTrue(saved.isNotEmpty(), "Изменение statblocks на листе должно запускать автосохранение персонажа")
+            assertTrue(saved.last().statblocks.any { it.instanceId == "inst_auto" && it.currentHp == 42 })
+        } finally {
+            ru.quasaris.characternexus.ui.CharacterDetailStateCache.clear()
+        }
     }
 
     @Test

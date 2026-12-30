@@ -425,7 +425,8 @@ fun CharacterWindow(
         state.race, state.classes, state.isJackOfAllTrades,
         state.deathSaveSuccesses, state.deathSaveFailures,
         state.proficiencies, state.resourceManager.items, state.infoBlockManager.items, state.folderManager.items,
-        state.customTabs, state.tabOrder, state.disabledTabs, state.customTabTitles, state.customTabIcons
+        state.customTabs, state.tabOrder, state.disabledTabs, state.customTabTitles, state.customTabIcons,
+        state.statblocks
     ) {
         val updatedCharacter = state.toCharacter(character)
         if (updatedCharacter != character) {

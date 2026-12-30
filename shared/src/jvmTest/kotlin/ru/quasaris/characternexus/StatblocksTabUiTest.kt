@@ -128,6 +128,29 @@ class StatblocksTabUiTest {
     }
 
     @Test
+    fun clickingLastSectionChipKeepsUserSelection() {
+        val (mm, dir) = makeTempModuleManager()
+        try {
+            val state = CharacterDetailState(
+                Character(name = "Тестер", statblocks = listOf(Statblock(name = "Солар"))),
+                null
+            )
+            renderTab(state, mm)
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("statblock-chip-lair").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.mainClock.advanceTimeBy(1500)
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("statblock-chip-lair").assertIsSelected()
+            composeRule.onNodeWithTag("statblock-chip-actions").assertIsNotSelected()
+        } finally {
+            runCatching { platformFileSystem.deleteRecursively(dir) }
+        }
+    }
+
+    @Test
     fun profileResistancePillsStartOnTitleRow() {
         val (mm, dir) = makeTempModuleManager()
         try {
