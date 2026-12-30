@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="./">
+    <title>Character Nexus</title>
+    <link rel="icon" type="image/png" href="logo-fg.png">
+    <link rel="manifest" href="manifest.json">
+    <link type="text/css" rel="stylesheet" href="styles.css">
+</head>
+<body style="text-align: center; align-content: center">
+    <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 50 50" role="presentation">
+        <circle cx="25" cy="25" r="20" stroke="#ccc" stroke-width="4" fill="none"/>
+        <circle cx="25" cy="25" r="20" stroke="#333" stroke-width="4" fill="none" stroke-linecap="round"
+                stroke-dasharray="90 125">
+            <animateTransform attributeName="transform" type="rotate" from="0 25 25" to="360 25 25" dur="1s"
+                              repeatCount="indefinite"/>
+        </circle>
+    </svg>
+    <script type="application/javascript" src="fflate.min.js"></script>
+    <script type="application/javascript">
+        (function () {
+            const hashParams = new URLSearchParams(window.location.hash.startsWith('#') ? window.location.hash.substring(1) : '');
+            const queryParams = new URLSearchParams(window.location.search);
+            const merged = new URLSearchParams(queryParams);
+            hashParams.forEach((value, key) => merged.set(key, value));
+            if ((merged.get('access_token') || merged.get('error')) && merged.get('state')) {
+                if (window.opener) {
+                    try {
+                        window.opener.postMessage({
+                            source: 'cn-oauth-callback',
+                            state: merged.get('state'),
+                            access_token: merged.get('access_token'),
+                            expires_in: merged.get('expires_in'),
+                            picked_file_ids: merged.get('picked_file_ids'),
+                            error: merged.get('error'),
+                            error_description: merged.get('error_description')
+                        }, window.location.origin);
+                    } catch (e) {}
+                    document.body.innerHTML = '<div style="font-family:sans-serif;padding:32px;color:#eee">Авторизация завершена. Это окно можно закрыть.</div>';
+                    setTimeout(function () { window.close(); }, 50);
+                    return;
+                }
+            }
+            const appScript = document.createElement('script');
+            appScript.type = 'application/javascript';
+            appScript.src = 'webApp.js';
+            document.body.appendChild(appScript);
+        })();
+    </script>
+</body>
+</html>
