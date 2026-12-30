@@ -217,7 +217,7 @@ jobs:
       - name: Build Arch Linux Package using Docker
         run: |
           docker run --rm -v ${{ github.workspace }}/packaging/aur:/build archlinux:base-devel bash -c "
-            pacman -Syu --noconfirm jre21-openjdk
+            pacman -Syu --noconfirm jre21-openjdk libgcc libstdc++
             useradd -m builder && passwd -d builder
             chown -R builder:builder /build
             cd /build

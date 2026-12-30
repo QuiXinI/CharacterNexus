@@ -7,7 +7,7 @@ pkgdesc="Character Nexus Desktop Application for D&D and Tabletop RPGs"
 arch=('x86_64')
 url="https://github.com/quasaris/Character-Nexus"
 license=('MIT')
-depends=('java-runtime>=21' 'glibc' 'gcc-libs')
+depends=('java-runtime>=21' 'glibc' 'libgcc' 'libstdc++')
 provides=('characternexus')
 conflicts=('characternexus')
 source=("characternexus-${pkgver}.tar.gz")
