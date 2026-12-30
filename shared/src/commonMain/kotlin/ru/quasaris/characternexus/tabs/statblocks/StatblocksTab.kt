@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -452,26 +454,53 @@ fun StatblocksTab(
                 val chipListState = rememberLazyListState()
                 val sectionsListState = rememberLazyListState()
                 val coroutineScope = rememberCoroutineScope()
+                var programmaticScrollToken by remember { mutableStateOf<Any?>(null) }
+
+                fun scrollSectionsTo(key: String, animate: Boolean) {
+                    coroutineScope.launch {
+                        val index = chipKeys.indexOf(key)
+                        if (index < 0) return@launch
+                        val token = Any()
+                        programmaticScrollToken = token
+                        try {
+                            if (animate) sectionsListState.animateScrollToItem(index)
+                            else sectionsListState.scrollToItem(index)
+                        } finally {
+                            withFrameNanos { }
+                            if (programmaticScrollToken === token) programmaticScrollToken = null
+                        }
+                    }
+                }
 
                 LaunchedEffect(safeSelectedKey, sb.instanceId) {
                     val idx = chipKeys.indexOf(safeSelectedKey)
                     if (idx >= 0) chipListState.animateScrollToItem(idx)
                 }
                 LaunchedEffect(sb.instanceId) {
-                    sectionsListState.scrollToItem(0)
+                    val token = Any()
+                    programmaticScrollToken = token
+                    try {
+                        sectionsListState.scrollToItem(0)
+                    } finally {
+                        withFrameNanos { }
+                        if (programmaticScrollToken === token) programmaticScrollToken = null
+                    }
                 }
-                LaunchedEffect(sb.instanceId, chipKeys) {
+                LaunchedEffect(sb.instanceId) {
                     snapshotFlow { sectionsListState.firstVisibleItemIndex }
                         .distinctUntilChanged()
-                        .collect { index -> chipKeys.getOrNull(index)?.let { selectedSectionKey = it } }
+                        .collect { index ->
+                            if (programmaticScrollToken == null) {
+                                chipKeys.getOrNull(index)?.let { key ->
+                                    if (selectedSectionKey != key) selectedSectionKey = key
+                                }
+                            }
+                        }
                 }
-                LaunchedEffect(pendingScrollToKey, chipKeys) {
+                LaunchedEffect(pendingScrollToKey) {
                     val targetKey = pendingScrollToKey ?: return@LaunchedEffect
-                    val index = chipKeys.indexOf(targetKey)
-                    if (index >= 0) {
-                        pendingScrollToKey = null
-                        sectionsListState.animateScrollToItem(index)
-                    }
+                    pendingScrollToKey = null
+                    scrollSectionsTo(targetKey, animate = true)
                 }
 
                 LazyRow(
@@ -486,12 +515,11 @@ fun StatblocksTab(
                         Surface(
                             onClick = {
                                 selectedSectionKey = key
-                                val index = chipKeys.indexOf(key)
-                                if (index >= 0) coroutineScope.launch { sectionsListState.animateScrollToItem(index) }
+                                scrollSectionsTo(key, animate = true)
                             },
                             shape = RoundedCornerShape(10.dp),
                             color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.heightIn(min = 34.dp).testTag("statblock-chip-$key")
+                            modifier = Modifier.heightIn(min = 34.dp).testTag("statblock-chip-$key").semantics { this.selected = selected }
                         ) {
                             Text(
                                 label,
@@ -525,7 +553,7 @@ fun StatblocksTab(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         state = sectionsListState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag("statblock-sections-list"),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(bottom = 16.dp)
                     ) {
@@ -1055,10 +1083,10 @@ private fun StatblockAdvantagePopup(
 ) {
     if (show) {
         val density = LocalDensity.current
-        val sizeModifier = if (anchorSize.width > 0 && anchorSize.height > 0) {
-            with(density) { Modifier.size(width = anchorSize.width.toDp(), height = anchorSize.height.toDp()) }
+        val sizeModifier = if (anchorSize.width > 0) {
+            with(density) { Modifier.width(maxOf(160.dp, anchorSize.width.toDp())) }
         } else {
-            Modifier
+            Modifier.width(160.dp)
         }
         DiceRollAdvantagePopup(
             onAdvantage = { onRollAdv(AdvantageType.ADVANTAGE) },
@@ -1361,9 +1389,10 @@ private fun StatblockProfileMode(
         modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (sb.skills.isNotEmpty()) {
+        val namedSkills = sb.skills.filter { it.name.isNotBlank() }
+        if (namedSkills.isNotEmpty()) {
             ProfileGroup(title = "Навыки") {
-                sb.skills.forEach { sk ->
+                namedSkills.forEach { sk ->
                     key(sk.id) {
                         val b = sk.resolvedBonus(smap)
                         var skillAdvOpen by remember(sb.instanceId, sk.id) { mutableStateOf(false) }
@@ -1374,7 +1403,8 @@ private fun StatblockProfileMode(
                         Box(modifier = Modifier.onSizeChanged { skillBtnSize = it }) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = colorScheme.secondaryContainer
+                                color = if (sk.proficiency != StatblockSkillProficiency.NONE || sk.usesCustomBonus) colorScheme.secondaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.testTag("statblock-skill-chip-${sk.id}")
                             ) {
                                 Row(
                                     modifier = Modifier

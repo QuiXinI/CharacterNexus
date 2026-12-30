@@ -2,6 +2,7 @@ package ru.quasaris.characternexus.tabs.statblocks.editor
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -78,6 +79,7 @@ fun StatblockEditorScreen(
         var isDirty by remember { mutableStateOf(false) }
         var confirmDiscard by remember { mutableStateOf(false) }
         var showImportDialog by remember { mutableStateOf(false) }
+        var showSkillPicker by remember { mutableStateOf(false) }
         var selectedTab by remember { mutableIntStateOf(0) }
 
         fun updateDraft(transform: (Statblock) -> Statblock) {
@@ -211,7 +213,8 @@ fun StatblockEditorScreen(
                                 onRoll = onRoll,
                                 isDesktop = isDesktop,
                                 wrapInDialog = wrapInDialog,
-                                onEditInfoBlock = { localInfoEdit = it }
+                                onEditInfoBlock = { localInfoEdit = it },
+                                onOpenSkillPicker = { showSkillPicker = true }
                             )
                             3 -> SectionsTab(
                                 draft = draft,
@@ -399,6 +402,28 @@ fun StatblockEditorScreen(
                 }
             }
 
+            if (showSkillPicker) {
+                StatblockSkillMultiselectDialog(
+                    skills = draft.skills,
+                    previewStatsMap = previewStatsMap,
+                    onToggleStandardSkill = { name, enabled ->
+                        updateDraft { d ->
+                            val filtered = d.skills.filterNot { it.name.equals(name, ignoreCase = true) }
+                            val updated = if (enabled) {
+                                filtered + StatblockSkill(
+                                    name = name,
+                                    ability = statblockSkillDefaultAbility(name),
+                                    proficiency = StatblockSkillProficiency.PROFICIENT
+                                )
+                            } else filtered
+                            d.copy(skills = updated)
+                        }
+                    },
+                    onDismiss = { showSkillPicker = false },
+                    wrapInDialog = wrapInDialog
+                )
+            }
+
             if (confirmDiscard) {
                 StatblockGlassAlertDialog(
                     title = "Закрыть без сохранения?",
@@ -515,7 +540,7 @@ private fun FormulaField(
 }
 
 @Composable
-private fun ShortField(
+internal fun ShortField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -536,7 +561,7 @@ private fun ShortField(
 }
 
 @Composable
-private fun SectionCard(
+internal fun SectionCard(
     title: String,
     glass: StatblockGlassSpec,
     subtitle: String? = null,
@@ -831,16 +856,7 @@ private fun AbilitiesTab(
     }
 }
 
-private val STANDARD_SKILLS = listOf(
-    "Акробатика", "Атлетика", "Внимательность", "Выживание", "Запугивание", "История",
-    "Исполнение", "Ловкость рук", "Магия", "Медицина", "Обман", "Природа",
-    "Проницательность", "Расследование", "Религия", "Скрытность", "Убеждение", "Уход за животными"
-)
-
-private val DAMAGE_TYPES_RU = listOf(
-    "Дробящий", "Колющий", "Рубящий", "Кислота", "Яд", "Огонь", "Холод", "Молния", "Гром",
-    "Излучение", "Некротический", "Психический", "Силовой"
-)
+private val DAMAGE_TYPE_PRESETS: List<DamageType> = DamageType.entries.filter { it != DamageType.HEALING }
 
 private val CONDITIONS_RU = listOf(
     "Ослеплён", "Очарован", "Оглушён", "Испуган", "Опутан", "Истощение", "Недееспособен",
@@ -860,77 +876,17 @@ private fun ProfileTab(
     onRoll: (RollResult) -> Unit,
     isDesktop: Boolean,
     wrapInDialog: Boolean,
-    onEditInfoBlock: (InfoBlockEditRequest) -> Unit
+    onEditInfoBlock: (InfoBlockEditRequest) -> Unit,
+    onOpenSkillPicker: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    SectionCard("Навыки", glass, subtitle = "Бонус может быть числом или формулой, например [ЛОВ]+[БМ].") {
-        draft.skills.forEachIndexed { index, sk ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShortField(
-                    label = "Навык",
-                    value = sk.name,
-                    onValueChange = { v -> onUpdate { d -> d.copy(skills = d.skills.mapIndexed { i, s -> if (i == index) s.copy(name = v) else s }) } },
-                    modifier = Modifier.weight(1f)
-                )
-                ShortField(
-                    label = "Бонус",
-                    value = sk.bonus,
-                    onValueChange = { v -> onUpdate { d -> d.copy(skills = d.skills.mapIndexed { i, s -> if (i == index) s.copy(bonus = v) else s }) } },
-                    modifier = Modifier.width(104.dp)
-                )
-                IconButton(
-                    onClick = { onUpdate { d -> d.copy(skills = d.skills.filterIndexed { i, _ -> i != index }) } },
-                    modifier = Modifier.size(40.dp)
-                ) { Icon(Icons.Default.Close, contentDescription = "Удалить навык", tint = colorScheme.error, modifier = Modifier.size(20.dp)) }
-            }
-        }
-        var showSkillPicker by remember { mutableStateOf(false) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = "Внимательность", bonus = "0")) } }, shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Свой навык", maxLines = 1)
-            }
-            Button(onClick = { showSkillPicker = true }, shape = RoundedCornerShape(12.dp)) { Text("Из стандартных", maxLines = 1) }
-        }
-        if (showSkillPicker) {
-            val remaining = STANDARD_SKILLS.filter { st -> draft.skills.none { it.name.equals(st, ignoreCase = true) } }
-            StatblockGlassWindow(
-                onDismiss = { showSkillPicker = false },
-                title = "Добавить навык",
-                hazeState = LocalStatblockInnerHaze.current,
-                settingsViewModel = null,
-                wrapInDialog = wrapInDialog
-            ) {
-                Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
-                    StatblockGlassCard(modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-                        androidx.compose.foundation.lazy.LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(remaining.size, key = { remaining[it] }) { idx ->
-                                val name = remaining[idx]
-                                Surface(
-                                    onClick = {
-                                        onUpdate { d -> d.copy(skills = d.skills + StatblockSkill(name = name, bonus = "0")) }
-                                        showSkillPicker = false
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = colorScheme.primary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    StatblockSkillsSection(
+        draft = draft,
+        onUpdate = onUpdate,
+        previewStatsMap = previewStatsMap,
+        glass = glass,
+        onOpenStandardSkills = onOpenSkillPicker
+    )
 
     SectionCard("Снаряжение", glass, subtitle = "Поле динамических блоков: текст, броски формул, атаки, ресурсы и инфоблоки.") {
         StatblockSectionField(
@@ -952,8 +908,8 @@ private fun ProfileTab(
         )
     }
 
-    StringChipGroupEditor("Сопротивления", draft.damageResistances, DAMAGE_TYPES_RU, colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageResistances = list) } }
-    StringChipGroupEditor("Иммунитеты к урону", draft.damageImmunities, DAMAGE_TYPES_RU, colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageImmunities = list) } }
+    DamageTypeChipGroupEditor("Сопротивления", draft.damageResistances, "dmg-res", colorScheme.secondaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageResistances = list) } }
+    DamageTypeChipGroupEditor("Иммунитеты к урону", draft.damageImmunities, "dmg-imm", colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(damageImmunities = list) } }
     StringChipGroupEditor("Иммунитеты к состояниям", draft.conditionImmunities, CONDITIONS_RU, colorScheme.primaryContainer.copy(alpha = if (glass.active) 0.7f else 1f), glass) { list -> onUpdate { it.copy(conditionImmunities = list) } }
 
     SectionCard("Чувства и языки", glass) {
@@ -971,6 +927,100 @@ private fun ProfileTab(
             }
         }
         ShortField(label = "Языки", value = draft.languages, onValueChange = { v -> onUpdate { it.copy(languages = v) } })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DamageTypeChipGroupEditor(
+    title: String,
+    items: List<String>,
+    testTagPrefix: String,
+    color: Color,
+    glass: StatblockGlassSpec,
+    onChange: (List<String>) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    SectionCard(title, glass) {
+        if (items.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items.forEach { item ->
+                    Surface(shape = RoundedCornerShape(8.dp), color = color) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+                            Text(item, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { onChange(items - item) },
+                                modifier = Modifier.size(26.dp).testTag("$testTagPrefix-remove-$item")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Удалить", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DAMAGE_TYPE_PRESETS.filter { it != DamageType.OTHER }.forEach { type ->
+                val label = type.displayName
+                if (items.none { it.equals(label, ignoreCase = true) }) {
+                    Surface(
+                        onClick = { onChange(items + label) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.testTag("$testTagPrefix-preset-${type.name}")
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+            }
+
+            var otherOpen by remember { mutableStateOf(false) }
+            Surface(
+                onClick = { otherOpen = !otherOpen },
+                shape = RoundedCornerShape(8.dp),
+                color = if (otherOpen) colorScheme.primaryContainer else colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.testTag("$testTagPrefix-preset-${DamageType.OTHER.name}")
+            ) {
+                Text(
+                    DamageType.OTHER.displayName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (otherOpen) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+
+            if (otherOpen) {
+                var customText by remember { mutableStateOf("") }
+                fun addCustom() {
+                    val clean = customText.trim()
+                    if (clean.isNotEmpty() && items.none { it.equals(clean, ignoreCase = true) }) {
+                        onChange(items + clean)
+                    }
+                    customText = ""
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ShortField(
+                        label = "Другой тип урона",
+                        value = customText,
+                        onValueChange = { customText = it },
+                        modifier = Modifier.weight(1f).testTag("$testTagPrefix-other-input")
+                    )
+                    Button(
+                        onClick = { addCustom() },
+                        enabled = customText.isNotBlank(),
+                        modifier = Modifier.height(48.dp).testTag("$testTagPrefix-other-add"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("Добавить", maxLines = 1) }
+                }
+            }
+        }
     }
 }
 

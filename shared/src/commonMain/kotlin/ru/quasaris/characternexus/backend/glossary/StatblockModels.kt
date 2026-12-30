@@ -99,14 +99,55 @@ data class StatblockSpeed(
     @SerialName("value") val value: String = "30 фт."
 )
 
+@Serializable
+enum class StatblockSkillProficiency(val multiplier: Int) {
+    @SerialName("none") NONE(0),
+    @SerialName("proficient") PROFICIENT(1),
+    @SerialName("expertise") EXPERTISE(2)
+}
+
+val STANDARD_STATBLOCK_SKILLS: List<String> = listOf(
+    "Акробатика", "Атлетика", "Внимательность", "Выживание", "Запугивание", "История",
+    "Исполнение", "Ловкость рук", "Магия", "Медицина", "Обман", "Природа",
+    "Проницательность", "Расследование", "Религия", "Скрытность", "Убеждение", "Уход за животными"
+)
+
+fun statblockSkillDefaultAbility(name: String): Attribute = when (name.trim().lowercase()) {
+    "акробатика", "ловкость рук", "скрытность" -> Attribute.DEXTERITY
+    "атлетика" -> Attribute.STRENGTH
+    "анализ", "история", "магия", "природа", "религия", "расследование" -> Attribute.INTELLIGENCE
+    "внимательность", "восприятие", "выживание", "медицина", "проницательность", "уход за животными" -> Attribute.WISDOM
+    "запугивание", "исполнение", "обман", "убеждение", "выступление" -> Attribute.CHARISMA
+    else -> Attribute.NONE
+}
+
 @Immutable
 @Serializable
 data class StatblockSkill(
     @SerialName("id") val id: String = generateUuid(),
     @SerialName("name") val name: String = "",
-    @SerialName("bonus") val bonus: String = "0"
+    @SerialName("ability") val ability: Attribute? = null,
+    @SerialName("proficiency") val proficiency: StatblockSkillProficiency = StatblockSkillProficiency.NONE,
+    @SerialName("custom_bonus_enabled") val customBonusEnabled: Boolean? = null,
+    @SerialName("bonus") val bonus: String = ""
 ) {
-    fun resolvedBonus(statsMap: Map<String, String>): Int = evaluateStatblockValue(bonus, statsMap, 0)
+    val effectiveAbility: Attribute get() = ability ?: statblockSkillDefaultAbility(name)
+
+    val usesCustomBonus: Boolean
+        get() = customBonusEnabled ?: bonus.trim().let { it.isNotEmpty() && it.toIntOrNull() != 0 }
+
+    fun autoBonus(statsMap: Map<String, String>): Int {
+        val attr = effectiveAbility
+        val mod = if (attr != Attribute.NONE) {
+            calculateModifier(statsMap[attr.name.lowercase()] ?: "10")
+        } else 0
+        val pbRaw = statsMap["proficiencyBonus"]
+        val pb = pbRaw?.let { evaluateStatblockValue(it, statsMap, 2) } ?: 2
+        return mod + pb * proficiency.multiplier
+    }
+
+    fun resolvedBonus(statsMap: Map<String, String>): Int =
+        if (usesCustomBonus) evaluateStatblockValue(bonus, statsMap, 0) else autoBonus(statsMap)
 }
 
 @Immutable
